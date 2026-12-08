@@ -94,6 +94,9 @@ public static partial class ConquestEditorEdits
             if (target.Terrain.Sea != (kind == "port") || kind == "port" && !Enumerable.Range(0, 6).Select(d => map.Neighbor(dest, d))
                     .Any(i => i >= 0 && before.Cells[i].Terrain.CanTraverse() && !before.Cells[i].Terrain.Sea))
                 throw Error("港口必须临岸且位于海格，其余建筑须在陆地");
+            if (kind == "port" && (target.BuildingKind != "port" || target.Owner != owner)
+                && before.Units.Any(u => u.Cell == dest && u.Owner != owner))
+                throw Error("目标海格有其他势力的部队，请先移走驻军再放置港口");
             name = op == "moveBuilding" ? source.Name : edit.TryGetProperty("name", out _) ? Text(edit, "name")?.Trim() : source.Name;
             if (string.IsNullOrWhiteSpace(name)) name = null;
             if (name?.Length > 80 || name?.Any(char.IsControl) == true) throw Error("建筑名限 80 个字符");

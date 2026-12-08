@@ -339,7 +339,7 @@
       this.exitButton.disabled = !!this.saving;
     }
     redraw() {
-      var _a;
+      var _a, _b;
       if (!this.active || !this.root) return;
       const v = this.view, cell = v.cells[this.cell];
       this.updateToolbar();
@@ -368,7 +368,8 @@
         return;
       }
       const faction = v.factions.find((f) => f.id === cell.owner);
-      const landOwner = cell.sea ? null : v.factions.find((f) => f.id === this.owners[this.cell]);
+      const port = cell.buildingKind === "port";
+      const deploymentOwner = port ? faction : cell.sea ? null : v.factions.find((f) => f.id === this.owners[this.cell]);
       const at = make("div", "ce-location");
       if (faction) at.append(this.host.flag(faction.country, 29, 17, faction));
       const labels = make("div");
@@ -406,8 +407,17 @@
           };
           pane.append(field("驻军", list));
         }
-        if (this.tab === "unit") this.units(pane, unit, cell, landOwner);
-        else this.commanders(pane, unit, landOwner);
+        if (port && deploymentOwner && unit && unit.owner !== deploymentOwner.id) {
+          const country = v.factions.find((f) => f.id === unit.owner);
+          pane.append(
+            make("p", "ce-note", ((_b = country == null ? void 0 : country.name) != null ? _b : unit.owner) + "驻军 · " + this.unitName(unit)),
+            make("p", "ce-note", "此港属于" + deploymentOwner.name + "。请移出或移除驻军。"),
+            this.unitActions(unit)
+          );
+          return;
+        }
+        if (this.tab === "unit") this.units(pane, unit, cell, deploymentOwner);
+        else this.commanders(pane, unit, deploymentOwner);
       }
     }
     unitName(u) {
@@ -450,20 +460,24 @@
       this.info("");
       this.redraw();
     }
-    units(pane, unit, cell, landOwner) {
+    unitActions(unit) {
+      return actions(btn("移动部队", () => this.beginMove("moveUnit", unit.id)), btn("移除部队", () => this.change({ op: "removeUnit", cell: this.cell, unitId: unit.id }), "ce-danger"));
+    }
+    units(pane, unit, cell, deploymentOwner) {
       var _a, _b, _c;
       if (cell.sea && (cell.geographyType === "impassable_sea" || cell.geographyType === "impassable_mountain")) {
         pane.append(make("p", "ce-note", "此格无法通航，请选择其他海格部署部队。"));
         return;
       }
-      const factions = landOwner ? [landOwner] : this.view.factions.filter((f) => {
+      const factions = deploymentOwner ? [deploymentOwner] : this.view.factions.filter((f) => {
         var _a2;
         return !f.defeated && ((_a2 = this.options.units[f.id]) == null ? void 0 : _a2.length);
       });
-      const owner = choices(factions.map((f) => [f.id, f.name]), (_c = (_b = (_a = unit == null ? void 0 : unit.owner) != null ? _a : landOwner == null ? void 0 : landOwner.id) != null ? _b : cell.owner) != null ? _c : this.view.activeFaction);
-      owner.disabled = !!landOwner || !!unit;
-      pane.append(field(landOwner ? "初始领土" : "势力", owner));
-      if (unit && landOwner && unit.owner !== landOwner.id) {
+      const owner = choices(factions.map((f) => [f.id, f.name]), (_c = (_b = (_a = unit == null ? void 0 : unit.owner) != null ? _a : deploymentOwner == null ? void 0 : deploymentOwner.id) != null ? _b : cell.owner) != null ? _c : this.view.activeFaction);
+      owner.disabled = !!deploymentOwner || !!unit;
+      const ownerLabel = deploymentOwner ? cell.buildingKind === "port" ? "港口归属" : "初始领土" : "势力";
+      pane.append(field(ownerLabel, owner));
+      if (unit && deploymentOwner && unit.owner !== deploymentOwner.id) {
         pane.append(make("p", "ce-note", "本格驻军不属于此处初始领土的势力。"));
         return;
       }
@@ -492,7 +506,7 @@
       sync();
       pane.append(field("兵种", troop), field("编制", grade));
       pane.append(save);
-      if (unit) pane.append(actions(btn("移动部队", () => this.beginMove("moveUnit", unit.id)), btn("移除部队", () => this.change({ op: "removeUnit", cell: this.cell, unitId: unit.id }), "ce-danger")));
+      if (unit) pane.append(this.unitActions(unit));
     }
     commanders(pane, unit, origin) {
       var _a;

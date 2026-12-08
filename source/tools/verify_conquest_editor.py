@@ -111,30 +111,53 @@ def create_sea_opening(api):
     view = draft['view']
     owner = next(f['id'] for f in view['factions'] if f['country']=='qin')
     profiles = draft['options']['units'][owner]
+    french = next(f['id'] for f in view['factions'] if f['country']=='fra')
+    gun = next(p['profile'] for p in draft['options']['units'][french] if p['kind']=='light_artillery')
     infantry = next(p['profile'] for p in profiles if p['kind']=='line_infantry' and p['grade']==2)
     frigate = next(p['profile'] for p in profiles if p['kind']=='frigate')
     fort = next(p['profile'] for p in profiles if p['category']=='fort')
     occupied = {u['cell'] for u in view['units']}
     water = [i for i,c in enumerate(view['cells']) if c['active'] and c['sea'] and
              c['geographyType']=='none' and i not in occupied]
-    foreign = next(i for i in water if draft['initialOwners'][i] not in (None, owner))
     neutral = next(i for i in water if draft['initialOwners'][i] is None)
+    ports = [i for i in water if view['cells'][i]['buildingKind']=='port']
+    foreign_port = next(i for i in ports if view['cells'][i]['owner'] not in (None, owner))
+    own_port, coast = [i for i in ports if view['cells'][i]['owner']==owner][:2]
     land = next(i for i,c in enumerate(view['cells']) if c['active'] and not c['sea'] and
                 c['owner']==owner and c['geographyType']=='none' and i not in occupied)
 
+    def edit(op, cell, reject=False, **fields):
+        return api('editor-edit', {'token':token,'revision':draft['revision'],'op':op,
+                                   'cell':cell,**fields}, reject=reject)
+
     def deploy(cell, profile, reject=False):
-        return api('editor-edit', {'token':token,'revision':draft['revision'],'op':'setUnit',
-                                   'cell':cell,'owner':owner,'profile':profile}, reject=reject)
+        return edit('setUnit', cell, reject, owner=owner, profile=profile)
 
     deploy(neutral, fort, reject=True)
     deploy(land, frigate, reject=True)
-    draft = deploy(foreign, infantry)
-    deploy(foreign, frigate, reject=True)
-    draft = deploy(neutral, frigate)
+    draft = deploy(neutral, infantry)
+    deploy(neutral, frigate, reject=True)
+    draft = deploy(own_port, frigate)
+    for source, profile in ((neutral, infantry), (own_port, frigate)):
+        deploy(foreign_port, profile, reject=True)
+        unit = next(u for u in draft['view']['units'] if u['cell']==source)
+        edit('moveUnit', source, reject=True, unitId=unit['id'], to=foreign_port)
+    draft = deploy(coast, infantry)
+    transport = next(u for u in draft['view']['units'] if u['cell']==coast)
+    assert transport['transport']
+    draft = edit('removeUnit', coast, unitId=transport['id'])
+
+    # Reuse a known coastal hex to exercise port construction and relocation under a foreign garrison.
+    draft = edit('removeBuilding', coast)
+    assert draft['view']['cells'][coast]['buildingKind'] is None and draft['view']['cells'][coast]['owner']==owner
+    draft = edit('setUnit', coast, owner=french, profile=gun)
+    edit('setBuilding', coast, reject=True, kind='port', owner=owner, level=1)
+    edit('moveBuilding', own_port, reject=True, to=coast)
     expected = []
-    for cell, profile, transport in ((foreign, infantry, True), (neutral, frigate, False)):
+    for cell, faction, profile, transport in ((neutral, owner, infantry, True), (own_port, owner, frigate, False),
+                                               (coast, french, gun, True)):
         unit, = (u for u in draft['view']['units'] if u['cell']==cell)
-        assert (unit['owner'], unit['profile'], unit['transport']) == (owner, profile, transport)
+        assert (unit['owner'], unit['profile'], unit['transport']) == (faction, profile, transport)
         expected.append(unit)
         assert draft['view']['cells'][cell]['owner'] == view['cells'][cell]['owner']
     card = api('editor-save', {'token':token,'revision':draft['revision'],'name':'海上远征开局'})

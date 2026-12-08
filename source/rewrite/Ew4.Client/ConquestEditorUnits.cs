@@ -11,11 +11,13 @@ public static partial class ConquestEditorEdits
     private static LegacyScenarioStart WithWorld(LegacyScenarioStart game, WorldState world) =>
         game with { Session = game.Session with { World = world } };
 
-    private static void CheckTerritory(WorldState w, IReadOnlyList<string?> owners, int i, string owner)
+    private static void CheckTerritory(WorldState w, IReadOnlyList<string?> owners, int i, string owner, bool withdrawing = false)
     {
         if (!w.Factions.Any(f => f.Id == owner && !f.Defeated)) throw Error("请选择存续的开局势力");
         if (!w.Cells[i].Terrain.Sea && owners[i] != owner)
             throw Error("陆地部队须部署在本势力的开局领土");
+        if (!withdrawing && w.Cells[i] is { BuildingKind: "port", Owner: { } portOwner } && portOwner != owner)
+            throw Error("港口只能部署港口所属势力的部队");
     }
     private static void CheckPlacement(WorldState w, UnitProfile profile, string owner, int cell, string? except)
     {
@@ -47,9 +49,11 @@ public static partial class ConquestEditorEdits
         string? unitId = Text(edit, "unitId");
         var old = unitId != null ? at.FirstOrDefault(u => u.Id == unitId) : op == "setUnit" ? null : at.Length == 1 ? at[0] : null;
         if (old == null && (op != "setUnit" || unitId != null)) throw Error("请选择该格中的一支部队");
-        var owner = Text(edit, "owner") ?? old?.Owner ?? owners[cell] ?? throw Error("请选择单位所属势力");
+        var site = w.Cells[cell];
+        var owner = Text(edit, "owner") ?? old?.Owner ?? (site.BuildingKind == "port" ? site.Owner : owners[cell])
+            ?? throw Error("请选择单位所属势力");
         if (old != null && old.Owner != owner) throw Error("不能改变部队的国籍");
-        CheckTerritory(w, owners, cell, owner);
+        CheckTerritory(w, owners, cell, owner, withdrawing: op is "moveUnit" or "removeUnit");
         if (op == "removeUnit")
         {
             return WithWorld(game, w with { Units = w.Units.Where(u => u.Id != old!.Id).ToArray() });
