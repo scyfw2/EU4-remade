@@ -1,0 +1,31 @@
+{
+  "schema_version": 3,
+  "origin": "Preserved original APK; no Republican China content or balance changes.",
+  "source_sha256": {
+    "def_army.xml": "2ba0fe999054c461d3812e2dbdbc10e866c71ad2145fbe06c0839dec48489da4",
+    "def_commander.xml": "57726395eb10a6fa1d0f3f19b28a644fb9cc70de3caf7a976419d52a5f240567",
+    "def_item.xml": "ded737008eef2b8fefd1347d65d0e3fc9f051e82eb88f71bf2200247e9b80adc",
+    "def_card.xml": "f701f755cd04830fb3cc48f7dfd30535715ff71ac573d32f1634bd9119999a52",
+    "def_construction.xml": "3363881729dcbe39e134c1261d317e8b0d307ab86f78380d8b6cbc0295253793",
+    "def_installation.xml": "10a3f3cde9b81414582ea150119fdcc3b908f94888a6b09862d9604821caa731",
+    "def_terraintype.xml": "456b04d7cc998511b764666cb94d8122e3f71fbaa3f14d9eacdd02c1105c48a5",
+    "def_conquestlist.xml": "871dddd992cc64f584d49fe3b147fec971708b0d99c6fef8c4a3852de092591a",
+    "stringtable_cn.ini": "af90a6b87035cbfe28404514293efe55dd98fc623df46d6251854a6a6bea48a4"
+  },
+  "files": [
+    "units.json",
+    "unit-variants.json",
+    "commanders.json",
+    "skills.json",
+    "items.json",
+    "recruitment.json",
+    "buildings.json",
+    "installations.json",
+    "terrain-rules.json",
+    "conquest-list.json",
+    "combat-rules.json",
+    "unit-progression.json",
+    "commander-progression.json",
+    "economy-rules.json"
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "baseCapacity": 8,
+  "factionBases": {
+    "conquestfareast3": {
+      "ned": 9,
+      "spa": 12
+    },
+    "conquestfareast4": {
+      "ned": 9,
+      "spa": 12
+    },
+    "conquestfareast5": {
+      "spa": 13
+    },
+    "conquestfareast6": {
+      "spa": 11
+    },
+    "conquestfareast7": {
+      "gbr": 9,
+      "spa": 11
+    },
+    "conquestfareast8": {
+      "gbr": 10,
+      "spa": 12
+    },
+    "conquestfareast9": {
+      "gbr": 15,
+      "ned": 11,
+      "spa": 12
+    },
+    "conquestfareast10": {
+      "gbr": 15,
+      "ned": 11,
+      "spa": 12
+    },
+    "conquestfareast11": {
+      "gbr": 14,
+      "ned": 11,
+      "spa": 12
+    },
+    "conquestfareast12": {
+      "gbr": 15,
+      "ned": 12,
+      "spa": 12
+    },
+    "conquestfareast13": {
+      "gbr": 15,
+      "ned": 12,
+      "spa": 12
+    },
+    "conquestfareast14": {
+      "gbr": 16,
+      "ned": 12,
+      "spa": 12
+    }
+  },
+  "buildings": {
+    "city": [
+      0,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "industry": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "stable": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "port": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "farmland": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  }
+}

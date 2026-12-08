@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GameDirectory>$(MSBuildThisFileDirectory)../../../game</GameDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ew4.Client/Ew4.Client.csproj" />
+    <ProjectReference Include="../Ew4.Mods/Ew4.Mods.csproj" />
+    <Content Include="$(GameDirectory)/data/**/*" Link="data/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(GameDirectory)/docs/**/*" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(GameDirectory)/examples/**/*" Link="examples/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(GameDirectory)/licenses/**/*" Link="licenses/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(GameDirectory)/release-info.json;$(GameDirectory)/THIRD_PARTY_NOTICES.md;$(GameDirectory)/README.md;$(GameDirectory)/Start-Web.cmd;$(GameDirectory)/Open-Web-When-Ready.cmd;$(GameDirectory)/EW4.html;$(GameDirectory)/Map-Editor.html" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(GameDirectory)/ew4_theater.dll;$(GameDirectory)/libc++.dll;$(GameDirectory)/libunwind.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Import Project="../Frontend.Build.targets" />
+</Project>

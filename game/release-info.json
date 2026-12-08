@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0-balance.6",
+  "source": "af8107befda94b78aa7c3270391a86a762d2af78",
+  "ruleApi": 3,
+  "builtinMaps": [
+    "europe",
+    "america",
+    "eastasia",
+    "japan",
+    "hre"
+  ],
+  "formalScenarios": 95,
+  "androidDeviceExecution": false,
+  "androidAbis": [
+    "arm64-v8a",
+    "x86_64"
+  ],
+  "apkCertificate": "MT default AOSP testkey",
+  "apkCertificateSha256": "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
+}

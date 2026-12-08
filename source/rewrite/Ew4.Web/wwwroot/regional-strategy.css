@@ -1,0 +1,16 @@
+@media (orientation: portrait){
+  #countries.regional-country-picker #country-list{
+    top:52%;bottom:calc(34px + var(--menu-safe-bottom,0px));left:0;right:0;
+    height:auto;width:auto;padding:4px 12px 4px 8px;transform:none;display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(45px,65px);align-content:center;gap:2px 5px;
+    background:url('/content/ui/image_menu_hd/choosestage_back.png') left top/100% 100%;
+  }
+  #countries.regional-country-picker .country-entry,#countries.regional-country-picker .country-entry[aria-pressed=true]{
+    width:100%;height:100%;transform:none;margin:0;padding-left:23px;
+  }
+  #countries.regional-country-picker .country-entry[aria-pressed=true]{
+    transform:translateX(-5px);filter:brightness(1.11);
+  }
+  #countries.regional-country-picker .country-entry .country-flag{width:37px;height:22px;}
+  #countries.regional-country-picker .selection-backplate{top:52%;width:100%;}
+}

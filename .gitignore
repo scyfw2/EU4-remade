@@ -1,0 +1,15 @@
+# Local player data and generated builds
+/game/saves/
+/game/*.log
+/source/**/bin/
+/source/**/obj/
+/source/build/
+/source/**/local/
+/.vs/
+/.vscode/
+__pycache__/
+*.user
+*.pfx
+*.p12
+*.keystore
+*.jks

@@ -1,0 +1,174 @@
+using Ew4.Core;
+using Ew4.Persistence;
+
+internal static class TeachingChecks
+{
+    private static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException("Teaching: " + message);
+    }
+
+    private static UnitState Teacher(UnitState unit, string id, int cell, int skill) => unit with {
+        Id = id, Cell = cell, CommanderId = id + ".general",
+        Combatant = unit.Combatant with { Skills = [Ew4Combat.Skill(skill)] }
+    };
+
+    private static WorldState Place(WorldState world, params UnitState[] units) => world with {
+        Units = units, Commanders = units.Where(u => u.CommanderId != null)
+            .Select(u => new CommanderRuntime { Id = u.CommanderId!, Owner = u.Owner }).ToArray()
+    };
+
+    public static void Run()
+    {
+        DistrictForts();
+        BattleExperience();
+        Recruitment();
+        DomesticMovement();
+        FlagBearer();
+    }
+
+    private static void BattleExperience()
+    {
+        var world = WorldChecks.Example();
+        string[] types = ["infantry", "cavalry", "artillery", "naval", "fort"];
+        var rules = new WorldBattleRules { UnitProgression = new() { Levels = [new("0",43), new("1",null)] },
+            LegacyUnitExperienceCostScaling = false, CheckFactionSurvival = false, RecalculateLocalMorale = false };
+        foreach (var (kind, index) in types.Select((kind,index) => (kind,index)))
+        {
+            var teacher = Teacher(world.Units[1], "general", 5, 33 + index);
+            UnitState AsType(UnitState u, string category) => u with { Combatant = u.Combatant with { Profile = u.Combatant.Profile with { Category = category } } };
+            var defender = world.Units[0] with { Cell = 4 };
+            var matching = Place(world, AsType(teacher,kind), defender);
+            var hit = new ResolvedBattle(teacher.Id, defender.Id, 0, 40, false, 1);
+            var trained = WorldBattle.CommitResolved(matching,hit,rules);
+            Check(trained.Notices.Single(n => n.Kind == "battle.experience" && n.Subject == teacher.Id).Value == 44
+                && trained.State.Units[0].Veterancy == "1", kind + " instructor promotion");
+            Check(trained.Notices.Single(n => n.Kind == "battle.rank_experience" && n.Subject == teacher.Id).Value == 80, "commander track");
+            var wrong = Place(world, AsType(teacher,types[(index+1)%5]), defender);
+            Check(WorldBattle.CommitResolved(wrong,hit,rules).State.Units[0].Experience == 40, "mismatched specialty");
+            var counter = WorldBattle.CommitResolved(matching with { ActiveFaction = defender.Owner },
+                new(defender.Id,teacher.Id,29,1,true,1),rules);
+            Check(counter.State.Units[0].Experience == 31, "counterattack experience rounds down");
+        }
+    }
+
+    private static void DistrictForts()
+    {
+        var basis = WorldChecks.Example();
+        var teacher = Teacher(basis.Units[1], "teacher", 0, 37);
+        var fort = teacher with { Id = "fort", CommanderId = null, Cell = 4,
+            Combatant = teacher.Combatant with { Skills = [], DefenseBonus = 3,
+                Profile = teacher.Combatant.Profile with { Category = "fort", MinimumAttack = 4, MaximumAttack = 6 } } };
+        var cells = basis.Cells.Select((c,i) => c with { Owner = teacher.Owner, BuildingKind = i is 0 or 8 ? "city" : null }).ToArray();
+        var scene = Place(basis, teacher, fort) with { RegionalSupply = true, Cells = cells,
+            Jurisdictions = new() { CellCenters = [0,0,0,0,0,8,8,8,8] } };
+        Combatant Resolve(WorldState w, UnitState u) => CombatContext.Resolve(w, u, "infantry", new());
+        var ready = Resolve(scene, fort);
+        Check(Ew4Combat.AttackBounds(ready) == (5,6) && ready.DefenseBonus == 4, "district fort teaching");
+        var two = scene with { Units = [teacher, Teacher(teacher, "second", 2, 37), fort] };
+        Check(Resolve(two, fort).DefenseBonus == 4, "two instructors do not stack");
+        Check(Resolve(scene with { Units = [teacher with { Cell = 8 }, fort] }, fort).DefenseBonus == 3, "teacher leaves district");
+        Check(Resolve(scene, fort with { Owner = basis.Units[0].Owner }).DefenseBonus == 3, "enemy fort");
+        var building = fort with { Combatant = fort.Combatant with { ConstructionTurns = 1 } };
+        Check(Resolve(scene, building).DefenseBonus == 3, "unfinished fort");
+        var equal = fort with { Combatant = fort.Combatant with { Profile = fort.Combatant.Profile with { MaximumAttack = 4 } } };
+        Check(Ew4Combat.AttackBounds(Resolve(scene, equal)) == (4,4), "fixed attack ceiling");
+        Check(!CombatContext.ReceivesFortTeaching(scene, teacher), "mobile units excluded");
+    }
+
+    private static void Recruitment()
+    {
+        var world = WorldChecks.Example();
+        var first = Teacher(world.Units[1], "a", 3, 38);
+        var second = Teacher(world.Units[1], "b", 1, 38);
+        var offer = new RecruitmentOffer { Id = "gun", Template = first.Combatant with { Skills=[] }, Cost = new(90,40,2), Building = BuildingRequirement.Any };
+        var grants = new Dictionary<string,RecruitmentGrant> { ["gun"] = new() };
+        var w = Place(world, first, second) with { Cells = world.Cells.Select(c => c with { Owner = first.Owner }).ToArray(),
+            Factions = world.Factions.Select(f => f with { Resources = new(81,36,2), Recruitment = grants }).ToArray() };
+        var quote = new Resources(81,36,2);
+        Check(WorldActions.RecruitmentCost(w,4,offer) == quote && WorldActions.RecruitmentCost(w,4,offer) == quote, "repeat quote");
+        Check(WorldActions.RecruitmentCost(w,8,offer) == offer.Cost, "outside radius");
+        var fort = offer with { Template = offer.Template with { Profile = offer.Template.Profile with { Category = "fort" } } };
+        Check(WorldActions.RecruitmentCost(w,4,fort) == offer.Cost, "fort excluded");
+        Check(WorldActions.RecruitmentCost(w,4,offer with { Cost = new(301,15,0) }) == new Resources(291,13,0), "cap and rounding");
+        try { WorldActions.Recruit(w,w.Revision,4,"expensive",offer with { Cost = new(200,40,2) }); throw new Exception("should reject"); }
+        catch (RuleViolation error) when (error.Code == "recruit.resources") { }
+        var production = new WorldProductionRules { Offers = new Dictionary<string,RecruitmentOffer> { [offer.Id] = offer },
+            Groups = [new("infantry",[offer.Id])], Tasks = [new("recruit",1)],
+            Recruit = new() { Pressure = [new(0,0)], LowValueSkipChance = 0 } };
+        var ai = new WorldAiRules { ExperienceLevels = new Dictionary<string,int> { ["0"] = 0 },
+            Tactics = new() { Grades = new Dictionary<string,float> { ["0"] = 1 },
+                Buildings = new Dictionary<string,AiBuildingValue> { ["city"] = new(1000,10) } } };
+        var aiWorld = w with {
+            Cells = w.Cells.Select((c,i) => i == 4 ? c with { BuildingKind="city", BuildingLevel=1 } : c).ToArray(),
+            Units = w.Units.Select(u => u with { Combatant = u.Combatant with { Profile = u.Combatant.Profile with { Grade = "0" } } }).ToArray(),
+            Factions = w.Factions.Select(f => f with { Resources = new(81,36,1000) }).ToArray()
+        };
+        var plan = WorldAi.PlanProduction(aiWorld,ai,production,new() { Buildings = [new("city",1,new(0,0,100))] });
+        Check(plan.Command is AiRecruitCommand { Cell: 4 }, "AI can afford only the guided price");
+        var executed = WorldAi.ExecuteProduction(aiWorld,plan,production,ai);
+        Check(executed.State.Factions.Single(f => f.Id == first.Owner).Resources == new Resources(0,0,998), "AI spends the quote");
+        var bought = WorldActions.Recruit(w,w.Revision,4,"gun1",offer).State;
+        var faction = bought.Factions.Single(f => f.Id == first.Owner);
+        Check(faction.Resources == new Resources(0,0,0) && faction.TurnUses.ContainsKey("commerce-teaching/a.general")
+            && !faction.TurnUses.ContainsKey("commerce-teaching/b.general"), "one teacher charged after payment");
+        bought = WorldSave.Decode(WorldSave.Encode(bought),bought.ContentRevision);
+        Check(WorldActions.RecruitmentCost(bought,0,offer) == quote, "second teacher still available after load");
+        var funds = bought with { Factions = bought.Factions.Select(f => f with { Resources = new(1000,1000,50) }).ToArray() };
+        var twice = WorldActions.Recruit(funds,funds.Revision,0,"gun2",offer).State;
+        Check(WorldActions.RecruitmentCost(twice,4,offer) == offer.Cost, "both allowances spent");
+        var renewed = WorldTurns.EndTurn(twice with { ActiveFaction = world.Units[0].Owner },twice.Revision,new()).State;
+        Check(WorldActions.RecruitmentCost(renewed,4,offer) == quote, "renew at next own turn");
+    }
+
+    private static void DomesticMovement()
+    {
+        var basis = WorldChecks.Example();
+        var unit = Teacher(basis.Units[1],"march",0,39);
+        unit = unit with { RemainingMovement = 8, Combatant = unit.Combatant with { Profile = unit.Combatant.Profile with { Movement = 8 } } };
+        var w = Place(basis,unit) with { Width = 4, Height = 1,
+            Cells = Enumerable.Range(0,4).Select(i => new CellState { Owner = unit.Owner }).ToArray() };
+        Check(WorldActions.Reachable(w,unit.Id)[3].Path.SequenceEqual([0,1,2,3]), "nine points on domestic land");
+        var moved = WorldActions.Move(w,w.Revision,unit.Id,3).State.Units.Single();
+        Check(!moved.Acted && moved.RemainingMovement == 0, "move keeps the attack");
+        foreach (int cell in new[] { 0,1,2,3 })
+            Check(!WorldActions.Reachable(w with { Cells = w.Cells.Select((c,i) => i == cell ? c with { Owner = "loser" } : c).ToArray() },unit.Id)
+                .ContainsKey(3), "foreign cell anywhere cancels allowance");
+        var twoPaths = w with { Width = 4, Height = 2, Cells = Enumerable.Range(0,8).Select(i => new CellState { Owner = i==1 ? "loser" : unit.Owner }).ToArray() };
+        Check(WorldActions.Reachable(twoPaths,unit.Id)[6].Path.All(i => twoPaths.Cells[i].Owner == unit.Owner), "domestic detour");
+        var river = w with { Cells = w.Cells.Select((c,i) => i==1 ? c with { Terrain = c.Terrain with { RiverEdges = 8 } } :
+            i==2 ? c with { Terrain = c.Terrain with { LandCostCap = 1 } } : c).ToArray() };
+        Check(WorldActions.Reachable(river,unit.Id).ContainsKey(2), "river uses original eight, reserve pays next step");
+        var ordinary = unit with { Combatant = unit.Combatant with { Skills = [] } };
+        Check(!WorldActions.Reachable(Place(w,ordinary),unit.Id).ContainsKey(3), "untrained march");
+        var port = w with { Units = [unit with { Transport = true, Combatant = unit.Combatant with { AtSea = true } }],
+            Cells = w.Cells.Select(c => c with { Terrain = c.Terrain with { Sea = true } }).ToArray() };
+        Check(!WorldActions.Reachable(port,unit.Id).ContainsKey(3), "no sea allowance");
+    }
+
+    private static void FlagBearer()
+    {
+        var world = WorldChecks.Example();
+        var officer = Teacher(world.Units[1],"flag1",3,0);
+        UnitState Low(string id,int cell,int morale,int duration) => world.Units[1] with { Id=id, Cell=cell,
+            Morale = new(morale,duration,morale), Combatant = world.Units[1].Combatant with { Morale = morale } };
+        var severe = Low("severe",4,-3,3);
+        var mild = Low("mild",1,-1,3);
+        WorldState Start(params UnitState[] units)
+        {
+            var before = Place(world,units) with { ActiveFaction = "loser", Round=2 };
+            return WorldTurns.EndTurn(before,before.Revision,new()).State;
+        }
+        var next = Start(officer,severe,mild);
+        Check(next.Units[1].Morale.Duration == 1 && next.Units[2].Morale.Duration == 2, "one lowest neighbor per flag");
+        var another = Teacher(world.Units[1],"flag2",5,0);
+        Check(Start(officer,severe,another).Units[1].Morale.Duration == 1, "no double rally");
+        Check(Start(officer,Low("expires",4,-1,2)).Units[1].Morale == new MoraleState(), "one-turn remainder cleared");
+        var shortFood = Low("hungry",4,-1,2) with { Support = new() { FoodConsumption = 40 } };
+        var recovered = Start(officer,shortFood).Units[1];
+        Check(recovered.Morale.Baseline == 0 && recovered.Morale.Effective < 0, "shortage still applies");
+        Check(Start(officer,Low("outside",8,-2,3)).Units[1].Morale.Duration == 2, "outside flag range");
+        Check(Start(officer with { Morale = new(-1,3,-1), Combatant = officer.Combatant with { Morale=-1 } }).Units[0].Morale.Duration == 2,
+            "a flag cannot rally itself");
+    }
+}

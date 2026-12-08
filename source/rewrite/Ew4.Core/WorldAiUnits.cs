@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Ew4.Core;
+
+public sealed record AiUnitPlan(long ExpectedRevision, string UnitId, ulong InitialRandomState, ulong FinalRandomState,
+    IReadOnlyList<AiCandidate<WorldAiCommand>> Candidates);
+
+public static partial class WorldAi
+{
+    public static AiUnitPlan PlanUnit(WorldState state, string unitId, WorldAiRules rules)
+    {
+        using var planning = PlanningScope.Begin(rules);
+        using var work = new UnitWork(state, unitId, rules);
+        while (!work.Advance()) { }
+        return work.Result!;
+    }
+
+    // Candidates and private random draws retain their original order across yields.
+    internal sealed class UnitWork : IDisposable
+    {
+        private readonly WorldState state;
+        private readonly string unitId;
+        private readonly WorldAiRules rules;
+        private readonly UnitState unit;
+        private readonly Lazy<AiSupplyRoute?> supply;
+        private readonly AiCandidateKind[] kinds;
+        private readonly bool eligible;
+        private readonly List<AiCandidate<WorldAiCommand>> result = new();
+        private ulong finalRandom;
+        private int index;
+        private IEnumerator<WorldAiCommand?>? theaterMove;
+        private bool theaterChecked;
+        private bool checkedCities;
+        private IEnumerator<AiCandidate<AiMoveCommand>?>? tactical;
+        public void Dispose() { tactical?.Dispose(); theaterMove?.Dispose(); tactical = null; theaterMove = null; }
+        internal AiUnitPlan? Result { get; private set; }
+        internal UnitWork(WorldState state, string unitId, WorldAiRules rules, WorldTurnRules? turns = null)
+        {
+            this.state = state; this.unitId = unitId; this.rules = rules;
+            var faction = WorldActions.Ready(state, state.Revision);
+            rules.Validate();
+            unit = (PlanningScope.Queries(state) is { } queries ? queries.Units.GetValueOrDefault(unitId)
+                : state.Units.SingleOrDefault(u => u.Id == unitId))!;
+            if (unit == null || unit.Owner != faction.Id) throw new RuleViolation("ai.unit", "Unknown active faction unit");
+            supply = new(() => AiSupplyRoute.For(state,unit,rules,turns));
+            finalRandom = state.AiRandomState;
+            if (WorldDiplomacy.Dormant(state, faction.Id, rules.NeutralCamps))
+            { kinds = []; return; }
+            if (!rules.Behaviors.TryGetValue(unit.Behavior, out var behavior)) throw new RuleViolation("ai.behavior", "Unmapped unit AI behavior");
+            var requests = AiPlanning.Requests(behavior, new(unit.RemainingMovement, unit.Morale.Effective, unit.Combatant.ConstructionTurns, unit.Acted));
+            kinds = requests.Kinds.ToArray(); eligible = requests.Eligible;
+            if (eligible && rules.DefendOrders.ContainsKey(unitId))
+                kinds = kinds.Append(AiCandidateKind.Hold).Distinct().ToArray();
+        }
+        internal bool Advance()
+        {
+            if (Result != null) return true;
+            using var planning = PlanningScope.Begin(rules);
+            if (!theaterChecked && eligible && state.Theater is { } campaign)
+            {
+                if (theaterMove == null && campaign.Order(state, unit) is {} order)
+                {
+                    int mission=order[1],objective=order[2];
+                    if(mission<2 || unit.Cell==objective)
+                    {
+                        var strikes=StrikeCandidates(state, unitId, rules);
+                        if(strikes.Count!=0)
+                        {
+                            Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,
+                                strikes.Select(c=>new AiCandidate<WorldAiCommand>(c.Action,c.Score)).ToArray());
+                            return true;
+                        }
+                        if(unit.Cell==objective)
+                        {
+                            Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,
+                                new[]{new AiCandidate<WorldAiCommand>(new AiHoldCommand(state.Revision,unitId),1)});
+                            return true;
+                        }
+                    }
+                    theaterMove=PlayerAi.GoalMoveSequence(state,unit,objective,rules).GetEnumerator();
+                }
+                if (theaterMove != null && theaterMove.MoveNext())
+                {
+                    if (theaterMove.Current is not { } move) return false;
+                    Result = new(state.Revision, unitId, state.AiRandomState, finalRandom,
+                        new[] {new AiCandidate<WorldAiCommand>(move, 1)});
+                    return true;
+                }
+                theaterChecked = true;
+            }
+            if (!checkedCities)
+            {
+                checkedCities=true;
+                if (state.RegionalSupply && state.Theater==null && !rules.DefendOrders.ContainsKey(unitId)
+                    && kinds.Any(k=>k is AiCandidateKind.TacticalMove or AiCandidateKind.StrategicAdvance)
+                    && rules.LandingOrders.TryGetValue(unitId,out int objective))
+                {
+                    using var conditions=rules.Movement.Extensions?.Scripts?.BeginScenarioConditionBatch();
+                    if (CoastalMission(state,unit,rules,supply.Value,objective) is {} order)
+                    {
+                        Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,[new(order,1)]);
+                        return true;
+                    }
+                }
+                if (state.RegionalSupply && state.Jurisdictions!=null && state.Theater==null &&
+                    (kinds.Contains(AiCandidateKind.TacticalMove) || kinds.Contains(AiCandidateKind.StrategicAdvance)) &&
+                    RegionalFood.Carries(state,unit))
+                {
+                    using var conditions=rules.Movement.Extensions?.Scripts?.BeginScenarioConditionBatch();
+                    var city=PlanCityOccupation(state,unit,rules,out bool immediate);
+                    if (city!=null)
+                    {
+                        if (immediate)
+                        {
+                            Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,new[]{city});
+                            return true;
+                        }
+                        result.Add(city);
+                    }
+                }
+            }
+            if (tactical != null)
+            {
+                using var conditions = rules.Movement.Extensions?.Scripts?.BeginScenarioConditionBatch();
+                if (tactical.MoveNext())
+                {
+                    if (tactical.Current is { } candidate) result.Add(new(candidate.Action, candidate.Score));
+                    RuleMetrics.Count("ai.tacticalSlices");
+                    return false;
+                }
+                tactical.Dispose(); tactical = null;
+            }
+            if (index < kinds.Length)
+            {
+                var kind = kinds[index++];
+                switch (kind)
+                {
+                    case AiCandidateKind.Hold:
+                        var facts = Facts(state, unit, rules);
+                        var cell = state.Cells[unit.Cell];
+                        long hold = AiPlanning.HoldScore(new(AiTactics.Location(Site(state, unit.Cell, rules), facts, rules.Tactics),
+                            AiTactics.Strength(facts, rules.Tactics), ThreatStrength(state, unit, rules), cell.Environment,
+                            facts.Category == rules.HoldInfantryCategory, cell.InstallationKind != null, facts.Category == rules.Tactics.NavalCategory,
+                            facts.Health, facts.MaximumHealth), rules.Hold);
+                        result.Add(new(new AiHoldCommand(state.Revision, unitId), hold));
+                        break;
+                    case AiCandidateKind.TacticalMove:
+                        if (PlanningScope.CanTrust(rules.Movement))
+                        {
+                            using var conditions = rules.Movement.Extensions?.Scripts?.BeginScenarioConditionBatch();
+                            foreach (var candidate in TacticalMoveSequence(state, unitId, rules, supply.Value))
+                                if (candidate != null) result.Add(new(candidate.Action, candidate.Score));
+                            break;
+                        }
+                        tactical = TacticalMoveSequence(state, unitId, rules, supply.Value).GetEnumerator();
+                        return false;
+                    case AiCandidateKind.StrategicAdvance:
+                        var strategic = StrategicCandidates(state, unitId, rules,supply.Value);
+                        finalRandom = strategic.FinalRandomState;
+                        foreach (var candidate in strategic.Candidates) result.Add(new(candidate.Action, candidate.Score));
+                        break;
+                    case AiCandidateKind.Strike:
+                        foreach (var candidate in StrikeCandidates(state, unitId, rules))
+                        {
+                            int target = state.Units.First(u => u.Id == candidate.Action.TargetId).Cell;
+                            result.Add(new(candidate.Action,checked(candidate.Score + (supply.Value?.RecoveryAttack(target) ?? 0))));
+                        }
+                        break;
+                }
+            }
+            if (index < kinds.Length) return false;
+            if (eligible && result.Count == 0) result.Add(new(new AiHoldCommand(state.Revision, unitId), 0));
+            Result = new(state.Revision, unitId, state.AiRandomState, finalRandom, result.ToArray());
+            return true;
+        }
+    }
+
+    public static AiUnitPlan? PlanNextUnit(WorldState state, WorldAiRules rules)
+    {
+        using var planning = PlanningScope.Begin(rules);
+        var faction = WorldActions.Ready(state, state.Revision);
+        rules.Validate();
+        if (WorldDiplomacy.Dormant(state, faction.Id, rules.NeutralCamps)) return null;
+        foreach (var unit in state.Units.Where(u => u.Owner == faction.Id).OrderBy(u => u.Cell).ThenBy(u => u.Id, StringComparer.Ordinal))
+        {
+            // Empty request sets cannot consume random draws or produce a candidate.
+            if (rules.Behaviors.TryGetValue(unit.Behavior, out var behavior)
+                && !AiPlanning.Requests(behavior, new(unit.RemainingMovement, unit.Morale.Effective, unit.Combatant.ConstructionTurns, unit.Acted)).Eligible) continue;
+            var plan = PlanUnit(state, unit.Id, rules);
+            if (plan.Candidates.Count > 0) return plan;
+        }
+        return null;
+    }
+
+    public static WorldChange ExecuteUnit(WorldState state, AiUnitPlan plan, WorldAiRules rules, WorldBattleRules battleRules, int? selected = null)
+    {
+        var faction = WorldActions.Ready(state, plan.ExpectedRevision);
+        rules.Validate();
+        if (state.AiRandomState != plan.InitialRandomState) throw new RuleViolation("ai.unit_stale_random", "AI random state changed after planning");
+        int index = selected ?? AiPlanning.Best(plan.Candidates);
+        if (index < 0 || index >= plan.Candidates.Count) throw new RuleViolation("ai.unit_selection", "No such unit candidate");
+        var command = plan.Candidates[index].Action;
+        if (command.ExpectedRevision != plan.ExpectedRevision || command.UnitId != plan.UnitId)
+            throw new RuleViolation("ai.unit_selection", "Unit command does not match its plan");
+        WorldChange change;
+        var executionState = PlanningScope.WithAiRandomState(state, plan.FinalRandomState);
+        switch (command)
+        {
+            case AiStrikeCommand strike: change = ExecuteStrike(executionState, strike, battleRules); break;
+            case AiMoveCommand move: change = ExecuteMove(executionState, move, rules, battleRules); break;
+            case AiStrategicCommand strategic:
+                change = ExecuteStrategic(state, new(plan.ExpectedRevision, plan.UnitId, plan.InitialRandomState, plan.FinalRandomState,
+                    new[] { new AiCandidate<AiStrategicCommand>(strategic, plan.Candidates[index].Score) }), 0, rules);
+                break;
+            case AiHoldCommand:
+                var unit = state.Units.SingleOrDefault(u => u.Id == command.UnitId);
+                if (unit == null || unit.Owner != faction.Id) throw new RuleViolation("ai.unit", "Unknown active faction unit");
+                var next = (state with
+                {
+                    Revision = checked(state.Revision + 1),
+                    Units = state.Units.Select(u => u.Id == unit.Id
+                    ? u with { RemainingMovement = 0, Acted = true } : u).ToArray()
+                }).Copy();
+                change = new(next, new[] { new WorldNotice("ai.unit_held", unit.Id, unit.Cell) });
+                break;
+            default: throw new RuleViolation("ai.command", "Unsupported unit AI command");
+        }
+        var committed = command is AiStrikeCommand or AiMoveCommand ? change.State
+            : change.State with { AiRandomState = plan.FinalRandomState };
+        committed.Validate();
+        return change with { State = committed };
+    }
+}

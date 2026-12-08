@@ -1,0 +1,8 @@
+{
+  "schema_version": 2,
+  "source_sha256": "c16905a2f6d155111a1ff702f2b0f8fbad09482dcedce08785a2bf7965fe7f63",
+  "files": [
+    "unit-progression.json",
+    "commander-progression.json"
+  ]
+}

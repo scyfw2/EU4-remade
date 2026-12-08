@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; script-src 'self'; style-src 'self'; connect-src 'self'">
+  <title>欧陆战争4</title>
+  <link rel="stylesheet" href="style.css?v=20261027.3">
+  <link rel="stylesheet" href="campaign-technology.css?v=20261026.1">
+  <link rel="stylesheet" href="original-ui.css?v=20261119.skill-map">
+  <link rel="stylesheet" href="skill-map.css?v=20261119.1">
+  <link rel="stylesheet" href="mods.css?v=20261020.4">
+  <link rel="stylesheet" href="save-export.css?v=20261027.1">
+  <link rel="stylesheet" href="commander-records.css">
+  <link rel="stylesheet" href="victory-ui.css?v=20261021.3">
+  <link rel="stylesheet" href="local-multiplayer.css?v=20261021.1">
+  <link rel="stylesheet" href="single-action.css?v=20261025.1">
+  <link rel="stylesheet" href="screen-layout.css?v=20261024.1">
+  <link rel="stylesheet" href="ui-sizes.css?v=20261109.1">
+  <link rel="stylesheet" href="tutorial.css?v=20261025.1">
+  <link rel="stylesheet" href="map-views.css?v=20261027.1">
+  <link rel="stylesheet" href="ai-control.css?v=20261027.3">
+  <link rel="stylesheet" href="headquarters-ui.css?v=20261025.1">
+  <link rel="stylesheet" href="headquarters-presentation.css?v=20261029.1">
+  <link rel="stylesheet" href="pause-objectives.css?v=20261027.1">
+  <link rel="stylesheet" href="auto-battle.css?v=20261203.1">
+  <link rel="stylesheet" href="runtime-compat.css?v=20261024.1">
+  <link rel="stylesheet" href="story-player.css?v=20261027.1">
+  <link rel="stylesheet" href="diplomacy.css?v=20261028.1">
+  <link rel="stylesheet" href="startup.css?v=20261029.1">
+  <link rel="stylesheet" href="ui-presentation.css?v=20261113.1">
+</head>
+<body>
+  <section id="menu">
+    <div id="menu-stage">
+      <main id="main-menu">
+        <button id="mod-open" class="native-command" hidden title="本地 Mod" aria-label="本地 Mod">Mod</button>
+        <img class="game-title" src="content/ui/title.png" alt="欧陆战争4 拿破仑">
+        <nav aria-label="游戏模式"><button class="main-entry" data-mode="1" data-label="campaign_label" disabled>战役</button><button class="main-entry" data-mode="2" data-label="conquest_label" disabled>征服</button><button class="main-entry" data-mode="4" data-label="tutorial_label" disabled>教程</button><button class="main-entry" id="headquarters" data-label="headquarters_label" disabled>指挥部</button><button class="main-entry" id="main-settings" data-label="settings_label" disabled>设定</button></nav>
+      </main>
+      <section id="scenario-menu" hidden>
+        <header class="menu-bar"><button id="menu-back" class="back-icon" aria-label="返回" title="返回"></button><h1 id="mode-title" data-label="conquest_label">征服</h1><button id="continue" class="load-icon" data-label="load_label" aria-label="载入" title="载入">载入</button></header>
+        <div id="scenarios" class="scenario-list"></div>
+        <nav id="conquest-pagination" aria-label="征服分页" hidden>
+          <button id="conquest-prev" aria-label="上一页" title="上一页"></button>
+          <span id="conquest-page-number" aria-live="polite" aria-atomic="true"></span>
+          <button id="conquest-next" aria-label="下一页" title="下一页"></button>
+        </nav>
+      </section>
+      <section id="countries" hidden>
+        <canvas id="strategic-map" width="1136" height="640" aria-label="征服战略地图"></canvas>
+        <div class="selection-backplate" aria-hidden="true"></div>
+        <header class="menu-bar"><button id="cancel-country" class="back-icon" aria-label="返回" title="返回"></button><h1 data-label="country_label">选择国家</h1></header>
+        <div id="country-list" aria-label="国家列表"></div><button id="confirm-country" aria-label="确认" title="确认" disabled></button>
+      </section>
+      <section id="campaign-screen" hidden>
+        <canvas id="campaign-map" aria-label="战役战略地图"></canvas>
+        <div class="selection-backplate" aria-hidden="true"></div>
+        <header class="menu-bar"><button id="campaign-back" class="back-icon" aria-label="返回剧本" title="返回"></button><h1 id="campaign-title"></h1></header>
+        <div id="campaign-battles" class="country-sidebar" aria-label="战役列表"></div>
+        <div id="campaign-intro"><div id="campaign-commander"></div><p id="campaign-description"></p></div>
+        <button id="campaign-confirm" title="开始战役" aria-label="开始战役"></button>
+      </section>
+      <section id="hq-screen" hidden>
+        <header class="menu-bar"><button id="hq-back" class="back-icon" aria-label="返回" title="返回"></button><h1 data-label="headquarters_label">指挥部</h1><span id="hq-medals"></span></header>
+        <div id="hq-filters" role="tablist" aria-label="将领分类"></div><button id="hq-recruit" class="native-command">招募</button>
+        <div id="hq-roster" aria-label="将领名册" tabindex="0"></div>
+        <span id="hq-count" aria-label="将领容量"></span>
+      </section>
+    </div>
+  </section>
+  <section id="play" hidden>
+    <canvas id="map" aria-label="战场地图"></canvas>
+    <div class="battle-resources"><img id="player-flag" alt=""><div id="resources">
+      <span class="resource-item" data-resource="money"><img src="content/ui/image_ui_hd/marker_money.png" alt=""><span class="resource-value"></span></span>
+      <span class="resource-item" data-resource="industry"><img src="content/ui/image_ui_hd/marker_industry.png" alt=""><span class="resource-value"></span></span>
+      <span class="resource-item" data-resource="food"><img src="content/ui/image_ui_hd/marker_food.png" alt=""><span class="resource-value"></span></span>
+    </div></div>
+    <output id="army-capacity" aria-label="部队上限" title="部队上限"><img class="army-capacity-icon" src="content/ui/army_capacity/unit.png" alt=""><span id="army-capacity-value"></span><img class="army-capacity-hourglass" src="content/ui/army_capacity/turn.png" alt=""><span id="army-capacity-round"></span></output>
+    <button id="menu-button" class="corner-button" title="暂停" aria-label="暂停"><span class="pause-symbol"></span></button>
+    <button id="auto-battle-button" class="corner-button" type="button" title="自动战斗" aria-label="自动战斗" aria-haspopup="dialog" aria-controls="auto-battle-modal" aria-pressed="false" hidden></button>
+    <div id="map-view-controls" data-map-mode="normal">
+      <button id="map-mode" class="map-mode-button" type="button" title="普通地图" aria-label="普通地图" aria-haspopup="menu" aria-controls="map-mode-options" aria-expanded="false"><img src="map-normal.png" alt=""><span class="map-mode-arrow" aria-hidden="true"></span><span class="map-mode-tip">普通地图</span></button>
+      <div id="map-mode-options" role="menu" aria-label="地图显示方式" aria-hidden="true" hidden></div>
+    </div>
+    <button id="end-turn" class="corner-button" title="结束回合" aria-label="结束回合"><span class="hourglass-symbol"></span></button>
+    <button id="undo-move" class="corner-button" title="撤回移动" aria-label="撤回移动" disabled></button>
+    <button id="next-unit" class="corner-button" title="寻找可行动部队" aria-label="寻找可行动部队" disabled><span id="next-unit-count" aria-hidden="true">0</span></button>
+    <button id="skip-ai" class="corner-button" title="跳过AI行动演出" aria-label="跳过AI行动演出" hidden></button>
+    <div id="ai-action" aria-label="电脑行动中" hidden><img id="ai-flag" alt=""><span>&gt;&gt;&gt;</span></div>
+    <aside id="selection" hidden><div id="terrain-info" aria-label="地块收入与防御"></div><div id="actions" aria-label="地块操作"></div><div id="single-action" hidden><div id="single-action-cost" role="group"></div><button id="single-action-confirm" type="button" data-tutorial-id="btn_done" title="确认" aria-label="确认"></button></div></aside>
+    <footer id="status" role="status"></footer>
+    <div id="pause" class="modal" hidden><aside id="pause-objectives" aria-label="战局目标" hidden></aside><div class="dialog pause-dialog"><header class="menu-bar"><button id="resume" class="close-icon" aria-label="返回战场" title="返回战场"></button><h2 data-label="pause_label">暂停</h2></header><p id="turn"></p><button id="save" data-label="save_label">保存</button><button id="pause-settings" data-label="settings_label">设定</button><button id="restart" data-label="restart_label">重新开始</button><button id="return-menu" data-label="main_label">退出</button></div></div>
+    <div id="dialogue" hidden><button id="dialogue-ok" aria-label="继续对白"><img id="dialogue-portrait" alt=""><div class="talk-content"><div id="dialogue-speaker"></div><p id="dialogue-text"></p></div></button></div>
+    <div id="scenario-event" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="scenario-event-title"><section class="dialog scenario-event-dialog"><div class="menu-bar"><h2 id="scenario-event-title"></h2></div><div id="scenario-event-content" tabindex="0" role="region" aria-label="事件内容"><img id="scenario-event-image" alt="" hidden><p id="scenario-event-text" hidden></p></div><div id="scenario-event-choices" tabindex="0" role="group" aria-label="事件选项"></div></section></div>
+    <div id="tutorial-talk" hidden><img id="tutorial-portrait" alt="拿破仑"><div class="talk-content"><div id="tutorial-speaker"></div><p id="tutorial-text"></p></div></div>
+  </section>
+  <div id="detail-modal" class="modal" hidden><div class="dialog original-dialog"><header class="menu-bar"><button id="close-detail" class="close-icon" aria-label="关闭信息" title="关闭"></button><h2 id="detail-title"></h2></header><div id="detail-content"></div><button id="detail-confirm" class="confirm-corner" aria-label="确认" title="确认"></button></div></div>
+  <div id="settings" class="modal" hidden><div class="dialog settings-dialog">
+    <header class="menu-bar"><button id="close-settings" class="close-icon" aria-label="关闭" title="关闭"></button><h2 data-label="settings_label">设定</h2></header>
+    <div id="settings-content" tabindex="0" role="region" aria-label="设定选项">
+      <div id="save-export-row" class="setting-row settings-action-row"><span>存档管理</span><div class="save-transfer-actions"><button id="save-manager" class="native-command blue" type="button">备份槽</button><button id="save-import" class="native-command blue" type="button">导入</button><button id="save-export" class="native-command blue" type="button">导出存档</button></div><input id="save-import-file" type="file" accept=".zip,application/zip" hidden></div>
+      <div class="setting-row settings-action-row"><span>将领档案</span><div class="save-transfer-actions"><button id="commander-records-open" class="native-command blue" type="button" aria-haspopup="dialog">查看档案</button></div></div>
+      <div id="portrait-settings-row" class="setting-row settings-action-row"><span>将领头像</span><div class="save-transfer-actions"><button id="portrait-gallery-open" class="native-command blue" type="button">头像图库</button></div></div>
+      <div id="item-texture-settings-row" class="setting-row settings-action-row" aria-label="物品贴图"><span>物品贴图</span><div class="save-transfer-actions"><button id="item-gallery-open" class="native-command blue" type="button" aria-label="物品图库">物品图库</button></div></div>
+      <div class="settings-audio">
+        <label class="volume music"><span data-label="name_music">音乐</span><input id="music-volume" type="range" min="0" max="100" aria-label="音乐音量"></label>
+        <label class="volume sound"><span data-label="name_sound">音效</span><input id="sound-volume" type="range" min="0" max="100" aria-label="音效音量"></label>
+      </div>
+      <label class="setting-row speed"><span data-label="name_gamespeed">游戏速度</span><input id="game-speed" type="range" min="1" max="5" step="1" aria-label="游戏速度"></label>
+      <label class="setting-row grid"><span data-label="name_showgrid">显示网格</span><input id="show-grid" type="checkbox"></label>
+      <label class="setting-row hd"><span data-label="name_hdversion">高清模式</span><input id="hd-mode" type="checkbox"></label>
+      <label class="setting-row local-mode"><span>本地多人模式</span><input id="local-multiplayer-mode" type="checkbox" aria-label="本地多人模式"></label>
+      <label class="setting-row"><span>过回合自动快进</span><input id="skip-turn-fast" type="checkbox" aria-label="过回合自动快进" checked></label>
+      <label class="setting-row"><span>过回合跟随行动部队</span><input id="follow-ai" type="checkbox" aria-label="过回合跟随行动部队"></label>
+      <label class="setting-row screen"><span data-label="name_screen_extra">屏幕尺寸</span><input id="screen-size" type="range" min="80" max="100" value="100" aria-label="屏幕尺寸"></label>
+      <label class="setting-row event-size"><span>事件弹窗大小</span><output id="event-size-value" for="event-size">100%</output><input id="event-size" type="range" min="60" max="180" step="1" value="100" aria-label="事件弹窗大小"></label>
+    </div>
+    <div class="settings-footer"><button id="confirm-settings" class="confirm-corner" aria-label="确认设定" title="确认"></button></div>
+  </div></div>
+  <div id="commander-records" class="modal" hidden><section class="dialog commander-records-dialog" role="dialog" aria-modal="true" aria-labelledby="commander-records-title">
+    <header class="menu-bar"><button id="commander-records-close" class="close-icon" type="button" aria-label="关闭将领档案"></button><h2 id="commander-records-title">将领档案</h2></header>
+    <div class="commander-records-toolbar"><button id="commander-records-sort" class="native-command blue" type="button" aria-haspopup="dialog" disabled>排序：默认</button></div>
+    <p id="commander-records-message" role="status"></p>
+    <div id="commander-records-list" role="region" aria-label="将领名录" hidden><div id="commander-records-grid"></div></div>
+    <dialog id="commander-records-detail" class="commander-records-sheet" aria-labelledby="commander-records-detail-name">
+      <header class="commander-records-sheet-heading"><h3 id="commander-records-detail-name"></h3><button class="close-icon" type="button" aria-label="返回将领名录" autofocus></button></header>
+      <div class="commander-records-sheet-body">
+        <div id="commander-records-detail-portrait"></div>
+        <dl class="commander-records-stats">
+          <div><dt>击败部队</dt><dd data-record-value="defeatedTroops"></dd></div>
+          <div><dt>最高伤害</dt><dd data-record-value="maximumDamage"></dd></div>
+          <div><dt>关卡通关</dt><dd data-record-value="stagesCleared"></dd></div>
+          <div><dt>征服通关</dt><dd data-record-value="conquestsCleared"></dd></div>
+        </dl>
+      </div>
+    </dialog>
+    <dialog id="commander-records-order" class="commander-records-sheet" aria-labelledby="commander-records-order-title">
+      <header class="commander-records-sheet-heading"><h3 id="commander-records-order-title">排序方式</h3><button class="close-icon" type="button" aria-label="关闭排序" autofocus></button></header>
+      <div class="commander-records-sort-options" role="group" aria-label="排序方式">
+        <button type="button" data-record-sort="" aria-pressed="true">默认</button>
+        <button type="button" data-record-sort="defeatedTroops" aria-pressed="false">击败部队</button>
+        <button type="button" data-record-sort="stagesCleared" aria-pressed="false">关卡通关</button>
+        <button type="button" data-record-sort="conquestsCleared" aria-pressed="false">征服通关</button>
+        <button type="button" data-record-sort="maximumDamage" aria-pressed="false">最高伤害</button>
+      </div>
+    </dialog>
+  </section></div>
+  <div id="portrait-gallery" class="modal" hidden><section class="dialog portrait-dialog" role="dialog" aria-modal="true" aria-labelledby="portrait-gallery-title">
+    <header class="menu-bar"><button id="portrait-gallery-close" class="close-icon" aria-label="关闭头像图库"></button><h2 id="portrait-gallery-title">将领头像图库</h2></header>
+    <div class="portrait-toolbar">
+      <label>搜索<input id="portrait-search" type="search" placeholder="姓名、编号或阵营" aria-label="搜索将领"></label>
+      <label>阵营<select id="portrait-country" aria-label="阵营筛选"></select></label>
+      <label>星区<select id="portrait-rating" aria-label="招募星区筛选"><option value="">全部</option><option value="1">一星区</option><option value="2">二星区</option><option value="3">三星区</option></select></label>
+      <label>范围<select id="portrait-filter" aria-label="将领范围"><option value="">全部将领</option><option value="owned">已拥有</option><option value="custom">已上传头像</option><option value="skins">有Mod皮肤</option></select></label>
+      <label>排序<select id="portrait-sort" aria-label="排列方式"><option value="country">阵营</option><option value="name">姓名</option><option value="rating">星级</option><option value="owned">已拥有优先</option></select></label>
+    </div>
+    <div class="portrait-workspace"><div class="portrait-list-pane"><div id="portrait-grid" role="group" aria-label="将领列表"></div><div class="portrait-pagination"><button id="portrait-prev" type="button">上一页</button><span id="portrait-count" aria-live="polite"></span><button id="portrait-next" type="button">下一页</button></div></div>
+      <div id="portrait-editor"><h3 id="portrait-selected-name"></h3><div id="portrait-selected-image"></div><div id="portrait-choices" aria-label="头像与皮肤选择"></div>
+        <div id="skin-picker" hidden><div class="skin-carousel">
+          <button id="skin-prev" class="skin-arrow" type="button" aria-label="上一款皮肤"><span aria-hidden="true"></span></button>
+          <div id="skin-window" tabindex="0" role="group" aria-roledescription="轮播图" aria-label="皮肤预览，可左右滑动或按左右方向键"><div id="skin-track"></div></div>
+          <button id="skin-next" class="skin-arrow" type="button" aria-label="下一款皮肤"><span aria-hidden="true"></span></button>
+        </div><div class="skin-footer"><div id="skin-position" aria-live="polite"></div><p id="portrait-skin-status"></p><button id="skin-confirm" type="button">确认使用</button></div></div>
+        <p id="portrait-requirements"></p><div id="portrait-upload-actions" class="portrait-actions"><button id="portrait-upload" type="button">上传图片</button><button id="portrait-restore" type="button" title="恢复当前将领在原版或当前 Mod 中的默认外观，并跟随剧情自动皮肤；保留已上传图片。">恢复默认</button><button id="portrait-remove" type="button" hidden>移除上传</button></div><input id="portrait-file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hidden>
+        <div id="portrait-crop" hidden><div class="portrait-crop-images"><canvas id="portrait-crop-preview" aria-label="立绘裁剪预览"></canvas><canvas id="portrait-marker-preview" aria-label="局内小头像预览"></canvas></div>
+          <label class="portrait-crop-control">缩放<input id="portrait-zoom" type="range" min="1" max="4" step="0.01" value="1"></label>
+          <label class="portrait-crop-control">横向<input id="portrait-x" type="range" min="-100" max="100" step="1" value="0"></label>
+          <label class="portrait-crop-control">纵向<input id="portrait-y" type="range" min="-100" max="100" step="1" value="0"></label>
+          <div class="portrait-actions"><button id="portrait-crop-save" type="button">确认替换</button><button id="portrait-crop-cancel" type="button">取消裁剪</button></div>
+        </div>
+      </div>
+    </div><div id="portrait-message" role="status" aria-live="polite"></div>
+  </section></div>
+  <div id="notice" role="alert" hidden></div>
+  <div id="item-gallery" class="modal" hidden><section class="dialog item-gallery-dialog" role="dialog" aria-modal="true" aria-labelledby="item-gallery-title">
+    <header class="menu-bar"><button id="item-gallery-close" class="close-icon" aria-label="关闭物品图库"></button><h2 id="item-gallery-title">物品图库</h2></header>
+    <div class="portrait-toolbar"><label>搜索<input id="item-gallery-search" type="search" placeholder="物品名称或 ID" aria-label="搜索物品"></label><label>显示<select id="item-gallery-filter" aria-label="物品贴图筛选"><option value="">全部物品</option><option value="custom">已上传</option></select></label></div>
+    <div class="item-gallery-workspace"><div class="item-gallery-list"><div id="item-gallery-grid" aria-label="物品贴图列表"></div><div class="portrait-pagination"><button id="item-gallery-prev" type="button">上一页</button><span id="item-gallery-count"></span><button id="item-gallery-next" type="button">下一页</button></div></div>
+      <div id="item-gallery-editor"><h3 id="item-gallery-name"></h3><img id="item-gallery-preview" alt="当前物品贴图"><p id="item-gallery-status"></p><p>支持 PNG、JPG、WebP，单张不超过 10 MiB，最长边不超过 4096 像素。保留透明背景，可调整缩放与位置。</p><div class="item-gallery-actions"><button id="item-gallery-upload" type="button">上传图片</button><button id="item-gallery-restore" type="button">恢复默认</button></div><input id="item-gallery-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        <div id="item-gallery-crop" hidden><canvas id="item-gallery-canvas" width="128" height="128" aria-label="物品贴图预览"></canvas><label>缩放<input id="item-gallery-zoom" type="range" min="0.25" max="4" step="0.01" value="1"></label><label>水平<input id="item-gallery-x" type="range" min="-100" max="100" value="0"></label><label>垂直<input id="item-gallery-y" type="range" min="-100" max="100" value="0"></label><div class="item-gallery-actions"><button id="item-gallery-save" type="button">保存贴图</button><button id="item-gallery-cancel" type="button">取消</button></div></div>
+      </div>
+    </div><div id="item-gallery-message" role="status" aria-live="polite"></div>
+  </section></div>
+  <div id="mod-manager" class="modal" hidden><div class="dialog mod-dialog">
+    <header class="menu-bar"><button id="mod-close" class="close-icon" title="关闭" aria-label="关闭"></button><h2>本地 Mod</h2></header>
+    <div class="mod-import-row"><label>标识<input id="mod-id" placeholder="自动识别" maxlength="64" spellcheck="false" aria-label="Mod 标识"></label><label>名称<input id="mod-name" placeholder="自动识别" maxlength="80" aria-label="Mod 名称"></label><button id="mod-select" class="native-command blue">选择文件</button><button id="mod-import" class="native-command" disabled>导入</button><input id="mod-file" type="file" accept=".apk,.zip,.ew4mod" hidden></div>
+    <div id="mod-file-name" aria-live="polite"></div>
+    <div id="mod-progress" role="status" aria-live="polite"></div><div id="mod-list" aria-label="本地内容包"></div>
+  </div></div>
+  <dialog id="mod-delete-confirm" class="dialog" aria-labelledby="mod-delete-title" aria-describedby="mod-delete-description">
+    <h2 id="mod-delete-title">删除 Mod</h2><p id="mod-delete-description"></p>
+    <div class="mod-confirm-actions"><button id="mod-delete-cancel" class="native-command blue" autofocus>取消</button><button id="mod-delete-submit" class="native-command red">删除</button></div>
+  </dialog>
+  <div id="startup-splash" role="status" aria-label="正在载入"><img src="startup-loading.png" alt="EASY TECH · Rewrite版 · 非商用"></div>
+  <div id="startup-status" role="status" aria-live="polite" hidden><span id="startup-message"></span><button id="startup-retry" type="button" title="重试载入" aria-label="重试载入" hidden>&#8635;</button></div>
+  <div id="loading-screen" role="status" aria-label="载入" hidden><div class="loading-stage"><img src="content/ui/title.png" alt="欧陆战争4 拿破仑"><div id="loading-tip"></div><div id="loading-word"></div></div></div>
+  <div id="tutorial-focus" hidden aria-hidden="true"></div>
+  <script src="startup.js?v=20261021.1"></script>
+  <script src="runtime-compat.js?v=20261023.1"></script>
+  <script src="camera.js"></script>
+  <script src="map-surface.js?v=20261101.1"></script>
+  <script src="vendor/pixi-7.4.3.min.js"></script>
+  <script src="vendor/pixi-csp-7.4.3.min.js"></script>
+  <script src="pixi-battle.js?v=20261120.conquest-latency"></script>
+  <script src="map-views.js?v=20261027.1"></script>
+  <script src="battlefield.js?v=20261120.skill-target-only"></script>
+  <script src="original-ui.js?v=20261025.1"></script>
+  <script src="menu-art.js?v=20261023.1"></script>
+  <script src="effects.js?v=20261023.4"></script>
+  <script src="native-layout.js?v=20261026.1"></script>
+  <script src="ui-presentation.js?v=20261113.1"></script>
+  <script src="menus.js?v=20261123.1"></script>
+  <script src="campaign-technology.js?v=20261026.1"></script>
+  <script src="music.js?v=20261027.1"></script>
+  <script src="ui-audio.js?v=20261029.1"></script>
+  <script src="commander-workflows.js?v=20261123.1"></script>
+  <script src="headquarters-ui.js?v=20261025.1"></script>
+  <script src="headquarters-presentation.js?v=20261123.1"></script>
+  <script src="tutorial.js"></script>
+  <script src="skill-ui.js?v=20261119.skill-map"></script>
+  <script src="skill-map.js?v=20261119.1"></script>
+  <script src="victory-ui.js?v=20261021.4"></script>
+  <script src="story-player.js?v=20261027.1"></script>
+  <script src="pause-objectives.js?v=20261026.2"></script>
+  <script src="ai-control.js?v=20261119.skill-map"></script>
+  <script src="auto-battle.js?v=20261203.1"></script>
+  <script src="diplomacy.js?v=20261028.1"></script>
+  <script src="local-multiplayer.js?v=20261021.3"></script>
+  <script src="unit-navigation.js?v=20261023.3"></script>
+  <script src="screen-layout.js?v=20261024.1"></script>
+  <script src="ui-sizes.js?v=20261109.1"></script>
+  <script src="performance.js"></script>
+  <link rel="stylesheet" href="movement-diagnostics.css">
+  <script src="movement-diagnostics.js"></script>
+  <script src="turn-ui.js?v=20261028.1"></script>
+  <link rel="stylesheet" href="portrait-gallery.css">
+  <script src="portrait-gallery.js?v=20261120.1"></script>
+  <link rel="stylesheet" href="item-gallery.css">
+  <script src="item-gallery.js"></script>
+  <script src="commander-records.js"></script>
+  <script src="resource-lifetime.js?v=20261204.1"></script>
+  <script src="app.js?v=20261120.conquest-latency"></script>
+  <script src="mods.js?v=20261020.4"></script>
+  <script src="save-export.js?v=20261027.1"></script>
+</body>
+</html>
