@@ -14,8 +14,8 @@
       "sha256": "3307c952a422c151a3a75824207e6555d25ed7235f7116cd02d76dd19c89d061"
     },
     "battlefield.js": {
-      "sourceSha256": "c49afa7029eb352c82908c83a2801b4b951694cc8af1e5f8e3426f2b8d5e47ab",
-      "sha256": "b1004a6849601034ca17308683bbce5e1bb1749443c33ee405559a837135ad62"
+      "sourceSha256": "11531a867e9c3e6ea3cee477e2a9919d88005490c70271282a2484bf633697e5",
+      "sha256": "bb7ee893971b43d4fc49e79436dc6aa85d05af024a3888692fc7ece3ea66c71d"
     },
     "camera.js": {
       "sourceSha256": "65476f2e6b913233947bf80501a81165782b6248f0c0eaa15d9ddec30d1dc4a8",
@@ -32,6 +32,10 @@
     "commander-workflows.js": {
       "sourceSha256": "4c4628f7bb796857a69577b1eb9a334d9dc54221ea0a3f6297b28fc510fc9b33",
       "sha256": "80663a97cde6c8459252e6b4dda1897197bcad9ea8c27f8ab508da79803ad6fc"
+    },
+    "conquest-editor.js": {
+      "sourceSha256": "cdff722c86dadd8a167b2c3f07424e715a9b0cee12f9e388fe0c798f06400d15",
+      "sha256": "6585173fcb2969083d0981b819107d97ed6eb389883ec1b9737a90af561d5a27"
     },
     "diplomacy.js": {
       "sourceSha256": "4bd58114153fc0b7d476b29af4992602203ab85d7fac36d7b1a313af5a692b96",
@@ -62,8 +66,8 @@
       "sha256": "e4e7b02cad6689ea8d22910e1ca836e0d33bb5f60b0a5e97477eff3014313d28"
     },
     "map-views.js": {
-      "sourceSha256": "017e49d3b51d5c8b5e66214003b75728d207b72e71dbc616806831baeb3dfcae",
-      "sha256": "a9d7b4fc732860caa0ee2a4a77147b4553d316b27c9d09eff5aab292baf47801"
+      "sourceSha256": "6c23665f7231a3714432501e58318a7cbbd2d875eb937cc944a14c1263d06a4e",
+      "sha256": "d8602e893f0b9cd7997a207ada16c0556145e9039c57f2a885ede132f0ca355e"
     },
     "menu-art.js": {
       "sourceSha256": "41ff3e514b37eecca98caa087b54ec9a84373f75959de18ee16ee1cd9227abf9",
@@ -106,8 +110,12 @@
       "sha256": "7cdfdde29528e64422a7d0865496fe6f76d4796bd31a8e3449635e50a00a1949"
     },
     "portrait-gallery.js": {
-      "sourceSha256": "8cd119bfeaf507a156d2f5f05c34b9371300ba5814e2db1d07d9fee31b11f7e9",
-      "sha256": "c0d275f21228d300f458d3a46c6beb30a524c34f5e6c0fae11bcf678ccc7b6ef"
+      "sourceSha256": "4cb2ec808355c6105d2507b39cc9258f655107da3454cb70517cce599044caed",
+      "sha256": "3b86f3d5c696b7369bbcb58b1d517073e1a0a62b79667a287c2021a72f7918fc"
+    },
+    "regional-strategy.js": {
+      "sourceSha256": "eec8ca35e20db8e8bc48dcde9bcf9eb507a2fee21467118bf747c15250487dc1",
+      "sha256": "d35e09ad8be571909472cf2109c407f5a19921b851c801711c5b4087ad8ec833"
     },
     "resource-lifetime.js": {
       "sourceSha256": "dbe2955d33019aab1bf01bc290f6ea387052d88ba982fd164297972006fa0f86",
@@ -193,6 +201,10 @@
       "sourceSha256": "74a6aed036058b4d6d9e42004a9a912f2299951185380cf8b6c183e546a09020",
       "sha256": "c62ad9505ad577bdf04209eff4224caedac2915a1d683f5efb6a1b28380bb4a7"
     },
+    "conquest-editor.css": {
+      "sourceSha256": "0ad92a120cf51924391fe121b94c72fe99d2140da609e4dbdbe4ec27d319bd0a",
+      "sha256": "d63ca166d04d2d96424b71a9feae24ee7d8b652d1d118d45fb2550f93950a7be"
+    },
     "diplomacy.css": {
       "sourceSha256": "4e94da2f110cfc37edcf1425d7178b437676d2a8e25efa535f1cc44781567f1a",
       "sha256": "b58636572ca06e91d7a0f2d689a7f6a6665235686d10a3cad3383874ca068ef1"
@@ -236,6 +248,10 @@
     "portrait-gallery.css": {
       "sourceSha256": "273380a2af5d030aa1bbf4d109390de6572ac5a9a2f858203d6558c4e325aad1",
       "sha256": "954d2b56fb215169e86ff349515195d6cf842dd6f4aa7266ff3a353dae636184"
+    },
+    "regional-strategy.css": {
+      "sourceSha256": "758eb78a219d5e77bbf9dcc38e9b93833bbb40bf0bb6b46e4012b5af6500a775",
+      "sha256": "da7fb5ec7ab0ce775382f7fc20f6dfe614d01f22bbdc75449ec0b42d5e9ce8ec"
     },
     "runtime-compat.css": {
       "sourceSha256": "8168fb561be5a5edd6a2798ef8092076c27d56badd5aefa524e5ee4684e2d399",
@@ -284,22 +300,6 @@
     "victory-ui.css": {
       "sourceSha256": "f854c4a3aec04f2f1b5e1a2a1a2a20f60d632eb2048c4d67ef1f9137b6009f74",
       "sha256": "f7c9a1434056f2ed931f09651f06db1514f50a69b1977076682f52646e0c1115"
-    },
-    "conquest-editor.js": {
-      "sourceSha256": "db1341018fa37f90e4126ed28c2254e61af56d5f43302ea1f0624e4be66d4d85",
-      "sha256": "6a29c5511c6c01f500085d18380f4307d12344a336c135e9980c981434b016ea"
-    },
-    "conquest-editor.css": {
-      "sourceSha256": "0ad92a120cf51924391fe121b94c72fe99d2140da609e4dbdbe4ec27d319bd0a",
-      "sha256": "d299b03ee787dd3093246c71f6484090ef177b08bc383200ceb62cfc0c23f927"
-    },
-    "regional-strategy.js": {
-      "sourceSha256": "eec8ca35e20db8e8bc48dcde9bcf9eb507a2fee21467118bf747c15250487dc1",
-      "sha256": "d35e09ad8be571909472cf2109c407f5a19921b851c801711c5b4087ad8ec833"
-    },
-    "regional-strategy.css": {
-      "sourceSha256": "758eb78a219d5e77bbf9dcc38e9b93833bbb40bf0bb6b46e4012b5af6500a775",
-      "sha256": "da7fb5ec7ab0ce775382f7fc20f6dfe614d01f22bbdc75449ec0b42d5e9ce8ec"
     }
   }
 }

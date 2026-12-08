@@ -21,6 +21,9 @@ function actions(...items){const row=make('div','ce-actions');row.append(...item
 function setStatus(e,message,bad=false){e.textContent=message;e.classList.toggle('ce-error',bad);}
 const kindNames={city:'城市',industry:'工厂',stable:'马厩',port:'港口',farmland:'农田'};
 const tabNames={building:'建筑',unit:'部队／要塞',commander:'将领'};
+function troopName(profile,sea){
+  return sea&&!profile.air&&profile.category!=='naval'&&profile.category!=='fort'?profile.name+'（运输）':profile.name;
+}
 let cityData;
 async function loadCities(){
   if(!cityData)cityData=fetch('/editor-city-names.json').then(r=>{if(!r.ok)throw Error('城市地名库载入失败');return r.json();}).catch(e=>{cityData=null;throw e;});
@@ -183,7 +186,8 @@ class ConquestEditor{
     if(!cell){
       this.inspect.append(make('p','ce-hint','点击地图上的六边格，编辑建筑、部队或将领。'));return;
     }
-    const faction=v.factions.find(f=>f.id===cell.owner),origin=v.factions.find(f=>f.id===this.owners[this.cell]);
+    const faction=v.factions.find(f=>f.id===cell.owner);
+    const landOwner=cell.sea?null:v.factions.find(f=>f.id===this.owners[this.cell]);
     const at=make('div','ce-location');
     if(faction)at.append(this.host.flag(faction.country,29,17,faction));
     const labels=make('div');labels.append(make('strong','',cell.name||cell.geographyName||(cell.sea?'海域':'陆地')),
@@ -203,12 +207,12 @@ class ConquestEditor{
         const list=choices(stationed.map(u=>[u.id,this.unitName(u)]),unit.id);list.onchange=()=>{this.unitId=list.value;this.redraw();};
         pane.append(field('驻军',list));
       }
-      if(this.tab==='unit')this.units(pane,unit,origin);else this.commanders(pane,unit,origin);
+      if(this.tab==='unit')this.units(pane,unit,cell,landOwner);else this.commanders(pane,unit,landOwner);
     }
   }
   unitName(u){
     const profile=this.options.units[u.owner]?.find(p=>p.profile===u.profile);
-    return profile?profile.name+' · '+profile.grade+' 编':u.profile;
+    return profile?troopName(profile,this.view.cells[u.cell].sea)+' · '+profile.grade+' 编':u.profile;
   }
   buildings(pane,cell){
     const list=this.options.buildings;
@@ -236,28 +240,34 @@ class ConquestEditor{
   beginMove(op,unitId){
     this.move={op,cell:this.cell,unitId};this.info('');this.redraw();
   }
-  units(pane,unit,origin){
-    const factions=origin?[origin]:this.view.factions.filter(f=>this.options.units[f.id]?.length);
-    const owner=choices(factions.map(f=>[f.id,f.name]),unit?.owner??origin?.id);
-    if(origin)owner.disabled=true;
-    pane.append(field(origin?'初始领土':'势力',owner));
-    if(unit&&origin&&unit.owner!==origin.id){
+  units(pane,unit,cell,landOwner){
+    if(cell.sea&&(cell.geographyType==='impassable_sea'||cell.geographyType==='impassable_mountain')){
+      pane.append(make('p','ce-note','此格无法通航，请选择其他海格部署部队。'));return;
+    }
+    const factions=landOwner?[landOwner]:this.view.factions.filter(f=>!f.defeated&&this.options.units[f.id]?.length);
+    const owner=choices(factions.map(f=>[f.id,f.name]),unit?.owner??landOwner?.id??cell.owner??this.view.activeFaction);
+    owner.disabled=!!landOwner||!!unit;
+    pane.append(field(landOwner?'初始领土':'势力',owner));
+    if(unit&&landOwner&&unit.owner!==landOwner.id){
       pane.append(make('p','ce-note','本格驻军不属于此处初始领土的势力。'));return;
     }
     const troop=choices([]),grade=choices([]);
+    const save=btn(unit?'调整驻军':'部署单位',()=>this.change({op:'setUnit',cell:this.cell,owner:owner.value,profile:grade.value,unitId:unit?.id}),'ce-primary');
     function updateGrades(profiles,selectedProfile){
       const versions=profiles.filter(p=>p.kind===troop.value);
       const opts=choices(versions.map(p=>[p.profile,p.grade+' 编']),selectedProfile);grade.replaceChildren(...Array.from(opts.children));grade.value=versions.some(p=>p.profile===selectedProfile)?selectedProfile:versions[0]?.profile??'';
+      save.disabled=!grade.value;
     }
     const sync=()=>{
-      const profiles=this.options.units[owner.value]??[],current=profiles.find(p=>p.profile===unit?.profile);
-      const kinds=Array.from(new Map(profiles.map(p=>[p.kind,p.name])).entries());
-      const opts=choices(kinds,current?.kind);troop.replaceChildren(...Array.from(opts.children));if(current)troop.value=current.kind;
+      const profiles=(this.options.units[owner.value]??[]).filter(p=>cell.sea?p.category!=='fort':p.category!=='naval');
+      const current=profiles.find(p=>p.profile===unit?.profile);
+      const kinds=Array.from(new Map(profiles.map(p=>[p.kind,troopName(p,cell.sea)])).entries());
+      const opts=choices(kinds,current?.kind??troop.value),selectedKind=opts.value;
+      troop.replaceChildren(...Array.from(opts.children));troop.value=selectedKind;
       updateGrades(profiles,unit?.profile);troop.onchange=()=>updateGrades(profiles,null);
     };
     owner.onchange=sync;sync();pane.append(field('兵种',troop),field('编制',grade));
-    const save=btn(unit?'调整驻军':'部署单位',()=>this.change({op:'setUnit',cell:this.cell,owner:owner.value,profile:grade.value,unitId:unit?.id}),'ce-primary');
-    save.disabled=!grade.value;pane.append(save);
+    pane.append(save);
     if(unit)pane.append(actions(btn('移动部队',()=>this.beginMove('moveUnit',unit.id)),btn('移除部队',()=>this.change({op:'removeUnit',cell:this.cell,unitId:unit.id}),'ce-danger')));
   }
   commanders(pane,unit,origin){

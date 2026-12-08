@@ -77,7 +77,8 @@ public static partial class ConquestEditorEdits
                 var split = p.Key.Split('.');
                 var profile = catalog.Profiles[p.Value].Profile;
                 var index = LegacyRuntimeCatalog.UnitIndex(split[0]);
-                return new { profile = p.Value, kind = split[0], grade = 1 + int.Parse(split[1], CultureInfo.InvariantCulture), category = profile.Category, name = troopNames[index] };
+                return new { profile = p.Value, kind = split[0], grade = 1 + int.Parse(split[1], CultureInfo.InvariantCulture),
+                    category = profile.Category, air = WorldUnitLayers.Air(world, profile), name = troopNames[index] };
             }).ToArray()),
             commanders = officers.Select(o => new { id = o.Id, name = o.Name, country = o.Country, rank = catalog.Commanders[o.Id].Rank, title = catalog.Commanders[o.Id].Title }).ToArray(),
             ranks = content.Catalogs.Combat.RankProgression.Levels.Select((_, i) => new { level = i, name = $"军衔 {i} 级", icon = i == 0 ? null : $"rank_{i}.png" }).ToArray(),

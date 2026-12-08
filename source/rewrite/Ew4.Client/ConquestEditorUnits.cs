@@ -14,8 +14,8 @@ public static partial class ConquestEditorEdits
     private static void CheckTerritory(WorldState w, IReadOnlyList<string?> owners, int i, string owner)
     {
         if (!w.Factions.Any(f => f.Id == owner && !f.Defeated)) throw Error("请选择存续的开局势力");
-        if (owners[i] != owner && !(owners[i] == null && w.Cells[i].Terrain.Sea))
-            throw Error("该地块属于其他势力或无主陆地");
+        if (!w.Cells[i].Terrain.Sea && owners[i] != owner)
+            throw Error("陆地部队须部署在本势力的开局领土");
     }
     private static void CheckPlacement(WorldState w, UnitProfile profile, string owner, int cell, string? except)
     {

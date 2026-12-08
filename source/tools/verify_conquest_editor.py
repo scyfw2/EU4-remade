@@ -105,6 +105,43 @@ def check_strategic_sites(view, countries):
             assert all(hex_distance(site, other)>=7 for other in [c['capitalCell'], *sites[:i]])
 
 
+def create_sea_opening(api):
+    draft = api('editor-open', {'scenario':'conquestfareast14'})
+    token = draft['token']
+    view = draft['view']
+    owner = next(f['id'] for f in view['factions'] if f['country']=='qin')
+    profiles = draft['options']['units'][owner]
+    infantry = next(p['profile'] for p in profiles if p['kind']=='line_infantry' and p['grade']==2)
+    frigate = next(p['profile'] for p in profiles if p['kind']=='frigate')
+    fort = next(p['profile'] for p in profiles if p['category']=='fort')
+    occupied = {u['cell'] for u in view['units']}
+    water = [i for i,c in enumerate(view['cells']) if c['active'] and c['sea'] and
+             c['geographyType']=='none' and i not in occupied]
+    foreign = next(i for i in water if draft['initialOwners'][i] not in (None, owner))
+    neutral = next(i for i in water if draft['initialOwners'][i] is None)
+    land = next(i for i,c in enumerate(view['cells']) if c['active'] and not c['sea'] and
+                c['owner']==owner and c['geographyType']=='none' and i not in occupied)
+
+    def deploy(cell, profile, reject=False):
+        return api('editor-edit', {'token':token,'revision':draft['revision'],'op':'setUnit',
+                                   'cell':cell,'owner':owner,'profile':profile}, reject=reject)
+
+    deploy(neutral, fort, reject=True)
+    deploy(land, frigate, reject=True)
+    draft = deploy(foreign, infantry)
+    deploy(foreign, frigate, reject=True)
+    draft = deploy(neutral, frigate)
+    expected = []
+    for cell, profile, transport in ((foreign, infantry, True), (neutral, frigate, False)):
+        unit, = (u for u in draft['view']['units'] if u['cell']==cell)
+        assert (unit['owner'], unit['profile'], unit['transport']) == (owner, profile, transport)
+        expected.append(unit)
+        assert draft['view']['cells'][cell]['owner'] == view['cells'][cell]['owner']
+    card = api('editor-save', {'token':token,'revision':draft['revision'],'name':'海上远征开局'})
+    api('editor-close', {'token':token})
+    return card['id'], expected
+
+
 def test(game, saves):
     with server(game,saves) as (api,menu):
         pages = menu['pages']
@@ -190,9 +227,17 @@ def test(game, saves):
         loaded = api('load',{'mode':2,'slot':2})
         assert loaded['customScenario']==card['id'] and loaded['units']==played['units']
         assert api('load',{'mode':2,'slot':1})['units']==original['units']
+        sea_opening, sea_units = create_sea_opening(api)
     with server(game,saves) as (api,_):
         played = api('start',{'scenario':second['id'],'country':'gbr'})
         assert played['customScenario']==second['id'] and played['cells'][cell]['name']=='Nottingham Castle'
+        reopened = api('editor-open', {'scenario':sea_opening})
+        api('editor-close', {'token':reopened['token']})
+        played = api('start', {'scenario':sea_opening,'country':'qin'})
+        for state in (reopened['view'], played):
+            for expected in sea_units:
+                unit = next(u for u in state['units'] if u['id']==expected['id'])
+                assert all(unit[k]==expected[k] for k in ('cell','owner','profile','category','transport'))
 
 
 if __name__=='__main__':

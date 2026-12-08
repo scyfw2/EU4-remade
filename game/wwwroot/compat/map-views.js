@@ -7,12 +7,12 @@
     return (alpha << 24 | (n & 255) << 16 | n & 65280 | n >>> 16) >>> 0;
   };
   const regionalCampStyles = Object.freeze({
-    'ew4.camp.1': {badge: 'red', land: '#d67b7b60', ink: '#ffb5aa', label: '红方'},
-    'ew4.camp.2': {badge: 'blue', land: '#79aadd60', ink: '#aecfff', label: '蓝方'},
-    'ew4.camp.3': {badge: 'green', land: '#85b38a60', ink: '#b4e6a8', label: '绿方'}
+    "ew4.camp.1": { badge: "red", land: "#d67b7b60", ink: "#ffb5aa", label: "红方" },
+    "ew4.camp.2": { badge: "blue", land: "#79aadd60", ink: "#aecfff", label: "蓝方" },
+    "ew4.camp.3": { badge: "green", land: "#85b38a60", ink: "#b4e6a8", label: "绿方" }
   });
   function regionalCampStyle(scenario, camp) {
-    return /^conquest(?:fareast|nanyang)\d*$/.test(scenario) ? regionalCampStyles[camp] : undefined;
+    return /^conquest(?:fareast|nanyang)\d*$/.test(scenario) ? regionalCampStyles[camp] : void 0;
   }
   class Projection {
     constructor() {
@@ -55,8 +55,8 @@
       const colors = config.campPalette || palette;
       const overrides = new Map(Object.entries(config.camps || {}));
       for (const id of Object.keys(regionalCampStyles)) {
-        const style=regionalCampStyle(state.scenario,id);
-        if (style && !overrides.has(id)) overrides.set(id,style.land);
+        const style = regionalCampStyle(state.scenario, id);
+        if (style && !overrides.has(id)) overrides.set(id, style.land);
       }
       if (factionChanged) this.factions = new Map(state.factions.map((f) => [f.id, { camp: f.camp, color: f.color, country: f.country, flag: f.flag }]));
       const ordered = [...state.factions].sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true }));
@@ -211,5 +211,5 @@
       this.select("normal");
     }
   }
-  root.Ew4MapViews = Object.freeze({regionalCampStyle,  Projection, Controls, modes });
+  root.Ew4MapViews = Object.freeze({ regionalCampStyle, Projection, Controls, modes });
 })(typeof window !== "undefined" ? window : globalThis);

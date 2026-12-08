@@ -221,7 +221,7 @@
   }
   function badgeColor(state, owner) {
     const player = state.factions.find((f) => f.id === state.playerFaction), target = state.factions.find((f) => f.id === owner);
-    const style=target && root.Ew4MapViews && root.Ew4MapViews.regionalCampStyle && root.Ew4MapViews.regionalCampStyle(state.scenario,target.camp);
+    const style = target && root.Ew4MapViews && root.Ew4MapViews.regionalCampStyle && root.Ew4MapViews.regionalCampStyle(state.scenario, target.camp);
     if (style) return style.badge;
     return (target == null ? void 0 : target.relation) ? { allied: "blue", neutral: "black", hostile: "red" }[target.relation] : (target == null ? void 0 : target.neutral) ? "black" : target && player && target.camp === player.camp ? "blue" : "red";
   }
@@ -362,9 +362,10 @@
       this.groundSignature = (this.groundSignature || 0) + 1;
     }
     invalidateTerritory(cells) {
+      var _a, _b;
       const { width, height } = this.state;
-      this.territoryRevisions ?? (this.territoryRevisions = /* @__PURE__ */ new Map());
-      this.territoryDirty ?? (this.territoryDirty = /* @__PURE__ */ new Set());
+      (_a = this.territoryRevisions) != null ? _a : this.territoryRevisions = /* @__PURE__ */ new Map();
+      (_b = this.territoryDirty) != null ? _b : this.territoryDirty = /* @__PURE__ */ new Set();
       const revision = this.territoryRevision = (this.territoryRevision || 0) + 1;
       const mark = (cell) => {
         this.territoryDirty.add(cell);
@@ -401,7 +402,7 @@
       }
     }
     releaseScene() {
-      var _a, _b, _c, _d, _e, _f, _g, _h;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i;
       this.sceneGeneration = (this.sceneGeneration || 0) + 1;
       for (const timer of ["warmTimer", "markerWarmTimer", "groundDetailTimer"]) {
         clearTimeout(this[timer]);
@@ -416,8 +417,8 @@
         const cache = this[key];
         if (!cache) continue;
         for (const value of cache.values()) {
-          const source = (value == null ? void 0 : value.canvas) ?? value;
-          if (source) (_d = (_c = this.gpuDraw) == null ? void 0 : _c.release) == null ? void 0 : _d.call(_c, source);
+          const source = (_c = value == null ? void 0 : value.canvas) != null ? _c : value;
+          if (source) (_e = (_d = this.gpuDraw) == null ? void 0 : _d.release) == null ? void 0 : _e.call(_d, source);
         }
         cache.clear();
       }
@@ -427,8 +428,8 @@
       this.preparedState = this.groundState = this.state = this.preparedMap = this.map = this.surfaceMap = null;
       this.surface = new Ew4MapSurface.Surface();
       this.cityLayout = this.unitIndex = null;
-      (_e = this.pendingCityLabels) == null ? void 0 : _e.clear();
-      (_f = this.pendingGroundImages) == null ? void 0 : _f.clear();
+      (_f = this.pendingCityLabels) == null ? void 0 : _f.clear();
+      (_g = this.pendingGroundImages) == null ? void 0 : _g.clear();
       this.resetMotions();
       this.factions = this.stationed = this.unitById = this.unitIds = this.unitOrder = null;
       this.orderedUnits = [];
@@ -438,8 +439,8 @@
       this.selected = this.selection = this.pendingSelection = this.aiOverlay = null;
       this.indexedMap = this.tileIndex = this.overlayIndex = this.waterTileIndex = this.labelIndex = null;
       this.projection = null;
-      (_g = this.territoryRevisions) == null ? void 0 : _g.clear();
-      (_h = this.territoryDirty) == null ? void 0 : _h.clear();
+      (_h = this.territoryRevisions) == null ? void 0 : _h.clear();
+      (_i = this.territoryDirty) == null ? void 0 : _i.clear();
     }
     observeMorale(previous, next, { animate = true, speed = 1, time = performance.now() } = {}) {
       var _a, _b;
@@ -484,13 +485,13 @@
       if (eligible && !(((_f = this.unitMotions.get(unit.id)) == null ? void 0 : _f.until) > this.time)) this.changeSelectionMotion(unit.id, true);
     }
     changeSelectionMotion(id, forward) {
-      var _a, _b, _c, _d, _e;
+      var _a, _b, _c, _d, _e, _f;
       const unit = this.unitById.get(id);
       if (!unit) return;
       const whole = ((_a = this.api.effects) == null ? void 0 : _a.profile(unit.profile, this.factions.get(unit.owner))) || this.api.manifest.profiles[unit.profile];
       if (!whole) return;
       const parts = ((_d = (_b = this.api.effects) == null ? void 0 : _b.parts) == null ? void 0 : _d.call(_b, whole, !!((_c = this.state.cells[unit.cell]) == null ? void 0 : _c.sea))) || [whole];
-      const facing = ((_e = this.facings) == null ? void 0 : _e.get(id)) ?? (unit.facing === 0 ? -1 : 1);
+      const facing = (_f = (_e = this.facings) == null ? void 0 : _e.get(id)) != null ? _f : unit.facing === 0 ? -1 : 1;
       const duration = Math.max(0, ...parts.map((part) => {
         var _a2, _b2;
         const motion = (_a2 = this.api.effects) == null ? void 0 : _a2.motion(part, "select", facing), lib = this.api.libraries.get(part.library);
@@ -567,7 +568,7 @@
       return { native, item, tick };
     }
     frame(scene, time) {
-      var _a, _b, _c, _d, _e;
+      var _a, _b, _c, _d, _e, _f;
       Object.assign(this, scene);
       this.time = time;
       const arrowActive = Number.isInteger(this.tutorialCell) && !!((_a = this.state.cells[this.tutorialCell]) == null ? void 0 : _a.active);
@@ -615,7 +616,7 @@
         }
         this.factions = new Map(this.state.factions.map((f) => [f.id, f]));
         if (root.Ew4MapViews) {
-          this.projection ?? (this.projection = new root.Ew4MapViews.Projection());
+          (_f = this.projection) != null ? _f : this.projection = new root.Ew4MapViews.Projection();
           if (this.projection.sync(this.state, this.map, false)) this.invalidateGround();
           else if (this.projection.changedDisplayCells.length) this.invalidateTerritory(this.projection.changedDisplayCells);
         }
@@ -748,7 +749,7 @@
       return cells;
     }
     staticGround() {
-      var _a, _b, _c;
+      var _a, _b, _c, _d;
       for (const bitmap of this.pendingGroundImages || []) {
         if (!bitmap.complete || !bitmap.naturalWidth) continue;
         this.pendingGroundImages.clear();
@@ -757,13 +758,14 @@
       }
       const imageRevision = this.api.capturePendingGroundImages ? this.groundImageRevision || 0 : this.api.imageRevision || 0;
       const paint = (callback) => {
+        var _a2;
         if (this.api.capturePendingGroundImages) {
-          this.pendingGroundImages ?? (this.pendingGroundImages = /* @__PURE__ */ new Set());
+          (_a2 = this.pendingGroundImages) != null ? _a2 : this.pendingGroundImages = /* @__PURE__ */ new Set();
           for (const image of this.api.capturePendingGroundImages(callback)) this.pendingGroundImages.add(image);
         } else callback();
       };
       if (this.draw.gpu) {
-        const terrainDetail = this.zoom >= (this.map.terrainDetailZoom ?? 0);
+        const terrainDetail = this.zoom >= ((_a = this.map.terrainDetailZoom) != null ? _a : 0);
         const waterDetail = !!this.map.waterDetailZoom && this.zoom >= this.map.waterDetailZoom;
         if (!this.api.cameraActive || this.groundDetailMap !== this.map) {
           this.groundTerrainDetail = terrainDetail;
@@ -808,7 +810,7 @@
       const key = [matrix.a, matrix.b, matrix.c, matrix.d, size.width, size.height, imageRevision, this.api.geographicLanguage || "en", Ew4OriginalUI.revision].join(",");
       const contentKey = [imageRevision, this.api.geographicLanguage || "en", Ew4OriginalUI.revision].join(",");
       const prior = this.staticMatrix, axisAligned = matrix.b === 0 && matrix.c === 0 && matrix.a > 0 && matrix.d > 0;
-      if (this.api.cameraActive && axisAligned && prior && this.staticContentKey === contentKey && this.staticMap === this.map && this.staticSignature === this.groundSignature && !((_a = this.territoryDirty) == null ? void 0 : _a.size)) {
+      if (this.api.cameraActive && axisAligned && prior && this.staticContentKey === contentKey && this.staticMap === this.map && this.staticSignature === this.groundSignature && !((_b = this.territoryDirty) == null ? void 0 : _b.size)) {
         const sx = -matrix.e / matrix.a * prior.a + this.staticX, sy = -matrix.f / matrix.d * prior.d + this.staticY;
         const sw = size.width / matrix.a * prior.a, sh = size.height / matrix.d * prior.d;
         if (sx >= 0 && sy >= 0 && sx + sw <= this.staticCanvas.width && sy + sh <= this.staticCanvas.height) {
@@ -849,10 +851,10 @@
         this.staticContentKey = contentKey;
         this.staticMatrix = { a: matrix.a, d: matrix.d };
         this.staticBuilds = (this.staticBuilds || 0) + 1;
-      } else if ((_b = this.territoryDirty) == null ? void 0 : _b.size) {
+      } else if ((_c = this.territoryDirty) == null ? void 0 : _c.size) {
         paint(() => this.patchStaticTerritory(matrix));
       }
-      (_c = this.territoryDirty) == null ? void 0 : _c.clear();
+      (_d = this.territoryDirty) == null ? void 0 : _d.clear();
       this.staticState = this.state;
       target.save();
       target.resetTransform();
@@ -1042,7 +1044,7 @@
       }
     }
     ownership(preview = false) {
-      var _a, _b, _c, _d, _e;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
       const { draw } = this;
       const hexes = draw.fillTerrainHexes ? [] : null;
       const flush = () => {
@@ -1053,9 +1055,9 @@
       };
       const extendEdges = (_a = this.map.territoryEdgeExtension) == null ? void 0 : _a.includes(this.state.scenario);
       for (const { site, cell: i, p } of this.visibleCells) {
-        const c = ((_b = this.projection) == null ? void 0 : _b.display(site, i)) ?? site;
+        const c = (_c = (_b = this.projection) == null ? void 0 : _b.display(site, i)) != null ? _c : site;
         if (c.owner && !c.sea) {
-          const color = Ew4MapSurface.rgba(((_c = this.projection) == null ? void 0 : _c.color(c, this.mapMode)) ?? ((_d = this.factions.get(c.owner)) == null ? void 0 : _d.color) ?? 0);
+          const color = Ew4MapSurface.rgba((_g = (_f = (_d = this.projection) == null ? void 0 : _d.color(c, this.mapMode)) != null ? _f : (_e = this.factions.get(c.owner)) == null ? void 0 : _e.color) != null ? _g : 0);
           if (hexes) {
             hexes.push({ x: p.x, y: p.y, color });
             if (hexes.length === 2048) flush();
@@ -1091,7 +1093,7 @@
           const nearby = this.neighbors(i).find((n) => (n == null ? void 0 : n.active) && !n.sea && n.color);
           if (!nearby) continue;
           flush();
-          const color = Ew4MapSurface.rgba(nearby.color ?? ((_e = this.factions.get(nearby.owner)) == null ? void 0 : _e.color) ?? 0), bounds = this.map.cameraBounds || { left: 0, top: 0, width: this.map.width, height: this.map.height };
+          const color = Ew4MapSurface.rgba((_j = (_i = nearby.color) != null ? _i : (_h = this.factions.get(nearby.owner)) == null ? void 0 : _h.color) != null ? _j : 0), bounds = this.map.cameraBounds || { left: 0, top: 0, width: this.map.width, height: this.map.height };
           draw.fillStyle = `rgba(${color[0]},${color[1]},${color[2]},${color[3] / 255})`;
           const left = col === 0 ? bounds.left : p.x - 32, right = col === this.state.width - 1 ? bounds.left + bounds.width : p.x + 32;
           const top = row === 0 ? bounds.top : p.y - 27, bottom = row === this.state.height - 1 ? bounds.top + bounds.height : p.y + 27;
@@ -1102,9 +1104,9 @@
     }
     neighbors(index) {
       return Array.from({ length: 6 }, (_, d) => {
-        var _a, _b, _c, _d;
-        const i = neighbor(index, d, this.state.width, this.state.height), site = this.state.cells[i], cell = ((_a = this.projection) == null ? void 0 : _a.display(site, i)) ?? site;
-        return cell ? { active: cell.active, sea: cell.sea, owner: ((_b = this.projection) == null ? void 0 : _b.borderOwner(cell, this.mapMode)) ?? cell.owner, color: ((_c = this.projection) == null ? void 0 : _c.color(cell, this.mapMode)) ?? ((_d = this.factions.get(cell.owner)) == null ? void 0 : _d.color) ?? 0 } : null;
+        var _a, _b, _c, _d, _e, _f, _g, _h;
+        const i = neighbor(index, d, this.state.width, this.state.height), site = this.state.cells[i], cell = (_b = (_a = this.projection) == null ? void 0 : _a.display(site, i)) != null ? _b : site;
+        return cell ? { active: cell.active, sea: cell.sea, owner: (_d = (_c = this.projection) == null ? void 0 : _c.borderOwner(cell, this.mapMode)) != null ? _d : cell.owner, color: (_h = (_g = (_e = this.projection) == null ? void 0 : _e.color(cell, this.mapMode)) != null ? _g : (_f = this.factions.get(cell.owner)) == null ? void 0 : _f.color) != null ? _h : 0 } : null;
       });
     }
     mapTiles() {
@@ -1137,17 +1139,18 @@
       }
     }
     borders() {
+      var _a, _b, _c, _d;
       const { draw, state } = this, rules = this.api.manifest.mapDrawing;
       if (!rules) return;
       const texture = this.api.image(rules.borderTexture), { width, height, cells } = state, projection = this.projection, mode = this.mapMode;
       for (const { site, cell, p } of this.visibleCells) {
-        const current = (projection == null ? void 0 : projection.display(site, cell)) ?? site;
+        const current = (_a = projection == null ? void 0 : projection.display(site, cell)) != null ? _a : site;
         if (!current.active || current.sea || !current.owner) continue;
-        const owner = (projection == null ? void 0 : projection.borderOwner(current, mode)) ?? current.owner;
+        const owner = (_b = projection == null ? void 0 : projection.borderOwner(current, mode)) != null ? _b : current.owner;
         let mask = 0;
         for (let direction = 0; direction < 6; direction++) {
-          const index = neighbor(cell, direction, width, height), raw = cells[index], adjacent = (projection == null ? void 0 : projection.display(raw, index)) ?? raw;
-          if ((adjacent == null ? void 0 : adjacent.active) && !adjacent.sea && ((projection == null ? void 0 : projection.borderOwner(adjacent, mode)) ?? adjacent.owner) !== owner) mask |= 1 << direction;
+          const index = neighbor(cell, direction, width, height), raw = cells[index], adjacent = (_c = projection == null ? void 0 : projection.display(raw, index)) != null ? _c : raw;
+          if ((adjacent == null ? void 0 : adjacent.active) && !adjacent.sea && ((_d = projection == null ? void 0 : projection.borderOwner(adjacent, mode)) != null ? _d : adjacent.owner) !== owner) mask |= 1 << direction;
         }
         if (!mask) continue;
         const bitmap = this.surface.border(mask, rules, texture);
@@ -1155,16 +1158,16 @@
       }
     }
     districtBorders() {
-      var _a, _b;
+      var _a, _b, _c, _d, _e;
       if (this.mapMode !== "district") return;
-      this.districtCanvases ?? (this.districtCanvases = /* @__PURE__ */ new Map());
+      (_a = this.districtCanvases) != null ? _a : this.districtCanvases = /* @__PURE__ */ new Map();
       const edges = [[1, 2], [2, 3], [3, 4], [4, 5], [5, 0], [0, 1]];
       for (const { site: actual, cell, p } of this.visibleCells) {
-        const site = ((_a = this.projection) == null ? void 0 : _a.display(actual, cell)) ?? actual;
+        const site = (_c = (_b = this.projection) == null ? void 0 : _b.display(actual, cell)) != null ? _c : actual;
         if (!site.active || site.sea || !Number.isInteger(site.jurisdictionCenter)) continue;
         let mask = 0;
         for (let d = 0; d < 6; d++) {
-          const other = neighbor(cell, d, this.state.width, this.state.height), raw = this.state.cells[other], next = ((_b = this.projection) == null ? void 0 : _b.display(raw, other)) ?? raw;
+          const other = neighbor(cell, d, this.state.width, this.state.height), raw = this.state.cells[other], next = (_e = (_d = this.projection) == null ? void 0 : _d.display(raw, other)) != null ? _e : raw;
           if ((next == null ? void 0 : next.active) && !next.sea && next.owner === site.owner && next.jurisdictionCenter !== site.jurisdictionCenter && (!Number.isInteger(next.jurisdictionCenter) || cell < other)) mask |= 1 << d;
         }
         if (!mask) continue;
@@ -1194,34 +1197,34 @@
       }
     }
     terrain(seaForeground, reliefForeground = false, overlays = this.overlayIndex.query(this.visibleRect)) {
-      var _a, _b;
+      var _a, _b, _c, _d, _e, _f, _g;
       for (const overlay of overlays) {
         if (!!overlay.seaForeground !== seaForeground || !!(overlay.relief && overlay.relief !== "hill" && !overlay.seaForeground) !== reliefForeground || !((_a = this.state.cells[overlay.cell]) == null ? void 0 : _a.active) || ((_b = this.state.cells[overlay.cell]) == null ? void 0 : _b.geographySprite) || !this.visible(overlay)) continue;
-        const detail = this.draw.gpu ? this.groundTerrainDetail : this.zoom >= (this.map.terrainDetailZoom ?? 0);
+        const detail = this.draw.gpu ? this.groundTerrainDetail : this.zoom >= ((_c = this.map.terrainDetailZoom) != null ? _c : 0);
         if (overlay.overview === false && !detail) continue;
-        const scale = detail ? 1 : overlay.overviewScale ?? 1;
+        const scale = detail ? 1 : (_d = overlay.overviewScale) != null ? _d : 1;
         this.draw.save();
         this.draw.translate(overlay.x, overlay.y);
-        this.draw.scale((overlay.scaleX ?? 1) * scale, (overlay.scaleY ?? 1) * scale);
-        this.draw.globalAlpha = overlay.opacity ?? 1;
+        this.draw.scale(((_e = overlay.scaleX) != null ? _e : 1) * scale, ((_f = overlay.scaleY) != null ? _f : 1) * scale);
+        this.draw.globalAlpha = (_g = overlay.opacity) != null ? _g : 1;
         if (this.map.terrainOwnershipTint && reliefForeground) this.ownedTerrainSprite(overlay);
         else this.api.sprite("tiles", overlay.image, 0, 0, 1, this.draw);
         this.draw.restore();
       }
     }
     ownedTerrainSprite(overlay) {
-      var _a, _b, _c, _d, _e;
-      const site = this.state.cells[overlay.cell], cell = ((_a = this.projection) == null ? void 0 : _a.display(site, overlay.cell)) ?? site;
-      const color = ((_b = this.projection) == null ? void 0 : _b.color(cell, this.mapMode)) ?? ((_c = this.factions.get(cell.owner)) == null ? void 0 : _c.color) ?? 0;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+      const site = this.state.cells[overlay.cell], cell = (_b = (_a = this.projection) == null ? void 0 : _a.display(site, overlay.cell)) != null ? _b : site;
+      const color = (_f = (_e = (_c = this.projection) == null ? void 0 : _c.color(cell, this.mapMode)) != null ? _e : (_d = this.factions.get(cell.owner)) == null ? void 0 : _d.color) != null ? _f : 0;
       let atlas = "tiles", ratio = 1;
-      if ((_d = this.api.manifest.atlases.tiles_hd) == null ? void 0 : _d[overlay.image]) {
+      if ((_g = this.api.manifest.atlases.tiles_hd) == null ? void 0 : _g[overlay.image]) {
         atlas = "tiles_hd";
         ratio = 2;
       }
-      const s = (_e = this.api.manifest.atlases[atlas]) == null ? void 0 : _e[overlay.image], texture = this.api.image("images/" + atlas + ".png");
+      const s = (_h = this.api.manifest.atlases[atlas]) == null ? void 0 : _h[overlay.image], texture = this.api.image("images/" + atlas + ".png");
       if (!s || !texture.complete || !texture.naturalWidth) return;
       ratio = spritePixelRatio(s, ratio);
-      this.ownedTerrainSprites ?? (this.ownedTerrainSprites = /* @__PURE__ */ new Map());
+      (_i = this.ownedTerrainSprites) != null ? _i : this.ownedTerrainSprites = /* @__PURE__ */ new Map();
       const key = [atlas, overlay.image, color].join(":");
       if (!this.ownedTerrainSprites.has(key)) {
         const canvas = document.createElement("canvas");
@@ -1368,23 +1371,23 @@
       return offset ? { x: center.x + offset.dx, y: center.y + offset.dy } : center;
     }
     facilities(farms) {
-      var _a, _b;
+      var _a, _b, _c, _d, _e, _f;
       for (const { cell, site: c, p: center } of this.visibleCells) {
         const p = this.buildingPoint(cell, c, center);
         if (!c.active || c.buildingKind === "farmland" !== farms) continue;
         if (c.buildingKind) {
-          const level = Math.max(1, c.buildingLevel), style = c.buildingStyle ?? 1, region = style === 1 ? "west" : "east";
+          const level = Math.max(1, c.buildingLevel), style = (_a = c.buildingStyle) != null ? _a : 1, region = style === 1 ? "west" : "east";
           const art = { city: `city_${region}_lv${level}.png`, industry: `factory_${region}_lv${level}.png`, stable: `stable_${region}_lv${level}.png`, port: `port_${style}.png`, farmland: `farm_${style}_lv${level}.png` }[c.buildingKind];
           this.draw.save();
           this.draw.globalAlpha = c.buildingConstructionTurns > 0 && c.buildingKind !== "airfield" ? 0.45 : 0.85;
           this.api.sprite("buildings", art || c.buildingImage, p.x, p.y, 1, this.draw);
-          if ((_a = c.buildingImage) == null ? void 0 : _a.startsWith("capital_")) {
+          if ((_b = c.buildingImage) == null ? void 0 : _b.startsWith("capital_")) {
             this.api.sprite("buildings", c.buildingImage, p.x, p.y, 1, this.draw);
             this.api.sprite("buildings", `city_${region}_lv${level}_up.png`, p.x, p.y, 1, this.draw);
           }
           this.draw.restore();
           if (c.buildingConstructionTurns > 0 && c.buildingKind !== "airfield") {
-            this.constructionLabels ?? (this.constructionLabels = /* @__PURE__ */ new Map());
+            (_c = this.constructionLabels) != null ? _c : this.constructionLabels = /* @__PURE__ */ new Map();
             const turns = c.buildingConstructionTurns;
             if (!this.constructionLabels.has(turns)) {
               const canvas = document.createElement("canvas");
@@ -1405,7 +1408,7 @@
           }
           if (!farms) {
             const levels = this.api.manifest.buildings[c.buildingKind];
-            const maximum = c.buildingMaximumLevel ?? ((_b = this.api.manifest.buildingUpgradeLimits) == null ? void 0 : _b[c.buildingKind]) ?? (levels == null ? void 0 : levels.length);
+            const maximum = (_f = (_e = c.buildingMaximumLevel) != null ? _e : (_d = this.api.manifest.buildingUpgradeLimits) == null ? void 0 : _d[c.buildingKind]) != null ? _f : levels == null ? void 0 : levels.length;
             if (maximum && level >= maximum) this.api.sprite("buildings", "buildinglevel_max.png", p.x, p.y + 25, 1, this.draw);
             this.api.sprite("buildings", "buildinglevel_" + level + ".png", p.x, p.y + 25, 1, this.draw);
           }
@@ -1471,7 +1474,7 @@
       }
     }
     units() {
-      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x;
       const { draw, state, time } = this;
       this.visibleUnitMarkers = [];
       this.batchFarBadges = this.badgeOnly && this.visibleUnits.length >= 128;
@@ -1487,26 +1490,26 @@
         if (!unit) continue;
         const p = pose(motion, state.width, time), profile = ((_a = this.api.effects) == null ? void 0 : _a.profile(unit.profile, this.factions.get(unit.owner))) || this.api.manifest.profiles[unit.profile];
         if (p.moving) {
-          const sea = (_b = state.cells[p.cell ?? unit.cell]) == null ? void 0 : _b.sea, air = state.unitLayers && unit.layer === "air";
+          const sea = (_c = state.cells[(_b = p.cell) != null ? _b : unit.cell]) == null ? void 0 : _c.sea, air = state.unitLayers && unit.layer === "air";
           if (air) {
-            const surface = (_c = profile == null ? void 0 : profile.compositeParts) == null ? void 0 : _c.some((part) => part.layer === "surface");
+            const surface = (_d = profile == null ? void 0 : profile.compositeParts) == null ? void 0 : _d.some((part) => part.layer === "surface");
             if (surface && !sea) {
               activeTrails.add(id);
-              (_d = this.api.effects) == null ? void 0 : _d.trail(id, p.x, p.y, 0, false, time, this.visible(p), this.arrivalSpeed || 1);
+              (_e = this.api.effects) == null ? void 0 : _e.trail(id, p.x, p.y, 0, false, time, this.visible(p), this.arrivalSpeed || 1);
             }
-            if ((_e = profile == null ? void 0 : profile.airTrail) == null ? void 0 : _e.effect) {
+            if ((_f = profile == null ? void 0 : profile.airTrail) == null ? void 0 : _f.effect) {
               const q = unitPoint(state, unit, p), idAir = id + ":air", trail = profile.airTrail;
               activeTrails.add(idAir);
-              (_f = this.api.effects) == null ? void 0 : _f.trail(idAir, q.x + p.facing * Number(trail.x || 0), q.y + Number(trail.y || 0), 0, false, time, this.visible(q), this.arrivalSpeed || 1, { ...trail, facing: p.facing, layer: "air" });
+              (_g = this.api.effects) == null ? void 0 : _g.trail(idAir, q.x + p.facing * Number(trail.x || 0), q.y + Number(trail.y || 0), 0, false, time, this.visible(q), this.arrivalSpeed || 1, { ...trail, facing: p.facing, layer: "air" });
             }
           } else {
             activeTrails.add(id);
-            (_g = this.api.effects) == null ? void 0 : _g.trail(id, p.x, p.y, Number((profile == null ? void 0 : profile.grade) || 0), sea, time, this.visible(p), this.arrivalSpeed || 1);
+            (_h = this.api.effects) == null ? void 0 : _h.trail(id, p.x, p.y, Number((profile == null ? void 0 : profile.grade) || 0), sea, time, this.visible(p), this.arrivalSpeed || 1);
           }
         }
       }
-      (_i = (_h = this.api.effects) == null ? void 0 : _h.finishTrails) == null ? void 0 : _i.call(_h, activeTrails, time, this.badgeOnly);
-      (_j = this.api.effects) == null ? void 0 : _j.frame(draw, time, "ground", this.visibleRect);
+      (_j = (_i = this.api.effects) == null ? void 0 : _i.finishTrails) == null ? void 0 : _j.call(_i, activeTrails, time, this.badgeOnly);
+      (_k = this.api.effects) == null ? void 0 : _k.frame(draw, time, "ground", this.visibleRect);
       let units = this.visibleUnits;
       if (this.motions.size) {
         const activeUnits = new Set(units);
@@ -1521,7 +1524,7 @@
         const profile = this.api.manifest.profiles[unit.profile];
         if (!(profile == null ? void 0 : profile.groundShadow)) continue;
         const motion = this.motions.get(unit.id), p = motion ? pose(motion, state.width, time) : point(unit.cell, state.width);
-        const facing = motion ? p.facing : this.facings.get(unit.id) ?? (unit.facing === 0 ? -1 : 1);
+        const facing = motion ? p.facing : (_l = this.facings.get(unit.id)) != null ? _l : unit.facing === 0 ? -1 : 1;
         if (profile.groundShadowDirectional && facing < 0) {
           draw.save();
           draw.translate(p.x, p.y + 3);
@@ -1535,9 +1538,9 @@
       for (const unit of units) {
         const motion = this.motions.get(unit.id), p = unitPoint(state, unit, motion ? pose(motion, state.width, time) : null);
         if (!this.visible(p)) continue;
-        const profile = !this.badgeOnly && ((_k = this.api.effects) == null ? void 0 : _k.profile(unit.profile, this.factions.get(unit.owner))) || this.api.manifest.profiles[unit.profile];
+        const profile = !this.badgeOnly && ((_m = this.api.effects) == null ? void 0 : _m.profile(unit.profile, this.factions.get(unit.owner))) || this.api.manifest.profiles[unit.profile];
         if (!profile) continue;
-        const death = (_l = this.deaths) == null ? void 0 : _l.get(unit.id), deathProgress = death ? Math.max(0, Math.min(1, (time - death.started) / death.duration)) : 0;
+        const death = (_n = this.deaths) == null ? void 0 : _n.get(unit.id), deathProgress = death ? Math.max(0, Math.min(1, (time - death.started) / death.duration)) : 0;
         if (deathProgress >= 1) continue;
         if (this.badgeOnly) {
           this.unitBadge(unit, p, profile, !!death, this.markerScale);
@@ -1545,14 +1548,14 @@
           continue;
         }
         draw.save();
-        const facing = motion ? p.facing : this.facings.get(unit.id) ?? (unit.facing === 0 ? -1 : 1), sea = (_m = state.cells[p.cell ?? unit.cell]) == null ? void 0 : _m.sea;
+        const facing = motion ? p.facing : (_o = this.facings.get(unit.id)) != null ? _o : unit.facing === 0 ? -1 : 1, sea = (_q = state.cells[(_p = p.cell) != null ? _p : unit.cell]) == null ? void 0 : _q.sea;
         draw.save();
         if (death) draw.globalAlpha *= 1 - deathProgress;
         const arrival = this.arrivals.get(unit.id);
         if (arrival != null) draw.translate(0, recruitOffset(time - arrival, this.recruitSpeed || 1.15));
         if (!this.badgeOnly && sea && unit.category !== "naval" && !(state.unitLayers && unit.layer === "air")) this.api.sprite("buildings", facing > 0 ? "transportship1.png" : "transportship2.png", p.x, p.y);
-        else if (!this.badgeOnly) for (const part of ((_o = (_n = this.api.effects) == null ? void 0 : _n.parts) == null ? void 0 : _o.call(_n, profile, sea)) || [profile]) {
-          const combat = (_p = this.combatMotions) == null ? void 0 : _p.get(unit.id), elapsed = combat ? time - combat.started - (combat.delay || 0) : 0;
+        else if (!this.badgeOnly) for (const part of ((_s = (_r = this.api.effects) == null ? void 0 : _r.parts) == null ? void 0 : _s.call(_r, profile, sea)) || [profile]) {
+          const combat = (_t = this.combatMotions) == null ? void 0 : _t.get(unit.id), elapsed = combat ? time - combat.started - (combat.delay || 0) : 0;
           const active = combat && combat.part === part.part, body = active && combat.profile ? combat.profile : part;
           const lib = this.api.libraries.get(body.library);
           if (!lib) {
@@ -1561,7 +1564,7 @@
           }
           const segment = active && elapsed >= 0 ? (combat == null ? void 0 : combat.segments.find((s) => elapsed < s.end)) || (combat == null ? void 0 : combat.segments.at(-1)) : null;
           if (combat) this.unitMotions.set(unit.id, { action: "ready", playing: false });
-          const idle = this.motionPose(unit, body, lib, facing, time, motion && p.moving), dying = death && body.motions.die ? (_q = this.api.effects) == null ? void 0 : _q.motion(body, "die", facing) : null;
+          const idle = this.motionPose(unit, body, lib, facing, time, motion && p.moving), dying = death && body.motions.die ? (_u = this.api.effects) == null ? void 0 : _u.motion(body, "die", facing) : null;
           const native = dying || idle.native, item = dying ? lib.byName.get(dying.name || body.motions.die) : segment ? lib.byName.get(segment.name) : idle.item;
           const tick = dying ? deathProgress * Math.max(0, ((item == null ? void 0 : item.duration) || 1) - 1) : segment ? Math.min((elapsed - segment.start) * segment.speed / 1e3 * lib.fps, Math.max(0, ((item == null ? void 0 : item.duration) || 1) - 1)) : idle.tick;
           const directional = !dying && segment ? segment.directional : (native == null ? void 0 : native.dir) === "left" || (native == null ? void 0 : native.dir) === "right";
@@ -1586,27 +1589,28 @@
         }
         if (!death && unit.category === "fort" && unit.health > 0) {
           const damaged = Math.max(0, Math.min(3, Math.floor((unit.maxHealth - unit.health) / 80)));
-          if (damaged) (_s = (_r = this.api.effects) == null ? void 0 : _r.element) == null ? void 0 : _s.call(_r, "damaged " + damaged, p.x, p.y, time, draw);
+          if (damaged) (_w = (_v = this.api.effects) == null ? void 0 : _v.element) == null ? void 0 : _w.call(_v, "damaged " + damaged, p.x, p.y, time, draw);
         }
         const rank = Number(unit.veterancy);
         if (rank > 0) this.api.sprite("buildings", "rank_" + rank + ".png", p.x + 8, p.y - 8);
         if (!death) this.visibleUnitMarkers.push({ unit, p });
         draw.restore();
       }
-      (_t = this.api.effects) == null ? void 0 : _t.frame(draw, time, "air", this.visibleRect);
+      (_x = this.api.effects) == null ? void 0 : _x.frame(draw, time, "air", this.visibleRect);
     }
     requestLibrary(name) {
+      var _a, _b;
       if (!this.api.loadLibrary) return;
-      this.libraryRequests ?? (this.libraryRequests = /* @__PURE__ */ new Set());
-      this.failedLibraries ?? (this.failedLibraries = /* @__PURE__ */ new Set());
+      (_a = this.libraryRequests) != null ? _a : this.libraryRequests = /* @__PURE__ */ new Set();
+      (_b = this.failedLibraries) != null ? _b : this.failedLibraries = /* @__PURE__ */ new Set();
       if (this.libraryRequests.has(name) || this.failedLibraries.has(name)) return;
       this.libraryRequests.add(name);
       const generation = this.sceneGeneration || 0;
       this.api.loadLibrary(name).then(() => {
-        var _a, _b;
+        var _a2, _b2;
         if (generation !== (this.sceneGeneration || 0)) return;
         this.libraryRequests.delete(name);
-        (_b = (_a = this.api).requestFrame) == null ? void 0 : _b.call(_a);
+        (_b2 = (_a2 = this.api).requestFrame) == null ? void 0 : _b2.call(_a2);
       }, () => {
         if (generation !== (this.sceneGeneration || 0)) return;
         this.libraryRequests.delete(name);
@@ -1614,6 +1618,7 @@
       });
     }
     unitBadge(unit, p, profile, death, scale = 1) {
+      var _a, _b;
       const { draw, state, time } = this, color = badgeColor(state, unit.owner);
       if (this.batchFarBadges && !death && !unit.aiControlled && draw.globalAlpha === 1) {
         const badge = this.farBadge(unit, profile, color, badgeAlpha(unit, state, time));
@@ -1640,7 +1645,7 @@
       }
       if (unit.aiControlled && !death) {
         const config = this.state.aiPresentation || {}, badge = config.badgeImage ? this.api.image(config.badgeImage.replace(/^client\//, "")) : this.aiBadge();
-        if (badge instanceof HTMLCanvasElement || badge.complete && badge.naturalWidth) draw.drawImage(badge, p.x + (config.badgeX ?? -10), p.y + (config.badgeY ?? -27), config.badgeWidth || 20, config.badgeHeight || 12);
+        if (badge instanceof HTMLCanvasElement || badge.complete && badge.naturalWidth) draw.drawImage(badge, p.x + ((_a = config.badgeX) != null ? _a : -10), p.y + ((_b = config.badgeY) != null ? _b : -27), config.badgeWidth || 20, config.badgeHeight || 12);
       }
       draw.restore();
     }
@@ -1755,7 +1760,7 @@
       this.playerTask({ units: (overlay == null ? void 0 : overlay.units) || [], goals: overlay ? overlay.goals || [overlay.goal] : ((_a = this.selected) == null ? void 0 : _a.aiControlled) ? this.selected.aiGoals || [this.selected.aiGoal] : [], current: true }, config);
     }
     playerTask(task, config) {
-      var _a;
+      var _a, _b;
       const draw = this.draw, selected = new Set(task.units || []), color = task.color || config.selectionColor || "#ffe995";
       let targets = task.goals || [];
       targets = targets.filter((target) => {
@@ -1781,7 +1786,7 @@
       for (const { cell, p, site } of this.visibleCells) {
         if (!site.active || !centers.length) continue;
         const d = Math.min(...centers.map((c) => distance(cell, c)));
-        if (d > (task.radius ?? 1)) continue;
+        if (d > ((_a = task.radius) != null ? _a : 1)) continue;
         hex(draw, p.x, p.y);
         draw.fillStyle = color + (d === 0 ? "44" : "18");
         draw.fill();
@@ -1816,7 +1821,7 @@
       }
       for (let index = 0; index < targets.length; index++) {
         const target = targets[index];
-        const end = point(target, this.state.width), units = ((_a = task.units) == null ? void 0 : _a.length) ? this.state.units.filter((u) => selected.has(u.id)) : this.selected ? [this.selected] : [];
+        const end = point(target, this.state.width), units = ((_b = task.units) == null ? void 0 : _b.length) ? this.state.units.filter((u) => selected.has(u.id)) : this.selected ? [this.selected] : [];
         draw.strokeStyle = task.color || config.lineColor || "#ffdb65";
         draw.lineWidth = (config.lineWidth || 2) / this.zoom;
         hex(draw, end.x, end.y);
@@ -1843,7 +1848,8 @@
       draw.restore();
     }
     aiGoalNumber(number, config) {
-      this.aiGoalNumbers ?? (this.aiGoalNumbers = /* @__PURE__ */ new Map());
+      var _a;
+      (_a = this.aiGoalNumbers) != null ? _a : this.aiGoalNumbers = /* @__PURE__ */ new Map();
       const key = JSON.stringify([number, config.badgeColor, config.badgeTextColor]);
       if (!this.aiGoalNumbers.has(key)) {
         const canvas = document.createElement("canvas");
@@ -1862,12 +1868,12 @@
       return this.aiGoalNumbers.get(key);
     }
     campMark(owner) {
-      var _a, _b, _c;
+      var _a, _b, _c, _d;
       const text = (_a = this.projection) == null ? void 0 : _a.abbreviation(owner);
       if (!text) return null;
-      this.campMarks ?? (this.campMarks = /* @__PURE__ */ new Map());
+      (_b = this.campMarks) != null ? _b : this.campMarks = /* @__PURE__ */ new Map();
       if (this.campMarkRevision !== Ew4OriginalUI.revision) {
-        for (const marker of this.campMarks.values()) (_c = (_b = this.draw).release) == null ? void 0 : _c.call(_b, marker);
+        for (const marker of this.campMarks.values()) (_d = (_c = this.draw).release) == null ? void 0 : _d.call(_c, marker);
         this.campMarks.clear();
         this.campMarkRevision = Ew4OriginalUI.revision;
       }
@@ -2065,7 +2071,7 @@
       this.draw.drawImage(cached.canvas, cached.left, cached.top, cached.width, cached.height);
     }
     cityLabelLayout() {
-      var _a, _b, _c, _d, _e, _f;
+      var _a, _b, _c, _d, _e, _f, _g;
       const zoom = Math.pow(1.1, Math.floor(Math.log(this.zoom) / Math.log(1.1))), scale = Math.max(1, this.detailScale / zoom);
       const metricsKey = [this.api.cityLanguage || "en", Ew4OriginalUI.revision].join(":");
       if (this.cityMetricsKey !== metricsKey || this.cityMetricsMap !== this.map) {
@@ -2074,9 +2080,9 @@
         this.cityMetricsMap = this.map;
         this.cityLayout = null;
       }
-      const key = [zoom, this.detailScale, ((_a = this.selection) == null ? void 0 : _a.cell) ?? ""].join(":");
-      if (((_b = this.cityLayout) == null ? void 0 : _b.key) === key) return this.cityLayout;
-      if (this.api.cameraActive && ((_c = this.cityLayout) == null ? void 0 : _c.selection) === ((_d = this.selection) == null ? void 0 : _d.cell) && ((_e = this.cityLayout) == null ? void 0 : _e.detailScale) === this.detailScale) {
+      const key = [zoom, this.detailScale, (_b = (_a = this.selection) == null ? void 0 : _a.cell) != null ? _b : ""].join(":");
+      if (((_c = this.cityLayout) == null ? void 0 : _c.key) === key) return this.cityLayout;
+      if (this.api.cameraActive && ((_d = this.cityLayout) == null ? void 0 : _d.selection) === ((_e = this.selection) == null ? void 0 : _e.cell) && ((_f = this.cityLayout) == null ? void 0 : _f.detailScale) === this.detailScale) {
         this.scheduleGroundDetail();
         return this.cityLayout;
       }
@@ -2108,15 +2114,16 @@
           bins.get(k).push(box);
         }
       }
-      this.cityLayout = { key, rows, index: new SpatialIndex(rows, (row) => row.box), selection: (_f = this.selection) == null ? void 0 : _f.cell, detailScale: this.detailScale };
+      this.cityLayout = { key, rows, index: new SpatialIndex(rows, (row) => row.box), selection: (_g = this.selection) == null ? void 0 : _g.cell, detailScale: this.detailScale };
       return this.cityLayout;
     }
     labels() {
+      var _a;
       const { draw, state } = this;
       const scale = Math.max(1, this.markerScale), density = Math.max(1, Math.min(4, Math.ceil(draw.getTransform().a * scale / 2)));
       const bounds = cameraBounds(state, this.map);
       const wanted = /* @__PURE__ */ new Set();
-      this.pendingCityLabels ?? (this.pendingCityLabels = /* @__PURE__ */ new Map());
+      (_a = this.pendingCityLabels) != null ? _a : this.pendingCityLabels = /* @__PURE__ */ new Map();
       for (const { cell: i, p } of this.cityLabelLayout().index.query(this.visibleRect)) {
         const c = state.cells[i];
         const key = i + ":" + c.name + ":" + density;

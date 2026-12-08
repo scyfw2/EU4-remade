@@ -129,7 +129,8 @@
       const signature = JSON.stringify(data.entries.map((e) => [e.id, e.portrait, e.marker]));
       if (this.refreshVersion !== version) return data;
       this.data = data;
-      const fieldCopies=this.api.regionalFieldCopies(); this.entries=data.entries.filter(e=>!fieldCopies[e.id]);
+      const fieldCopies = this.api.regionalFieldCopies();
+      this.entries = data.entries.filter((e) => !fieldCopies[e.id]);
       if (this.signature !== signature) {
         this.signature = signature;
         this.byImage.clear();
@@ -168,7 +169,8 @@
       var _a;
       if (this.working) return;
       this.returnFocus = document.activeElement;
-      commander=this.api.regionalFieldCopies()[commander] || commander; this.onlyCommander=commander;
+      commander = this.api.regionalFieldCopies()[commander] || commander;
+      this.onlyCommander = commander;
       await this.refresh();
       this.selected = commander || this.selected || ((_a = this.entries[0]) == null ? void 0 : _a.id);
       const selectedRow = this.entries.find((e) => e.id === this.selected);

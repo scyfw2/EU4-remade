@@ -53,6 +53,9 @@
   }
   const kindNames = { city: "城市", industry: "工厂", stable: "马厩", port: "港口", farmland: "农田" };
   const tabNames = { building: "建筑", unit: "部队／要塞", commander: "将领" };
+  function troopName(profile, sea) {
+    return sea && !profile.air && profile.category !== "naval" && profile.category !== "fort" ? profile.name + "（运输）" : profile.name;
+  }
   let cityData;
   async function loadCities() {
     if (!cityData) cityData = fetch("/editor-city-names.json").then((r) => {
@@ -364,7 +367,8 @@
         this.inspect.append(make("p", "ce-hint", "点击地图上的六边格，编辑建筑、部队或将领。"));
         return;
       }
-      const faction = v.factions.find((f) => f.id === cell.owner), origin = v.factions.find((f) => f.id === this.owners[this.cell]);
+      const faction = v.factions.find((f) => f.id === cell.owner);
+      const landOwner = cell.sea ? null : v.factions.find((f) => f.id === this.owners[this.cell]);
       const at = make("div", "ce-location");
       if (faction) at.append(this.host.flag(faction.country, 29, 17, faction));
       const labels = make("div");
@@ -402,14 +406,14 @@
           };
           pane.append(field("驻军", list));
         }
-        if (this.tab === "unit") this.units(pane, unit, origin);
-        else this.commanders(pane, unit, origin);
+        if (this.tab === "unit") this.units(pane, unit, cell, landOwner);
+        else this.commanders(pane, unit, landOwner);
       }
     }
     unitName(u) {
       var _a;
       const profile = (_a = this.options.units[u.owner]) == null ? void 0 : _a.find((p) => p.profile === u.profile);
-      return profile ? profile.name + " · " + profile.grade + " 编" : u.profile;
+      return profile ? troopName(profile, this.view.cells[u.cell].sea) + " · " + profile.grade + " 编" : u.profile;
     }
     buildings(pane, cell) {
       var _a, _b;
@@ -446,42 +450,47 @@
       this.info("");
       this.redraw();
     }
-    units(pane, unit, origin) {
-      var _a;
-      const factions = origin ? [origin] : this.view.factions.filter((f) => {
+    units(pane, unit, cell, landOwner) {
+      var _a, _b, _c;
+      if (cell.sea && (cell.geographyType === "impassable_sea" || cell.geographyType === "impassable_mountain")) {
+        pane.append(make("p", "ce-note", "此格无法通航，请选择其他海格部署部队。"));
+        return;
+      }
+      const factions = landOwner ? [landOwner] : this.view.factions.filter((f) => {
         var _a2;
-        return (_a2 = this.options.units[f.id]) == null ? void 0 : _a2.length;
+        return !f.defeated && ((_a2 = this.options.units[f.id]) == null ? void 0 : _a2.length);
       });
-      const owner = choices(factions.map((f) => [f.id, f.name]), (_a = unit == null ? void 0 : unit.owner) != null ? _a : origin == null ? void 0 : origin.id);
-      if (origin) owner.disabled = true;
-      pane.append(field(origin ? "初始领土" : "势力", owner));
-      if (unit && origin && unit.owner !== origin.id) {
+      const owner = choices(factions.map((f) => [f.id, f.name]), (_c = (_b = (_a = unit == null ? void 0 : unit.owner) != null ? _a : landOwner == null ? void 0 : landOwner.id) != null ? _b : cell.owner) != null ? _c : this.view.activeFaction);
+      owner.disabled = !!landOwner || !!unit;
+      pane.append(field(landOwner ? "初始领土" : "势力", owner));
+      if (unit && landOwner && unit.owner !== landOwner.id) {
         pane.append(make("p", "ce-note", "本格驻军不属于此处初始领土的势力。"));
         return;
       }
       const troop = choices([]), grade = choices([]);
+      const save = btn(unit ? "调整驻军" : "部署单位", () => this.change({ op: "setUnit", cell: this.cell, owner: owner.value, profile: grade.value, unitId: unit == null ? void 0 : unit.id }), "ce-primary");
       function updateGrades(profiles, selectedProfile) {
-        var _a2, _b;
+        var _a2, _b2;
         const versions = profiles.filter((p) => p.kind === troop.value);
         const opts = choices(versions.map((p) => [p.profile, p.grade + " 编"]), selectedProfile);
         grade.replaceChildren(...Array.from(opts.children));
-        grade.value = versions.some((p) => p.profile === selectedProfile) ? selectedProfile : (_b = (_a2 = versions[0]) == null ? void 0 : _a2.profile) != null ? _b : "";
+        grade.value = versions.some((p) => p.profile === selectedProfile) ? selectedProfile : (_b2 = (_a2 = versions[0]) == null ? void 0 : _a2.profile) != null ? _b2 : "";
+        save.disabled = !grade.value;
       }
       const sync = () => {
-        var _a2;
-        const profiles = (_a2 = this.options.units[owner.value]) != null ? _a2 : [], current = profiles.find((p) => p.profile === (unit == null ? void 0 : unit.profile));
-        const kinds = Array.from(new Map(profiles.map((p) => [p.kind, p.name])).entries());
-        const opts = choices(kinds, current == null ? void 0 : current.kind);
+        var _a2, _b2;
+        const profiles = ((_a2 = this.options.units[owner.value]) != null ? _a2 : []).filter((p) => cell.sea ? p.category !== "fort" : p.category !== "naval");
+        const current = profiles.find((p) => p.profile === (unit == null ? void 0 : unit.profile));
+        const kinds = Array.from(new Map(profiles.map((p) => [p.kind, troopName(p, cell.sea)])).entries());
+        const opts = choices(kinds, (_b2 = current == null ? void 0 : current.kind) != null ? _b2 : troop.value), selectedKind = opts.value;
         troop.replaceChildren(...Array.from(opts.children));
-        if (current) troop.value = current.kind;
+        troop.value = selectedKind;
         updateGrades(profiles, unit == null ? void 0 : unit.profile);
         troop.onchange = () => updateGrades(profiles, null);
       };
       owner.onchange = sync;
       sync();
       pane.append(field("兵种", troop), field("编制", grade));
-      const save = btn(unit ? "调整驻军" : "部署单位", () => this.change({ op: "setUnit", cell: this.cell, owner: owner.value, profile: grade.value, unitId: unit == null ? void 0 : unit.id }), "ce-primary");
-      save.disabled = !grade.value;
       pane.append(save);
       if (unit) pane.append(actions(btn("移动部队", () => this.beginMove("moveUnit", unit.id)), btn("移除部队", () => this.change({ op: "removeUnit", cell: this.cell, unitId: unit.id }), "ce-danger")));
     }
