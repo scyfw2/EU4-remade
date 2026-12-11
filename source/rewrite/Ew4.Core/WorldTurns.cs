@@ -80,7 +80,10 @@ public static class WorldTurns
         if (state.Phase == TurnPhase.Finished) throw new RuleViolation("turn.finished", "Battle has already ended");
     }
 
-    public static WorldChange EndTurn(WorldState state, long expectedRevision, WorldTurnRules rules)
+    public static WorldChange EndTurn(WorldState state, long expectedRevision, WorldTurnRules rules) =>
+        EndTurn(state, expectedRevision, rules, null);
+
+    internal static WorldChange EndTurn(WorldState state, long expectedRevision, WorldTurnRules rules, WorldAiRules? ai)
     {
         CheckRevision(state, expectedRevision); rules.Validate();
         if (state.Phase != TurnPhase.Active) throw new RuleViolation("turn.phase", "Faction turn has not started");
@@ -93,6 +96,7 @@ public static class WorldTurns
             ending = ending with { Factions = ending.Factions.Select(f => f.Id == ending.ActiveFaction ? f with {
                 PlayerAi = automatic with { AutoBattleTurnInProgress = true } } : f).ToArray() };
         var next = EndFaction(ending, rules, notices);
+        next = SeaDistress.EndFaction(next, rules, ai, notices);
         next = Continue(next with { Phase = TurnPhase.EndFactionEvents }, rules, notices);
         return Commit(state, next, notices);
     }

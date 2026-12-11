@@ -33,6 +33,7 @@ public static partial class WorldAi
         var costs = DisbandConfiguration(state, production).RecruitmentCosts;
         var map = new HexMap(state.Width, state.Height);
         return army.Where(u => u.CommanderId == null && !u.Objective && !u.Acted && u.Combatant.ConstructionTurns == 0
+                && !(state.RegionalSupply && state.Cells[u.Cell].Terrain.Sea && RegionalFood.HungerConfused(u))
                 && u.Combatant.Profile.Category != "fort" && !production.HoldBehaviors.Contains(u.Behavior)
                 && (state.RegionalSupply ? u.HungryTurns >= 2 && RegionalFood.BaseNeed(u) > 0 : !u.Support.Logistics && !u.Combatant.FoodExempt && !u.Combatant.Has(Ew4Combat.Skill(22))) && u.Support.FoodConsumption > 0
                 && costs.ContainsKey(u.Combatant.Profile.Id) && !state.Cells[u.Cell].Objective

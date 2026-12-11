@@ -282,7 +282,7 @@ if (args.ElementAtOrDefault(1) == "--naval-relay-only")
 if (args.ElementAtOrDefault(1) == "--food-supply-only")
 {
     string supplyRoot = Path.GetFullPath(args[0]);
-    Console.WriteLine(JsonSerializer.Serialize(new { regionalSupplyChecks = RegionalSupplyChecks.Run(), navalRelayChecks = NavalRelayChecks.Run(), regionalAiChecks = AiRegionalFoodChecks.Run(),
+    Console.WriteLine(JsonSerializer.Serialize(new { regionalSupplyChecks = RegionalSupplyChecks.Run(), navalRelayChecks = NavalRelayChecks.Run(), seaDistressChecks = SeaDistressChecks.Run(), regionalAiChecks = AiRegionalFoodChecks.Run(),
         neighborhoodChecks = AiNeighborhoodChecks.Run(), productionChecks = AiWorldProductionChecks.Run(supplyRoot),
         nativeProductionChecks = AiProductionChecks.Run(supplyRoot), turnChecks = WorldTurnChecks.Run(supplyRoot),
         lifecycleChecks = LifecycleChecks.Run(supplyRoot), errors = 0 })); return;

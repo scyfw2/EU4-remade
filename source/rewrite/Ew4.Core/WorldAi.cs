@@ -8,6 +8,7 @@ public abstract record WorldAiCommand(long ExpectedRevision, string UnitId)
 {
     internal string? ReliefRecipient { get; init; }
     internal int? ReliefPort { get; init; }
+    internal NavalReliefRoute? ReliefRoute { get; init; }
 }
 public sealed record AiStrikeCommand(long ExpectedRevision, string UnitId, string TargetId) : WorldAiCommand(ExpectedRevision, UnitId);
 public sealed record AiMoveCommand(long ExpectedRevision, string UnitId, int Destination, string? TargetId = null) : WorldAiCommand(ExpectedRevision, UnitId);

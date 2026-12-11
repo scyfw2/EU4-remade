@@ -200,6 +200,6 @@ public static partial class WorldAi
             return ExecuteUnit(projected, plan.Unit, ai, battle);
         }
         using var turnDiagnostic = RuleMetrics.Measure("ai.endFaction");
-        return WorldTurns.EndTurn(projected, state.Revision, turns);
+        return WorldTurns.EndTurn(projected, state.Revision, turns, ai);
     }
 }

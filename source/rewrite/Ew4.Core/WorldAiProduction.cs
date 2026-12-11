@@ -65,7 +65,7 @@ public abstract record WorldProductionCommand(long ExpectedRevision);
 public sealed record AiDisbandCommand(long ExpectedRevision, string UnitId) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiRecruitCommand(long ExpectedRevision, int Cell, string OfferId, string NewUnitId,
     bool Fortress = false, string? RelocateUnitId = null, int? Relocation = null,
-    string? ReliefRecipient = null) : WorldProductionCommand(ExpectedRevision);
+    string? ReliefRecipient = null, NavalReliefRoute? ReliefRoute = null) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiInstallationCommand(long ExpectedRevision, string UnitId, string RecipeId) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiBuildingCommand(long ExpectedRevision, string UnitId, string Kind) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiUpgradeCommand(long ExpectedRevision, int Cell) : WorldProductionCommand(ExpectedRevision);
@@ -548,7 +548,7 @@ public static partial class WorldAi
                         || !state.Units.Any(u => u.Id == recipient && u.Owner == state.ActiveFaction))
                         throw new RuleViolation("ai.relief_recruit", "Invalid relief ship assignment");
                     change = change with { State = change.State with { Units = change.State.Units.Select(u => u.Id == recruit.NewUnitId
-                        ? u with { ReliefRecipient = recipient, ReliefPort = recruit.Cell } : u).ToArray() } };
+                        ? u with { ReliefRecipient = recipient, ReliefPort = recruit.Cell, ReliefRoute = recruit.ReliefRoute } : u).ToArray() } };
                 }
                 break;
             case AiInstallationCommand installation:

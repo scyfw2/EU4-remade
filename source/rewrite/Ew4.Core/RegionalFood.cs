@@ -57,11 +57,14 @@ public static partial class RegionalFood
         if (ship)
         {
             returnTurns = relays.ReturnTurns(u);
-            returnReserve = relays.ReturnReserve(u,returnTurns);
-            transferable = u.SupplyLoadingRound == w.Round ? 0 : Math.Max(0,u.Rations-returnReserve.Value);
+            returnReserve = relays.ReturnReserve(u);
+            transferable = relays.Available(u,returnReserve);
         }
+        string? raidPortName = u.ReliefRoute?.RaidPort is int raid && (uint)raid < (uint)w.Cells.Count
+            ? Name(raid) : null;
+        var fortCall = u.ReliefRoute?.Forts.FirstOrDefault();
         long standard = u.Support.FoodConsumption;
-        return new { carried, sea, relayKind, relayStock = u.Rations, relayMax, returnTurns, returnReserve, transferable, relayAvailable,
+        return new { carried, sea, relayKind, relayStock = u.Rations, relayMax, returnTurns, returnReserve, raidPort = u.ReliefRoute?.RaidPort, raidPortName, fortLoad = fortCall?.Rations, transferable, relayAvailable,
             loading = ship && u.SupplyLoadingRound == w.Round,
             navalReserveDays = ship && standard > 0 ? (decimal)u.Rations/standard : (decimal?)null,
             navalReserveMax = standard > 0 ? relayMax/standard : 0, docked=sea && network.OpenPort(u.Cell),
@@ -422,7 +425,7 @@ public static partial class RegionalFood
         return ledger.Apply(after with { Units=after.Units.Select(u=>u.Id==actor.Id
             ? u with {Rations=carried,VoyageDays=days,Landing=landing,
                 LastSupplyRound=load?.Supplied > 0 ? before.Round : u.LastSupplyRound}
-            : debits != null && debits.TryGetValue(u.Id,out long spent) ? u with { Rations=u.Rations-spent } : u).ToArray() });
+            : debits != null && debits.TryGetValue(u.Id,out long spent) ? (u.ReliefRecipient == actor.Id ? CompleteDelivery(u) : u) with { Rations=u.Rations-spent } : u).ToArray() });
     }
 
     internal static void CreditTurnIncome(WorldState w, FactionState f, WorldTurnRules rules, Ledger ledger, bool over)
@@ -488,7 +491,7 @@ public static partial class RegionalFood
             if (u.Rations == 0 && u.LastSupplyRound != w.Round)
             {
                 long wanted = Capacity(u,checked(BaseNeed(u)*factor),sea:false);
-                long delivered = relays.Transfer(u.Cell,wanted,shipsOnly:false,recipient:u.Id);
+                long delivered = relays.Transfer(u.Cell,wanted,shipsOnly:false,recipient:u.Id,mealDue:unpaid);
                 if (delivered > 0)
                 {
                     long paid = Math.Min(unpaid,delivered);
@@ -501,6 +504,7 @@ public static partial class RegionalFood
             units[i] = u with { HungryTurns=hunger, HungerPenalty=covered ? Math.Min(1,hunger) : hunger,
                 SuppliedAtTurnStart=covered };
         }
+        relays.ReceiveFromForts();
         relays.FillForts(army);
         return TransitDiplomacy.AfterSettlement(ledger.Apply(w with { Units = units, Factions = w.Factions.Select(x =>
             x.Id == f.Id ? x with { Shortage = shortage } : x).ToArray() }),f.Id);

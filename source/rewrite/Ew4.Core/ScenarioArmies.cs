@@ -161,14 +161,19 @@ public static class ScenarioArmies
             return effect.Disposition == "withdrawn" ? detached.State with
             { Commanders = detached.State.Commanders.Select(c => c.Id == unit.CommanderId ? c with { Withdrawn = true } : c).ToArray() } : detached.State;
         }
-        world = CommanderRecords.Observe(world, unit);
         if (unit.CommanderId != null && effect.Disposition == null)
             throw new RuleViolation("scenario.army_disposition", "Removing a commanded army requires an explicit commander disposition");
+        return Retire(world,unit,effect.Disposition == "withdrawn",notices);
+    }
+
+    internal static WorldState Retire(WorldState world,UnitState unit,bool withdrawCommander,List<WorldNotice> notices)
+    {
+        world = CommanderRecords.Observe(world,unit);
         var next = world with
         {
             Units = world.Units.Where(u => u.Id != unit.Id).ToArray(),
             RetiredScenarioUnits = world.RetiredScenarioUnits.Append(unit.Id).Distinct(StringComparer.Ordinal).ToArray(),
-            Commanders = world.Commanders.Select(c => c.Id == unit.CommanderId && effect.Disposition == "withdrawn" ? c with { Withdrawn = true } : c).ToArray()
+            Commanders = world.Commanders.Select(c => c.Id == unit.CommanderId && withdrawCommander ? c with { Withdrawn = true } : c).ToArray()
         };
         if (!WorldUnitLayers.Air(world, unit) && world.Cells[unit.Cell].Terrain.Sea && world.Cells[unit.Cell].BuildingKind == null
             && WorldUnitLayers.Surface(next).All(u => u.Cell != unit.Cell))

@@ -13,6 +13,13 @@ public static partial class RegionalFood
 
     internal static long NavalDistressCargo(UnitState u,long daily) => Math.Max(0,checked(3*daily)-u.Rations);
 
+    internal static UnitState CompleteDelivery(UnitState ship) => ship with
+    {
+        ReliefRecipient = null, ReliefPort = null,
+        ReliefRoute = ship.ReliefRoute is {} route
+            ? route with { Forts = route.Forts.Where(call => !call.BeforeDelivery).ToArray() } : null
+    };
+
     internal sealed class FieldRelays
     {
         private readonly WorldState world;
@@ -21,6 +28,7 @@ public static partial class RegionalFood
         private readonly int[] donors;
         private readonly NavalSupplyRoutes routes;
         private readonly int dailyFactor;
+        private List<(int Ship,NavalFortCall Call,long Unpaid)>? fortVisits;
         private readonly Dictionary<string,UnitState>? missions;
 
         internal FieldRelays(WorldState world, string owner, Ledger ledger, UnitState[] units)
@@ -44,14 +52,15 @@ public static partial class RegionalFood
 
         internal bool Funded(int port) => ledger.Total(ledger.Group(port)) > 0;
         internal int? ReturnTurns(UnitState ship) => routes.ReturnTurns(ship,Funded);
-        internal long ReturnReserve(UnitState ship,int? turns) => turns is int t
-            ? Math.Min(ShipCapacity(ship),checked((t + 2L) * BaseNeed(ship) * dailyFactor)) : ShipCapacity(ship);
-        internal long Available(UnitState donor)
+        internal long ReturnReserve(UnitState ship) =>
+            NavalVoyage.ProtectedReserve(world,ship,Funded,currentUnits:units,dailyNeed:checked(BaseNeed(ship)*dailyFactor));
+        internal long Available(UnitState donor,long? protectedReserve = null)
         {
             if (donor.Combatant.ConstructionTurns > 0) return 0;
             if (!Warship(donor)) return donor.Rations;
             if (donor.SupplyLoadingRound == world.Round || donor.Rations == 0) return 0;
-            return Math.Max(0,donor.Rations - ReturnReserve(donor,ReturnTurns(donor)));
+            if (DockedCall(donor) != null) return 0;
+            return Math.Max(0,donor.Rations - (protectedReserve ?? ReturnReserve(donor)));
         }
 
         private long MissionCargo(UnitState donor,out UnitState? target)
@@ -68,26 +77,42 @@ public static partial class RegionalFood
         {
             long free = Available(donor);
             if (free <= 0 || donor.ReliefRecipient == null || donor.ReliefRecipient == recipient) return free;
-            return Math.Max(0,free-MissionCargo(donor,out _));
+            long cargo = MissionCargo(donor,out var patient);
+            if (cargo > 0 && donor.ReliefRoute != null && patient != null &&
+                !(Warship(patient) ? routes.ReachesAtSea(donor.Cell,patient.Cell) : routes.Reaches(donor.Cell,patient.Cell))) return 0;
+            return Math.Max(0,free-cargo);
+        }
+
+        private NavalFortCall? DockedCall(UnitState ship)
+        {
+            var call = ship.ReliefRoute?.Forts.FirstOrDefault(c => c.BeforeDelivery == (ship.ReliefRecipient != null));
+            return call?.Cell == ship.Cell && world.Cells[ship.Cell].Terrain.Sea ? call : null;
         }
 
         internal long AvailableAt(int target,string? recipient = null) => donors.Where(i => units[i].Rations > 0 && routes.Reaches(units[i].Cell,target))
             .Sum(i => SpareFor(units[i],recipient));
 
-        internal long Transfer(int target,long wanted,bool shipsOnly,Dictionary<string,long>? debits = null,string? recipient = null)
+        internal long Transfer(int target,long wanted,bool shipsOnly,Dictionary<string,long>? debits = null,string? recipient = null,
+            long mealDue = 0,bool storingAtFort = false)
         {
             long added = 0;
+            int promised = -1;
             foreach (int i in donors)
             {
                 if (added == wanted) break;
                 var donor = units[i];
-                if (donor.Rations <= 0 || shipsOnly && !Warship(donor) || !routes.Reaches(donor.Cell,target)) continue;
+                if (donor.Rations <= 0 || shipsOnly && !Warship(donor) ||
+                    !routes.Reaches(donor.Cell,target)) continue;
+                if (storingAtFort && (donor.ReliefRoute?.Forts.Any(c=>c.FortId==recipient)==true ||
+                    fortVisits?.Any(v=>v.Ship==i && v.Call.FortId==recipient)==true)) continue;
                 long amount = Math.Min(wanted-added,SpareFor(donor,recipient));
                 if (amount <= 0) continue;
                 units[i] = donor with { Rations = donor.Rations - amount };
+                if (recipient != null && donor.ReliefRecipient == recipient) promised = i;
                 if (debits != null) debits[donor.Id] = checked(debits.GetValueOrDefault(donor.Id) + amount);
                 added += amount;
             }
+            if (promised >= 0 && added >= mealDue) units[promised] = CompleteDelivery(units[promised]);
             return added;
         }
 
@@ -113,10 +138,11 @@ public static partial class RegionalFood
                 long paid = 0;
                 // A full escort can use its stores for an operation before it needs to reload.
                 long mission = MissionCargo(ship,out var recipient);
-                bool onStation = mission > 0 && recipient != null && ship.Combatant.ConstructionTurns == 0 &&
-                    ship.SupplyLoadingRound != world.Round && (Warship(recipient)
-                        ? routes.ReachesAtSea(ship.Cell,recipient.Cell) : routes.Reaches(ship.Cell,recipient.Cell)) &&
-                    afterMeal - mission >= ReturnReserve(ship,ReturnTurns(ship));
+                bool onStation = recipient != null && mission > 0 && ship.Combatant.ConstructionTurns == 0 &&
+                    DockedCall(ship) == null && ship.SupplyLoadingRound != world.Round && (Warship(recipient)
+                        ? routes.ReachesAtSea(ship.Cell,recipient.Cell) && afterMeal - mission >= ReturnReserve(ship)
+                        : routes.Reaches(ship.Cell,recipient.Cell) &&
+                          afterMeal - checked(BaseNeed(recipient)*dailyFactor) >= ReturnReserve(ship));
                 if (ship.Rations < capacity && !onStation)
                 {
                     var ports = routes.NearbyPorts(ship.Cell).Where(Funded).ToArray();
@@ -130,6 +156,8 @@ public static partial class RegionalFood
                         loads.Add((i,daily,target,groups));
                     }
                 }
+                if (DockedCall(ship) is {} call)
+                    (fortVisits ??= new()).Add((i,call,unpaid-paid));
                 if (unpaid > paid && missions?.ContainsKey(ship.Id) == true && HungerConfused(ship) &&
                     ship.LastSupplyRound != world.Round)
                     distress.Add((i,unpaid-paid,daily));
@@ -154,7 +182,7 @@ public static partial class RegionalFood
                     var escort = units[index];
                     if (escort.ReliefRecipient != patient.Id || escort.Id == patient.Id || !Warship(escort) ||
                         !routes.ReachesAtSea(escort.Cell,patient.Cell) || Available(escort) < needed) continue;
-                    units[index] = escort with { Rations = escort.Rations-needed, ReliefRecipient = null, ReliefPort = null };
+                    units[index] = CompleteDelivery(escort with { Rations = escort.Rations-needed });
                     units[slot] = patient with { Rations = Math.Max(reserve,patient.Rations), LastSupplyRound = world.Round,
                         HungryTurns = 0, HungerPenalty = 0 };
                     break;
@@ -176,6 +204,36 @@ public static partial class RegionalFood
             }
         }
 
+        // Consume a booked fort call after the field army has eaten and before forts refill.
+        // Both ledgers are updated together. A missing, captured or drained fort yields no credit.
+        internal void ReceiveFromForts()
+        {
+            if (fortVisits == null) return;
+            foreach (var (slot,call,unpaid) in fortVisits)
+            {
+                var ship = units[slot];
+                if (DockedCall(ship) != call) continue;
+                var route = ship.ReliefRoute!;
+                var remaining = route.Forts.ToList();
+                remaining.Remove(call);
+                ship = ship with { ReliefRoute = route with { Forts = remaining.ToArray() } };
+                units[slot] = ship;
+                if (call.Rations <= 0 || ship.Combatant.ConstructionTurns > 0) continue;
+                int fortIndex = Array.FindIndex(units,u => u.Id == call.FortId && u.Owner == ship.Owner);
+                if (fortIndex < 0) continue;
+                var fort = units[fortIndex];
+                if (fort.Combatant.ConstructionTurns > 0 || FortCapacity(fort) == 0 ||
+                    fort.Rations <= 0 || !routes.Reaches(fort.Cell,ship.Cell)) continue;
+                long bill = ship.HungryTurns > 0 ? unpaid : 0;
+                long load = Math.Min(Math.Min(call.Rations,fort.Rations),checked(ShipCapacity(ship)-ship.Rations+bill));
+                if (load <= 0) continue;
+                units[fortIndex] = fort with { Rations = fort.Rations-load };
+                bool fed = load >= bill;
+                units[slot] = ship with { Rations = ship.Rations+Math.Max(0,load-bill), SupplyLoadingRound = world.Round,
+                    HungryTurns = fed ? 0 : ship.HungryTurns, HungerPenalty = fed ? 0 : ship.HungerPenalty };
+            }
+        }
+
         internal void FillForts(IEnumerable<int> slots)
         {
             foreach (int i in slots)
@@ -187,7 +245,7 @@ public static partial class RegionalFood
                 int local = ledger.Group(ledger.Net.StoreAt(fort.Cell));
                 var served = ledger.Net.Routes(fort.Cell).Where(r => r.Group == local || ledger.Net.OpenPort(r.Source));
                 long received = TakeFromGroups(ledger,served.Select(r=>r.Group),wanted);
-                received += Transfer(fort.Cell,wanted-received,shipsOnly:true);
+                received += Transfer(fort.Cell,wanted-received,shipsOnly:true,recipient:fort.Id,storingAtFort:true);
                 if (received > 0) units[i] = fort with { Rations = fort.Rations + received };
             }
         }

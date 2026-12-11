@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 namespace Ew4.Core;
 
 // Keep the four-step land/sea delivery route separate from the ship's water-only voyage home.
-internal sealed class NavalSupplyRoutes
+internal sealed partial class NavalSupplyRoutes
 {
     private static readonly ConditionalWeakTable<WorldState,ConcurrentDictionary<string,NavalSupplyRoutes>> cache = new();
     private readonly WorldState world;
@@ -28,7 +28,8 @@ internal sealed class NavalSupplyRoutes
         map=new(w.Width,w.Height);
         network=SupplyNetwork.For(w,owner);
         IEnumerable<int> sites=w.Cells is FrozenWorldCells frozen ? frozen.IncomeCells : Enumerable.Range(0,map.Count);
-        ports=sites.Where(i=>network.OpenPort(i) && w.Cells[i].Terrain is {Sea:true} terrain && terrain.CanTraverse()).ToArray();
+        allPorts=sites.Where(i=>w.Cells[i].BuildingKind=="port" && w.Cells[i].Terrain.Sea && w.Cells[i].Terrain.CanTraverse()).ToArray();
+        ports=allPorts.Where(i=>network.OpenPort(i) && w.Cells[i].Terrain is {Sea:true} terrain && terrain.CanTraverse()).ToArray();
     }
 
     private Dictionary<int,(int Parent,int Steps)> Delivery(int source,bool seaOnly)

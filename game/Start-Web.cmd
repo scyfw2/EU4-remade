@@ -54,7 +54,7 @@ if errorlevel 1 (
     set "EW4_WEB_URL=http://127.0.0.1:%1/"
     exit /b
 )
-curl.exe --noproxy "*" --fail --silent --max-time 2 "http://127.0.0.1:%1/ew4-balance-version.txt" 2>nul | findstr /l /c:"[1.0.0-balance.11]" >nul
+curl.exe --noproxy "*" --fail --silent --max-time 2 "http://127.0.0.1:%1/ew4-balance-version.txt" 2>nul | findstr /l /c:"[1.0.0-balance.12]" >nul
 if not errorlevel 1 (
     set "EW4_WEB_URL=http://127.0.0.1:%1/"
     set "EW4_WEB_REUSE=1"

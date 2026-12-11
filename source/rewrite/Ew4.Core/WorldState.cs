@@ -125,9 +125,12 @@ public sealed record UnitState
     public int SupplyLoadingRound { get; init; }
     public string? ReliefRecipient { get; init; }
     public int? ReliefPort { get; init; }
+    public NavalReliefRoute? ReliefRoute { get; init; }
     // Prior saves stored ship provisions in days, with null representing the original twenty-day issue.
     public decimal? NavalReserveDays { get; init; }
     public int HungryTurns { get; init; }
+    public int UnrelievedSeaTurns { get; init; }
+    public int LastUnrelievedSeaRound { get; init; }
     public int? HungerPenalty { get; init; }
     public bool SupervisedFort { get; init; }
     public bool SuppliedAtTurnStart { get; init; }
@@ -396,6 +399,8 @@ public sealed record WorldState
                 || g.StartCell < 0 || g.StartCell >= Cells.Count || g.EndCell < 0 || g.EndCell >= Cells.Count))
                 throw new RuleViolation("world.maneuver", "Invalid saved maneuver grant");
             unit.Landing?.Validate(Round,Cells);
+            if (unit.ReliefRoute is {} voyage && (unit.Combatant.Profile.Category!="naval" || !voyage.Valid(Cells.Count)))
+                throw new RuleViolation("world.naval_route","Invalid ship itinerary");
             unit.Combatant.Validate(); unit.Morale.Validate();
             if (unit.CommanderBase != null)
             {
@@ -408,6 +413,8 @@ public sealed record WorldState
             if (!factionIds.Contains(unit.Owner) || factionIndex[unit.Owner].Defeated
                 || !WorldUnitLayers.ValidTerrain(this, unit.Combatant.Profile, unit.Cell) || unit.Experience < 0
                 || unit.VoyageDays < 0 || unit.Rations < 0 || unit.LastSupplyRound < 0 || unit.SupplyLoadingRound < 0
+                || unit.UnrelievedSeaTurns is < 0 or > 9 || unit.LastUnrelievedSeaRound < 0
+                || (unit.UnrelievedSeaTurns == 0) != (unit.LastUnrelievedSeaRound == 0)
                 || unit.NavalReserveDays is < 0 or > RegionalFood.LegacyNavalEndurance || unit.HungryTurns is < 0 or > 3 || unit.HungerPenalty is < 0 or > 3
                 || unit.RecruitedRound is int recruited && (recruited < 1 || recruited > Round)
                 || unit.ExtensionMovementLimit < 0 || unit.RemainingMovement < 0

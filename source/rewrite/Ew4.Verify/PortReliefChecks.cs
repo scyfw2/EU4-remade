@@ -73,6 +73,60 @@ internal static class PortReliefChecks
         Check(Build(Sea([(0,200)],first,Ship("almostReady",0,0) with {ReliefRecipient=first.Id,ReliefPort=0,
             Combatant=west.Combatant with {ConstructionTurns=1}}),0).Count==0,
             "a committed hull still fitting out covers its request without a duplicate order");
+        var actual=Plan(w with {Units=[west with {ReliefRecipient=first.Id,ReliefPort=0},first]});
+        Check(actual.HasCommittedRescue(first.Id) && !board.HasCommittedRescue(first.Id),
+            "only an already accepted ship assignment suspends the starvation clock");
+
+        // Exact thresholds for an expedition whose only safe port is behind it.
+        var raidWorld=Sea([(0,0),(20,0)],west with {Cell=5},Patient("raid-patient",19));
+        raidWorld=raidWorld with {Cells=raidWorld.Cells.Select((c,i)=>i==20 ? c with {Owner=basis.Units[0].Owner} : c).ToArray()};
+        var vessel=raidWorld.Units[0];
+        var sailing=NavalSupplyRoutes.For(raidWorld,unit.Owner);
+        var rules=ai.Movement.Search;
+        var direct=NavalVoyage.Find(raidWorld,vessel,15,5,rules,2,1,_=>false,80,new Dictionary<UnitState,long>(),false)!;
+        var raid=NavalVoyage.Find(raidWorld,vessel,15,5,rules,2,1,_=>false,80,new Dictionary<UnitState,long>(),true)!;
+        Check(direct.Route.ReturnPort==0 && raid.Route.RaidPort==20 && raid.Required<direct.Required &&
+            raid.Required==5+sailing.SailingTo(vessel,15,rules,2)!.Value.Turns+
+            sailing.SailingTo(vessel with {Cell=15},20,rules,2)!.Value.Turns+3,
+            "capture voyage costs the outbound leg, cargo, sailing to hostile port and three ship meals");
+        AiPortRelief.Assignment? AtStock(long stock) => Plan(raidWorld with {Units=[vessel with {Rations=stock},raidWorld.Units[1]]}).ForShip(vessel.Id);
+        Check(AtStock(direct.Required)?.Route?.ReturnPort==0 && AtStock(raid.Required)?.Route?.RaidPort==20 &&
+            AtStock(raid.Required-1)==null,"return first, then exactly funded raid; no departure below both budgets");
+
+        UnitState Fort(string name,int column,long food) => unit with {Id=name,Cell=31+column,Rations=food,
+            Combatant=unit.Combatant with {Profile=unit.Combatant.Profile with {Id="test.large_fortress.1",Category="fort"}}};
+        var mid=Fort("mid",12,12);
+        var near=Fort("near",23,7);
+        var inbound=west with {Cell=30,Rations=4};
+        var coast=Sea([(0,0)],inbound,near,mid);
+        coast=coast with {Cells=coast.Cells.Select((c,i)=>i==near.Cell || i==mid.Cell ? c with {Owner=unit.Owner,Terrain=new()} : c).ToArray()};
+        var cache=NavalSupplyRoutes.For(coast,unit.Owner);
+        var via=cache.FortReturn(inbound,rules,2,1,_=>false);
+        Check(via is {ReturnPort:0,Forts.Count:2} && via.Forts.All(c=>!c.BeforeDelivery && c.Rations>0) &&
+            via.Forts.Select(c=>c.FortId).SequenceEqual([near.Id,mid.Id]),"a two-fort return uses each actual store once");
+        var rival=west with {Cell=1,Id="returning-peer",ReliefRoute=via};
+        var busy=coast with {Units=[inbound,near,mid,rival]};
+        Check(NavalSupplyRoutes.For(busy,unit.Owner).FortReturn(inbound,rules,2,1,_=>false)==null,
+            "a second ship cannot promise the fort rations already reserved by the first");
+        var sourceCalls=via!.Forts.ToArray();
+        var frozen=new NavalReliefRoute(0,null,sourceCalls);
+        sourceCalls[0]=sourceCalls[0] with {Rations=0};
+        var copy=System.Text.Json.JsonSerializer.Deserialize<NavalReliefRoute>(System.Text.Json.JsonSerializer.Serialize(frozen))!;
+        Check(copy.Forts.SequenceEqual(via.Forts) && copy.Valid(coast.Cells.Count) && frozen.Forts[0].Rations>0 &&
+            (frozen with {Forts=sourceCalls}).Forts[0].Rations==0,"saved and copied fort reservations are isolated from mutable input");
+        Check(!new NavalReliefRoute(-1,null,[]).Valid(coast.Cells.Count) &&
+            !new NavalReliefRoute(0,20,[]).Valid(coast.Cells.Count) &&
+            !new NavalReliefRoute(0,null,[via.Forts[0],via.Forts[0]]).Valid(coast.Cells.Count) &&
+            !new NavalReliefRoute(0,null,sourceCalls).Valid(coast.Cells.Count),"invalid destinations, repeated forts or nonpositive cargo reject");
+        var refuge=Sea([(0,500),(27,0)],inbound);
+        var nearHome=NavalSupplyRoutes.For(refuge,unit.Owner).NearestRefuge(inbound,p=>p==0,rules,2);
+        Check(nearHome?.Port==27,"a distant funded harbour never hides a nearer reachable home port");
+        var arriving=west with {Cell=29,Rations=0};
+        var full=Fort("arrival",26,40);
+        var approach=Sea([(0,0)],arriving,full);
+        approach=approach with {Cells=approach.Cells.Select((c,i)=>i==full.Cell ? c with {Terrain=new()} : c).ToArray()};
+        var meal=NavalSupplyRoutes.For(approach,unit.Owner).FortReturn(arriving,rules,2,1,_=>false);
+        Check(meal?.Forts.First().Rations>=16,"a fort within immediate contact can pay the empty ship's arrival meal");
         return count;
     }
 }

@@ -181,6 +181,68 @@ internal static class NavalRelayChecks
         landStore=Tick(landStore with { Jurisdictions=TerritorialJurisdictions.Create(landStore) });
         Check(Find(landStore,army.Id).Rations==2 && Find(landStore,fort.Id).Rations==198 && landStore.Cells[12].StoredFood==0,
             "local current rations and ordinary field packs take precedence over fort storage");
+        NavalReliefRoute Via(UnitState depot,int station,long stock,bool outbound=false) =>
+            new(0,null,[new(depot.Id,station,stock,outbound)]);
+        var stocked = fort with {Rations=50};
+        var calling = ship with {Rations=10,ReliefRoute=Via(stocked,ship.Cell,30)};
+        var call = Tick(World(0,calling,stocked));
+        Check(Find(call,calling.Id) is {Rations:38,SupplyLoadingRound:2} &&
+            Find(call,calling.Id).ReliefRoute!.Forts.Count==0 && Find(call,stocked.Id).Rations==20,
+            "a tender eats two from its hold, then collects exactly thirty existing fort rations at its booked stop");
+        var broke = Tick(World(0,calling with {Rations=0},stocked));
+        Check(Find(broke,calling.Id) is {Rations:28,HungryTurns:0} && Find(broke,stocked.Id).Rations==20,
+            "fort rations pay even the ship's unpaid meal before going in its hold");
+        var offStation = Tick(World(0,calling with {Cell=7},stocked));
+        Check(Find(offStation,calling.Id).Rations==8 && Find(offStation,stocked.Id).Rations==50 &&
+            Find(offStation,calling.Id).ReliefRoute!.Forts.Count==1,"a fort pledge is not cargo before arriving");
+        var tooEarly = Tick(World(0,calling with {ReliefRecipient=army.Id},stocked));
+        Check(Find(tooEarly,calling.Id).Rations==8 && Find(tooEarly,stocked.Id).Rations==50,
+            "a return-leg fort call cannot be cashed on the outward leg");
+        var cutOff = Tick(World(0,calling,stocked,block with {Cell=10}));
+        Check(Find(cutOff,calling.Id).Rations==8 && Find(cutOff,stocked.Id).Rations==50 &&
+            Find(cutOff,calling.Id).ReliefRoute!.Forts.Count==0,"a newly blocked fort stop fails on arrival and leaves no projected credit");
+        var seized = Tick(World(0,calling,stocked with {Owner=block.Owner}));
+        Check(Find(seized,calling.Id).Rations==8 && Find(seized,stocked.Id).Rations==50,
+            "a captured fort does not honor its earlier pledge");
+        var underConstruction = Tick(World(0,calling,works with {Rations=50}));
+        Check(Find(underConstruction,calling.Id).Rations==8 && Find(underConstruction,fort.Id).Rations==50,
+            "a fort still under construction cannot provision a ship");
+        var competition = Tick(World(0,calling,calling with {Id="second-tender",Cell=9,ReliefRoute=Via(stocked,9,30)},
+            stocked with {Rations=35}));
+        Check(Find(competition,calling.Id).Rations+Find(competition,"second-tender").Rations==51 &&
+            Find(competition,stocked.Id).Rations==0,"two stale bookings cannot spend the same fort stock twice");
+        var fieldPriority = Tick(World(0,calling,stocked with {Rations=11},army with {Cell=13,Transport=false}));
+        Check(Find(fieldPriority,army.Id) is {Rations:8,HungryTurns:0} && Find(fieldPriority,calling.Id).Rations==9 &&
+            Find(fieldPriority,stocked.Id).Rations==0,"the field army draws its pack ahead of a ship's fort call");
+        var overflow = Tick(World(0,calling with {Rations=159},stocked));
+        Check(Find(overflow,calling.Id).Rations==160 && Find(overflow,stocked.Id).Rations==47,
+            "a scheduled load stops at hold capacity and leaves the unused rations in the fort");
+        var dry = Tick(World(0,calling with {Rations=100},stocked with {Rations=0}));
+        Check(Find(dry,calling.Id).Rations==98 && Find(dry,stocked.Id).Rations==0,
+            "a failed fort call cannot fund itself by immediately unloading the same tender");
+        var passing = Tick(World(0,ship with {ReliefRoute=new(0,null,[])},fort));
+        Check(Find(passing,fort.Id).Rations==100 && Find(passing,ship.Id).Rations==58,
+            "a returning ship can still relay true surplus to an unrelated coastal fort");
+        var restricted = World(0,ship,army);
+        long locked = 2L*(2+NavalSupplyRoutes.For(restricted,ship.Owner).ReturnTurns(ship,_=>false)!.Value);
+        var partialCargo = Tick(restricted with {Units=[ship with {Rations=locked+5,ReliefRecipient=army.Id,
+            ReliefRoute=new(0,null,[])},army]});
+        Check(Find(partialCargo,ship.Id).Rations==locked && Find(partialCargo,ship.Id).ReliefRecipient==null &&
+            Find(partialCargo,ship.Id).ReliefRoute?.ReturnPort==0 && Find(partialCargo,army.Id) is {Rations:1,HungryTurns:0},
+            "the ship pays its current meal, parts with three rather than a full pack, and retains the live return budget");
+        var raider = ship with {ReliefRecipient=army.Id,ReliefRoute=new(null,0,[])};
+        var raid = World(0,raider,army);
+        raid = raid with {Cells=raid.Cells.Select((c,i)=>i==0?c with {Owner=block.Owner}:c).ToArray()};
+        var approach = NavalSupplyRoutes.For(raid,ship.Owner).RaidApproach(raider,0,new(),raider.Combatant.Profile.Movement)!.Value;
+        long siegeStock = 2L*(approach.Turns+3);
+        raider = raider with {Rations=siegeStock+5};
+        raid = raid with {Units=[raider,army]};
+        var sally = Tick(raid);
+        Check(Find(sally,ship.Id).Rations==siegeStock && Find(sally,ship.Id).ReliefRoute?.RaidPort==0 &&
+            Find(sally,army.Id).Rations==1,"actual field transfer protects the voyage to the empty enemy port plus three attack meals");
+        var onLand = RegionalFood.Voyage(raid,raid with {Units=[raider,army with {Cell=10}]},army,[9,10]);
+        Check(Find(onLand,ship.Id).Rations==siegeStock && Find(onLand,ship.Id).ReliefRecipient==null &&
+            Find(onLand,army.Id).Rations==5,"landing unloads only cargo above the same attack reserve");
         return count;
     }
 }

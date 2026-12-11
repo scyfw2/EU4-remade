@@ -45,7 +45,7 @@ internal static class FleetRoutingChecks
         Check(!Routes(coast with {Units=[foe with {Cell=3}]}).Reaches(0,4),"blocked landing closes the cross-shore route");
         var strait=coast with {Cells=coast.Cells.Select((c,i)=>i==0 ? c with {Terrain=new(){Sea=false}} : c).ToArray()};
         Check(Routes(strait).Reaches(0,4),"a shore fort can relay across a narrow navigable strait");
-        var ai=new WorldAiRules{ExperienceLevels=new Dictionary<string,int>{{"0",0}},Tactics=new(){Grades=new Dictionary<string,float>{{"0",1}}}};
+        var ai=new WorldAiRules{ExperienceLevels=new Dictionary<string,int>{{"0",0}},Tactics=new(){Grades=new Dictionary<string,float>{{"0",1}},Buildings=new Dictionary<string,AiBuildingValue>{{"port",new(1,1)}}}};
         Check(WorldAi.PlanUnit(world,ship.Id,ai).Candidates.Single().Action is AiMoveCommand {Destination:7},
             "low ship approaches funded port through real movement command");
         var full=ship with {Id="full",Cell=0,Rations=80,RemainingMovement=3,ExtensionMovementLimit=3};
@@ -160,6 +160,48 @@ internal static class FleetRoutingChecks
         scarce=RegionalFood.Settle(scarce,scarce.Factions.Single(f=>f.Id==tender.Owner),turns);
         Check(scarce.Units.Single(u=>u.Id==victim.Id).HungryTurns==0,
             "the partial cargo covers the actual meal while leaving the tender able to return");
+
+        var ocean=Enumerable.Range(0,20).Select(i=>new CellState { Terrain=new(){Sea=true},Owner=i==0 ? ship.Owner :
+            i==15 ? foe.Owner : null,BuildingKind=i is 0 or 15 ? "port" : null,BuildingLevel=i is 0 or 15 ? 1 : 0,
+            StoredFood=i==0 ? 500 : 0 }).ToArray();
+        var raider=ship with {Cell=14,Rations=1,Combatant=ship.Combatant with
+            {Profile=ship.Combatant.Profile with {DamageMultipliers=new Dictionary<string,float>{{"naval",1}}}}};
+        var islandSea=world with {Width=ocean.Length,Cells=ocean,Units=[raider]};
+        islandSea=islandSea with {Jurisdictions=TerritorialJurisdictions.FromAssignments(islandSea,Enumerable.Repeat(-1,ocean.Length).ToArray())};
+        var raid=WorldAi.PlanUnit(islandSea,raider.Id,ai);
+        Check(raid.Candidates.Single().Action is AiMoveCommand {Destination:15,ReliefRoute.RaidPort:15},
+            "a ship that cannot return chooses a reachable vacant hostile port");
+        var taken=WorldAi.ExecuteUnit(islandSea,raid,ai,battle).State;
+        Check(taken.Cells[15].Owner==raider.Owner && taken.Units.Single(u=>u.Id==raider.Id).ReliefRoute==null,
+            "normal movement captures the port and completes the assault order");
+        var dryDock=islandSea with {Cells=ocean.Select((c,i)=>i==14 ? c with {Owner=raider.Owner,BuildingKind="port",BuildingLevel=1} : c).ToArray()};
+        Check(WorldAi.PlanUnit(dryDock,raider.Id,ai).Candidates.Single().Action is AiMoveCommand {Destination:15,ReliefRoute.RaidPort:15},
+            "a ship on its last meal in a dry home berth can still seize a neighboring port");
+        var fort=raider with {Id="planned-fort",Cell=11,Rations=20,
+            Combatant=raider.Combatant with { Profile=raider.Combatant.Profile with {Id="test.fortress.1",Category="fort"} }};
+        var viaFort=raider with { ReliefRoute=new(null,15,[new(fort.Id,14,5,false)]) };
+        var passing=islandSea with {Units=[viaFort,fort],Cells=ocean.Select((c,i)=>i==11 ? c with {Terrain=new()} : c).ToArray()};
+        var waypoint=WorldAi.PlanUnit(passing,viaFort.Id,ai);
+        Check(waypoint.Candidates.Single().Action is AiHoldCommand {ReliefRoute.RaidPort:15},
+            "the tender stops at its reserved fort before continuing its post-delivery assault");
+        passing=WorldAi.ExecuteUnit(passing,waypoint,ai,battle).State;
+        passing=RegionalFood.Settle(passing,passing.Factions.Single(f=>f.Id==raider.Owner),turns);
+        Check(passing.Units.Single(u=>u.Id==viaFort.Id) is {Rations:5,ReliefRoute.Forts.Count:0},
+            "the stop receives real fort cargo and retires the completed waypoint");
+        var sentry=foe with {Cell=15,Combatant=raider.Combatant};
+        var guarded=islandSea with {Units=[raider,sentry]};
+        var fire=WorldAi.PlanUnit(guarded,raider.Id,ai);
+        Check(fire.Candidates.Single().Action is AiStrikeCommand {ReliefRoute.RaidPort:15} hit && hit.TargetId==sentry.Id,
+            "a ship attacks the garrison of its chosen port");
+        var engaged=WorldAi.ExecuteUnit(guarded,fire,ai,battle);
+        Check(engaged.Notices.Any(n=>n.Kind=="battle.damage") && engaged.State.Cells[15].Owner==sentry.Owner,
+            "real combat may leave the hostile port in enemy hands");
+
+        var exposed=raider with {Rations=8,Cell=11};
+        var expedition=islandSea with {Units=[exposed],Cells=ocean.Select((c,i)=>i==15?c with {Owner=null,BuildingKind=null,BuildingLevel=0}:c).ToArray()};
+        var outbound=new AiUnitPlan(expedition.Revision,exposed.Id,0,0,[new(new AiMoveCommand(expedition.Revision,exposed.Id,13),10)]);
+        Check(AiFleetSupply.CheckOrdinaryOrders(expedition,exposed,ai,outbound).Candidates.Single().Action is AiHoldCommand,
+            "a routine order cannot take a ship beyond its protected homeward endurance");
 
         const string scenario="conquestfareast14";
         string PathFor(string path) => path.StartsWith("frontend/",StringComparison.Ordinal)

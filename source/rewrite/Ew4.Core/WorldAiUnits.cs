@@ -35,6 +35,7 @@ public static partial class WorldAi
         private IEnumerator<WorldAiCommand?>? theaterMove;
         private bool theaterChecked;
         private bool checkedFleet;
+        private bool fleetOrder;
         private bool checkedCities;
         private IEnumerator<AiCandidate<AiMoveCommand>?>? tactical;
         public void Dispose() { tactical?.Dispose(); theaterMove?.Dispose(); tactical = null; theaterMove = null; }
@@ -60,12 +61,21 @@ public static partial class WorldAi
         internal bool Advance()
         {
             if (Result != null) return true;
+            if (!AdvanceCore()) return false;
+            if (!fleetOrder && Result is {} plan && unit.Combatant.Profile.Category=="naval")
+                Result=AiFleetSupply.CheckOrdinaryOrders(state,unit,rules,plan);
+            return true;
+        }
+
+        private bool AdvanceCore()
+        {
             using var planning = PlanningScope.Begin(rules);
             if (!checkedFleet && eligible)
             {
                 checkedFleet=true;
                 if (AiFleetSupply.Plan(state,unit,rules,turnRules,delegated) is {} order)
                 {
+                    fleetOrder=true;
                     Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,[new(order,1)]);
                     return true;
                 }
@@ -256,9 +266,29 @@ public static partial class WorldAi
         var committed = command is AiStrikeCommand or AiMoveCommand ? change.State
             : change.State with { AiRandomState = plan.FinalRandomState };
         var vessel=committed.Units.FirstOrDefault(u=>u.Id==command.UnitId);
-        if (vessel!=null && (vessel.ReliefRecipient!=command.ReliefRecipient || vessel.ReliefPort!=command.ReliefPort))
+        var route=command.ReliefRoute;
+        if (route!=null && command.ReliefRecipient==null)
+        {
+            var notices=change.Notices.ToList();
+            if (route.RaidPort is int enemyPort && command is AiMoveCommand or AiStrikeCommand)
+            {
+                notices.Add(new("fleet.raid_order",command.UnitId,enemyPort));
+                if (state.Cells[enemyPort].Owner!=faction.Id && committed.Cells[enemyPort].Owner==faction.Id)
+                    notices.Add(new("fleet.raid_port",command.UnitId,enemyPort));
+            }
+            if (vessel!=null && (route.ReturnPort==vessel.Cell || route.RaidPort==vessel.Cell) &&
+                SupplyNetwork.For(committed,vessel.Owner).OpenPort(vessel.Cell))
+            {
+                if (route.ReturnPort==vessel.Cell && command is AiMoveCommand)
+                    notices.Add(new("fleet.returned",vessel.Id,vessel.Cell));
+                route=null;
+            }
+            change=change with {Notices=notices};
+        }
+        if (vessel!=null && (vessel.ReliefRecipient!=command.ReliefRecipient || vessel.ReliefPort!=command.ReliefPort ||
+            vessel.ReliefRoute!=route))
             committed=committed with { Units=FrozenWorldUnits.Replace(committed.Units,vessel.Id,
-                vessel with { ReliefRecipient=command.ReliefRecipient, ReliefPort=command.ReliefPort }) };
+                vessel with { ReliefRecipient=command.ReliefRecipient, ReliefPort=command.ReliefPort, ReliefRoute=route }) };
         committed.Validate();
         return change with { State = committed };
     }

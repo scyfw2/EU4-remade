@@ -15,8 +15,8 @@ public static partial class WorldAi
             WorldActions.RecruitmentCost(world, cell, offer, ai.Movement.Extensions);
         AiProductionPlan Plan(string task, AiRecruitCommand? command) =>
             new(world.Revision, world.AiRandomState, world.AiRandomState, task, command);
-        AiRecruitCommand Recruit(int cell, string offer, string? recipient = null) =>
-            new(world.Revision, cell, offer, RecruitIdentity(world), ReliefRecipient: recipient);
+        AiRecruitCommand Recruit(int cell, string offer, AiPortRelief.Assignment? mission = null) =>
+            new(world.Revision, cell, offer, RecruitIdentity(world), ReliefRecipient: mission?.Recipient, ReliefRoute: mission?.Route);
 
         var ships = production.Groups.Where(g => g.Naval).SelectMany(g => g.HighestFirst)
             .Select(id => production.Offers[id]).Where(o => o.Template!.Profile.Category == "naval"
@@ -98,6 +98,6 @@ public static partial class WorldAi
                 return Plan("recruit", null);
             }
         }
-        return request == null ? null : Plan("naval", Recruit(request.Port, request.ShipId, request.Recipient));
+        return request == null ? null : Plan("naval", Recruit(request.Port, request.ShipId, request));
     }
 }
