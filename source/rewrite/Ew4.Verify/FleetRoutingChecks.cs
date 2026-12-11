@@ -6,7 +6,7 @@ internal static class FleetRoutingChecks
 {
     internal static object Run(string gameData)
     {
-        int checks=0;
+        int checks=PortReliefChecks.Run();
         void Check(bool value,string message)
         {
             if (!value) throw new InvalidOperationException("Naval routes: "+message);
@@ -116,6 +116,50 @@ internal static class FleetRoutingChecks
         var healthy=victim with {HungryTurns=0,HungerPenalty=0,Rations=12};
         Check(AiFleetSupply.Plan(distress with {Units=[escort,healthy]},escort,ai,turns)==null,
             "normally provisioned transports do not pull healthy escorts off mission");
+
+        var tender=escort with {Cell=0,Rations=0};
+        var crossing=distress with {Units=[tender,healthy with {Rations=8,Morale=new(),Combatant=healthy.Combatant with {Morale=0}}]};
+        var battle=new WorldBattleRules {ResolveIgnition=false,RecalculateLocalMorale=false};
+        bool leftPartlyLoaded=false,received=false;
+        for (int t=0;t<9 && !received;t++)
+        {
+            var before=crossing.Units.Single(u=>u.Id==tender.Id);
+            var plan=WorldAi.PlanUnit(crossing,before.Id,ai);
+            crossing=WorldAi.ExecuteUnit(crossing,plan,ai,battle).State;
+            var after=crossing.Units.Single(u=>u.Id==tender.Id);
+            Check(after.ReliefRecipient==victim.Id && after.ReliefPort==0,
+                "real AI hold and sailing commands preserve the assigned transport and dispatch port");
+            if (t==0) Check(after.Cell==0,"empty rescue ship loads at its assigned port");
+            if (before.Cell==0 && after.Cell>0) leftPartlyLoaded=before.Rations<RegionalFood.ShipCapacity(before);
+            crossing=RegionalFood.Settle(crossing,crossing.Factions.Single(f=>f.Id==tender.Owner),turns);
+            received=crossing.Units.Single(u=>u.Id==victim.Id).LastSupplyRound==crossing.Round;
+            crossing=crossing with {Round=crossing.Round+1,Units=crossing.Units.Select(u=>u with
+                {Acted=false,RemainingMovement=u.Combatant.Profile.Movement}).ToArray()};
+        }
+        Check(leftPartlyLoaded && received,"partially loaded tender leaves, sails over several turns and delivers an actual pack");
+
+        var strandedShip=escort with { Id="stranded-ship",Cell=victim.Cell,Rations=0,RemainingMovement=0,
+            Morale=victim.Morale,Combatant=escort.Combatant with {Morale=-3},HungryTurns=3,HungerPenalty=3 };
+        var offshore=distress with { Units=[escort,strandedShip] };
+        offshore=WorldAi.ExecuteUnit(offshore,WorldAi.PlanUnit(offshore,escort.Id,ai),ai,battle).State;
+        Check(offshore.Units.Single(u=>u.Id==escort.Id) is { Cell:7,ReliefRecipient:"stranded-ship" },
+            "real ship command navigates to a starving warship with an addressed cargo");
+        offshore=RegionalFood.Settle(offshore,offshore.Factions.Single(f=>f.Id==escort.Owner),turns);
+        Check(offshore.Units.Single(u=>u.Id==strandedShip.Id) is { Rations:2,HungryTurns:0 } &&
+            offshore.Units.Single(u=>u.Id==escort.Id) is { Rations:76,ReliefRecipient:null },
+            "the assigned cargo and both ships' meals reconcile in ordinary settlement");
+
+        var scarce=distress with {Units=[escort with {Cell=7,Rations=9},spare with {Cell=8,Rations=9},victim]};
+        var partial=AiPortRelief.For(scarce,tender.Owner,ai,turns);
+        var lifesaver=scarce.Units.Single(u=>partial.ForShip(u.Id)!=null);
+        Check(partial.IsClaimed(victim.Id),"only one partially provisioned ship reserves an otherwise unpaid meal");
+        scarce=WorldAi.ExecuteUnit(scarce,WorldAi.PlanUnit(scarce,lifesaver.Id,ai),ai,battle).State;
+        var afterHold=AiPortRelief.For(scarce,tender.Owner,ai,turns);
+        Check(afterHold.ForShip(lifesaver.Id)?.Recipient==victim.Id && !afterHold.HasUnassignedRequests,
+            "a tender that has acted keeps the one-meal reservation for the rest of the turn");
+        scarce=RegionalFood.Settle(scarce,scarce.Factions.Single(f=>f.Id==tender.Owner),turns);
+        Check(scarce.Units.Single(u=>u.Id==victim.Id).HungryTurns==0,
+            "the partial cargo covers the actual meal while leaving the tender able to return");
 
         const string scenario="conquestfareast14";
         string PathFor(string path) => path.StartsWith("frontend/",StringComparison.Ordinal)

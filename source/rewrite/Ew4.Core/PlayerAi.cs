@@ -326,7 +326,7 @@ public static partial class PlayerAi
         { yield return new(null, id); yield break; }
         if (world.Theater?.Delegated(unit) == true)
         {
-            using var delegated = new WorldAi.UnitWork(world, id, ai);
+            using var delegated = new WorldAi.UnitWork(world, id, ai,delegated:true);
             while (!delegated.Advance()) yield return null;
             var plan = delegated.Result!;
             yield return new(plan.Candidates.Count == 0 ? null : plan, id);

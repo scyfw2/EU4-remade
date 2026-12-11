@@ -53,7 +53,7 @@ public static partial class RegionalFood
         int? returnTurns = null;
         long transferable = u.Combatant.ConstructionTurns > 0 ? 0 : u.Rations;
         var relays = new FieldRelays(w,u.Owner,ledger,w.Units.ToArray());
-        long relayAvailable = carried ? relays.AvailableAt(u.Cell) : 0;
+        long relayAvailable = carried ? relays.AvailableAt(u.Cell,u.Id) : 0;
         if (ship)
         {
             returnTurns = relays.ReturnTurns(u);
@@ -391,7 +391,7 @@ public static partial class RegionalFood
         if (room <= 0 || !w.Units.Any(u => u.Owner == actor.Owner && Warship(u) && u.Rations > 0)) return;
         var relays = new FieldRelays(w,actor.Owner,ledger,w.Units.ToArray());
         debits = new(StringComparer.Ordinal);
-        long added = relays.Transfer(beach,room,shipsOnly:true,debits);
+        long added = relays.Transfer(beach,room,shipsOnly:true,debits,actor.Id);
         carried += added;
         landing = landing with { Carried=carried, Supplied=added };
     }
@@ -488,7 +488,7 @@ public static partial class RegionalFood
             if (u.Rations == 0 && u.LastSupplyRound != w.Round)
             {
                 long wanted = Capacity(u,checked(BaseNeed(u)*factor),sea:false);
-                long delivered = relays.Transfer(u.Cell,wanted,shipsOnly:false);
+                long delivered = relays.Transfer(u.Cell,wanted,shipsOnly:false,recipient:u.Id);
                 if (delivered > 0)
                 {
                     long paid = Math.Min(unpaid,delivered);

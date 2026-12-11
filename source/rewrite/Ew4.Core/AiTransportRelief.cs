@@ -48,7 +48,7 @@ internal sealed partial class AiSupplyRoute
             decimal theirDays = (decimal)old.Rations/RegionalFood.BaseNeed(old);
             if (theirDays>ourDays || theirDays==ourDays && string.CompareOrdinal(old.Id,unit.Id)>0) break;
             if (units[i].Rations==0)
-                field.Transfer(old.Cell,RegionalFood.Capacity(old,RegionalFood.BaseNeed(old)*meals.ConsumptionFactor,false),false);
+                field.Transfer(old.Cell,RegionalFood.Capacity(old,RegionalFood.BaseNeed(old)*meals.ConsumptionFactor,false),false,recipient:old.Id);
         }
         var routes = NavalSupplyRoutes.For(world,unit.Owner);
         var reachable=WorldActions.MovementRange(world,unit with {Transport=true},movement);
@@ -57,7 +57,7 @@ internal sealed partial class AiSupplyRoute
             bool afloat=RegionalFood.ShipCapacity(units[i])>0;
             // A ship outside our movement range can sail away before we meet it. A fort
             // can be routed to over several turns; rendezvous with ships this turn only.
-            long cargo=field.Available(units[i]);
+            long cargo=field.SpareFor(units[i],unit.Id);
             if (cargo<=0) continue;
             foreach (int cell in routes.RelayCoverage(units[i].Cell))
                 if (!afloat || (cell==unit.Cell || reachable.ContainsKey(cell)) &&

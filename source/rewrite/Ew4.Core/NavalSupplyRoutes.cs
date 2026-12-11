@@ -59,6 +59,9 @@ internal sealed class NavalSupplyRoutes
     internal bool Reaches(int source,int target) => map.Distance(source,target)<=4
         && relays.GetOrAdd(source,i=>Delivery(i,false)).ContainsKey(target);
 
+    internal bool ReachesAtSea(int source,int target) => world.Cells[source].Terrain.Sea && map.Distance(source,target)<=4 &&
+        waters.GetOrAdd(source,i=>Delivery(i,true)).TryGetValue(target,out var path) && path.Steps<=4;
+
     internal IEnumerable<int> RelayCoverage(int source) => relays.GetOrAdd(source,i=>Delivery(i,false)).Keys;
 
     // Endpoints are included; path runs from the depot to the recipient.
@@ -84,14 +87,25 @@ internal sealed class NavalSupplyRoutes
         private readonly int speed;
         private readonly MovementRules rules;
         private readonly Dictionary<int,long> elapsed=new();
+        private readonly Dictionary<int,int>? endpoints;
         private readonly SortedSet<(long Cost,int Cell)> frontier=new();
         private readonly MovementActor actor;
         private long settled=-1;
-        internal Sailing(NavalSupplyRoutes routes,IEnumerable<int> targets,int speed,MovementRules rules)
+        internal Sailing(NavalSupplyRoutes routes,IEnumerable<int> targets,int speed,MovementRules rules,bool trackEndpoint=false)
         {
             this.routes=routes; this.speed=speed; this.rules=rules;
             actor=new() { Category="naval", FullBudget=speed, Remaining=speed };
-            foreach (int cell in targets) { elapsed[cell]=0; frontier.Add((0,cell)); }
+            if (trackEndpoint) endpoints=new();
+            foreach (int cell in targets) { elapsed[cell]=0; frontier.Add((0,cell)); if (trackEndpoint) endpoints![cell]=cell; }
+        }
+
+        internal Destination? Approach(int source)
+        {
+            lock (frontier)
+            {
+                long cost=Cost(source);
+                return cost==long.MaxValue ? null : new(endpoints![source],cost==0 ? 0 : checked((int)((cost-1)/speed+1)),Cost);
+            }
         }
 
         internal long Cost(int target)
@@ -139,11 +153,26 @@ internal sealed class NavalSupplyRoutes
                     frontier.Remove((old,previous));
                 }
                 elapsed[previous]=next;
+                if (endpoints!=null) endpoints[previous]=endpoints[cell];
                 frontier.Add((next,previous));
             }
         }
     }
     internal readonly record struct Destination(int Port,int Turns,Func<int,long> Cost);
+    internal Func<int,Destination?> Approach(IEnumerable<int> stations,int speed,MovementRules rules) =>
+        new Sailing(this,stations,speed,rules,trackEndpoint:true).Approach;
+
+    internal Destination? SailingTo(UnitState ship,int target,MovementRules rules,int speed)
+    {
+        if ((uint)target >= (uint)map.Count || !world.Cells[target].Terrain.Sea ||
+            !world.Cells[target].Terrain.CanTraverse() || network.SupplyBlocked(target)) return null;
+        speed=Math.Max(0,speed);
+        var sailing=sailings.GetOrAdd((target,speed,rules),k=>new(this,[k.Port],k.Speed,k.Rules));
+        long cost=sailing.Cost(ship.Cell);
+        if (cost==long.MaxValue) return null;
+        int turns=cost==0 ? 0 : checked((int)((cost-1)/speed+1));
+        return new(target,turns,sailing.Cost);
+    }
 
     internal Destination? NearestPort(UnitState ship,Func<int,bool> funded,MovementRules? rules=null,int? movementBudget=null)
     {
@@ -171,7 +200,7 @@ internal sealed class NavalSupplyRoutes
 
     internal readonly record struct LoadingPort(int Port,int Turns,int ContactTurns,Func<int,long> Cost,Func<int,long> ContactCost);
 
-    internal LoadingPort? ChooseLoadingPort(UnitState ship,int speed,MovementRules rules,long daily,Func<int,long> supply)
+    internal LoadingPort? ChooseLoadingPort(UnitState ship,int speed,MovementRules rules,long daily,Func<int,long> supply,int? assignedPort=null)
     {
         LoadingPort? best=null;
         (int danger,int stock,long contact,long berth,int port) bestScore=default;
@@ -182,6 +211,7 @@ internal sealed class NavalSupplyRoutes
             ? NearbyPorts(ship.Cell).ToHashSet() : null;
         foreach (int port in ports.OrderBy(p=>map.Distance(ship.Cell,p)).ThenBy(p=>p))
         {
+            if (assignedPort.HasValue && assignedPort.Value!=port) continue;
             long stock=supply(port);
             int stockClass=stock>=3m*daily || stock>daily && loading?.Contains(port)==true ? 0 :
                 stock>=daily ? 1 : stock>0 ? 2 : 3;

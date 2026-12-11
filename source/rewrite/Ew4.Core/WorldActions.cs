@@ -196,6 +196,24 @@ public static class WorldActions
         return true;
     }
 
+    internal static UnitState PrepareRecruit(WorldState state, FactionState faction, int cell, string unitId,
+        RecruitmentOffer offer, RuleEventBus? extensions)
+    {
+        var template = offer.Template ?? throw new RuleViolation("recruit.profile", "Recruitment unit definition is missing");
+        var grant = faction.Recruitment[offer.Id];
+        var unit = new UnitState
+        {
+            Id = unitId, Owner = faction.Id, Cell = cell, Veterancy = grant.Veterancy, Transport = grant.Transport,
+            RecruitedRound = state.RegionalSupply && RegularRecruit(offer) ? state.Round : null,
+            SupervisedFort = !state.RegionalSupply && SupervisedFortSite(state, cell, offer),
+            Combatant = template with { Health = template.MaximumHealth, Morale = 0, ConstructionTurns = offer.ConstructionTurns,
+                AtSea = !WorldUnitLayers.Air(state, template.Profile) && state.Cells[cell].Terrain.Sea,
+                BuildingKind = WorldUnitLayers.GroundAt(state, template.Profile, cell) ? state.Cells[cell].BuildingKind : null },
+            RemainingMovement = 0, Acted = true, Support = offer.Support
+        };
+        return extensions == null ? unit : unit with { Combatant = extensions.RefreshAttributes(unit.Combatant) };
+    }
+
     public static WorldChange Recruit(WorldState state, long expectedRevision, int cell, string unitId, RecruitmentOffer offer, RuleEventBus? extensions = null)
     {
         var faction = Ready(state, expectedRevision);
@@ -208,19 +226,8 @@ public static class WorldActions
             throw new RuleViolation("recruit.resources", "Insufficient recruitment resources");
         if (offer.Template == null) throw new RuleViolation("recruit.profile", "Recruitment unit definition is missing");
         offer.Template.Validate();
-        var grant = faction.Recruitment[offer.Id];
-        var unit = new UnitState
-        {
-            Id = unitId, Owner = faction.Id, Cell = cell, Veterancy = grant.Veterancy, Transport = grant.Transport,
-            RecruitedRound = state.RegionalSupply && RegularRecruit(offer) ? state.Round : null,
-            SupervisedFort = !state.RegionalSupply && SupervisedFortSite(state, cell, offer),
-            Combatant = offer.Template with { Health = offer.Template.MaximumHealth, Morale = 0, ConstructionTurns = offer.ConstructionTurns,
-                AtSea = !WorldUnitLayers.Air(state, offer.Template.Profile) && state.Cells[cell].Terrain.Sea,
-                BuildingKind = WorldUnitLayers.GroundAt(state, offer.Template.Profile, cell) ? state.Cells[cell].BuildingKind : null },
-            RemainingMovement = 0, Acted = true, Support = offer.Support
-        };
         var uses = faction.TurnUses.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-        if (extensions != null) unit = unit with { Combatant = extensions.RefreshAttributes(unit.Combatant) };
+        var unit = PrepareRecruit(state, faction, cell, unitId, offer, extensions);
         if (quote.Teacher != null) uses[CommerceUse(quote.Teacher)] = 1;
         uses[offer.TurnGroup] = checked((uses.TryGetValue(offer.TurnGroup, out int previous) ? previous : 0) + 1);
         var updated = faction with

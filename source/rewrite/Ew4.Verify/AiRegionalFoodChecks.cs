@@ -113,7 +113,7 @@ internal static class AiRegionalFoodChecks
         Check(voyage.VoyageGoal(1)>voyage.VoyageGoal(3),"expedition ranks two landings by the first meal available ashore");
         CaptureChecks(w,actor,foe,ai,Check);
         OccupationChecks(w,actor,foe,ai,Check);
-        return count+AiTransportReliefChecks.Run();
+        return count+AiTransportReliefChecks.Run()+AiReliefRecruitmentChecks.Run();
     }
 
     private static void OccupationChecks(WorldState basis,UnitState soldier,UnitState foe,WorldAiRules ai,Action<bool,string> check)

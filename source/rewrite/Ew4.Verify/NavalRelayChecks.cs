@@ -34,6 +34,38 @@ internal static class NavalRelayChecks
         Check(Find(atSea,ship.Id).Rations==148 && Find(atSea,army.Id).Rations==8 &&
             Find(atSea,army.Id).HungryTurns==0 && atSea.Cells[0].StoredFood==300,
             "underway ship eats two and transfers the ten-point land pack; two of those pay today's meal");
+        var stranded = ship with { Id="distress",Cell=9,Rations=0,HungryTurns=3,HungerPenalty=3,Morale=new(0,0,-3) };
+        var assigned = ship with { ReliefRecipient=stranded.Id,ReliefPort=0,Rations=120 };
+        var rescue = Tick(World(300,assigned,stranded));
+        Check(Find(rescue,stranded.Id) is { Rations:4,HungryTurns:0,HungerPenalty:0,LastSupplyRound:2 } &&
+            Find(rescue,ship.Id) is { Rations:112,ReliefRecipient:null } && rescue.Cells[0].StoredFood==300,
+            "an assigned escort spends six actual rations for the stranded ship's meal and two return meals");
+        var once = Tick(rescue with { Round=3 });
+        Check(Find(once,stranded.Id).Rations==2 && Find(once,ship.Id).Rations==110,
+            "the next meal comes out of the rescued ship's own two-day reserve");
+        var unrelated = stranded with { Morale=new(-3,3,-3) };
+        var excluded = Tick(World(300,assigned,unrelated));
+        Check(Find(excluded,stranded.Id).Rations==0 && Find(excluded,ship.Id).Rations==118,
+            "combat confusion that persists without hunger cannot claim emergency ship cargo");
+        var unassigned = Tick(World(300,ship,stranded));
+        Check(Find(unassigned,stranded.Id).Rations==0 && Find(unassigned,ship.Id).Rations==158,
+            "routine ship-to-ship refuelling remains unavailable");
+        var shortDonor = Tick(World(300,assigned with { Rations=6 },stranded));
+        Check(Find(shortDonor,stranded.Id).Rations==0 && Find(shortDonor,ship.Id).Rations==4,
+            "a rescue cannot spend the escort's protected return rations");
+        var dockside = Tick(World(300,assigned with { Cell=6 },stranded));
+        Check(Find(dockside,stranded.Id).Rations==4 && Find(dockside,ship.Id).Rations==112 &&
+            Find(dockside,ship.Id).SupplyLoadingRound!=2,"an already provisioned escort can deliver at the edge of a port's footprint");
+        var shoreFed = Tick(World(300,assigned,stranded with { Cell=5 }));
+        Check(Find(shoreFed,stranded.Id).HungryTurns==0 && Find(shoreFed,ship.Id).Rations==118 &&
+            shoreFed.Cells[0].StoredFood<300,"a ship already fed by a port makes no offshore emergency claim");
+        var barrier = basis.Units[0] with { Cell=8 };
+        var cut = Tick(World(300,assigned with { Cell=7 },stranded,barrier));
+        Check(Find(cut,stranded.Id).Rations==0,"a hostile unit blocks an otherwise nearby relief ship");
+        var isthmus = World(300,assigned with { Cell=7 },stranded);
+        isthmus = isthmus with { Cells=isthmus.Cells.Select((c,i)=>i==8 ? c with { Terrain=new() { Sea=false } } : c).ToArray() };
+        var acrossLand = Tick(isthmus);
+        Check(Find(acrossLand,stranded.Id).Rations==0,"naval distress cargo cannot cross an intervening strip of land");
         var emptyPort = Tick(World(0,ship,army));
         Check(Find(emptyPort,ship.Id).Rations==148 && Find(emptyPort,army.Id).Rations==8,
             "an accessible empty port remains a possible destination for the protected return rations");

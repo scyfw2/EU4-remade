@@ -64,7 +64,8 @@ public sealed record WorldProductionRules
 public abstract record WorldProductionCommand(long ExpectedRevision);
 public sealed record AiDisbandCommand(long ExpectedRevision, string UnitId) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiRecruitCommand(long ExpectedRevision, int Cell, string OfferId, string NewUnitId,
-    bool Fortress = false, string? RelocateUnitId = null, int? Relocation = null) : WorldProductionCommand(ExpectedRevision);
+    bool Fortress = false, string? RelocateUnitId = null, int? Relocation = null,
+    string? ReliefRecipient = null) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiInstallationCommand(long ExpectedRevision, string UnitId, string RecipeId) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiBuildingCommand(long ExpectedRevision, string UnitId, string Kind) : WorldProductionCommand(ExpectedRevision);
 public sealed record AiUpgradeCommand(long ExpectedRevision, int Cell) : WorldProductionCommand(ExpectedRevision);
@@ -91,6 +92,8 @@ public static partial class WorldAi
         for (long suffix = 1; used.Contains(id); suffix = checked(suffix + 1)) id = prefix + "." + suffix;
         return id;
     }
+
+    private static bool CityRecruitmentWindow(WorldState state, int cell) => (state.Round + (long)cell) % 4 != 0;
 
     public static AiProductionPlan PlanProduction(WorldState state, WorldAiRules ai, WorldProductionRules production, WorldTurnRules turns, bool delegated = false)
     {
@@ -277,6 +280,22 @@ public static partial class WorldAi
             if (!commerceSites.Contains(cell.Value) && projected == null) return false;
             return EligibleAtPrice(offer, WorldActions.RecruitmentCost(projected ?? state, cell.Value, offer, ai.Movement.Extensions));
         }
+        if (state.RegionalSupply && state.Jurisdictions != null && !(armySize >= armyLimit)
+            && !faction.TurnUses.ContainsKey(EmergencyDisbandUse)
+            && production.Tasks.Any(t => t.Id == "naval" && t.Weight > 0))
+        {
+            var dispatch = AiPortRelief.For(state, faction.Id, ai, turns, delegated);
+            if (dispatch.HasUnassignedRequests)
+            {
+                bool Legal(int cell, RecruitmentOffer offer) => !At(cell).Any(Enemy)
+                    && WorldActions.CanRecruitValidated(state, faction, cell, offer, At(cell).Length, constructionIndex);
+                var relief = PlanReliefRecruitment(state, faction, owned, ai, production, dispatch, foodBudget.Value,
+                    Legal, (cell, offer) => RecruitAffordable(offer, cell),
+                    cell => !At(cell).Any(u => !WorldUnitLayers.Air(state, u)) && Nearby(cell, 2).Any(Enemy),
+                    armyLimit - armySize);
+                if (relief != null) { yield return relief; yield break; }
+            }
+        }
         var supervisedSites = WorldUnitLayers.Surface(state)
             .Where(u => u.Owner == faction.Id && u.CommanderId != null && u.Combatant.TrainedSkill(30))
             .SelectMany(u => Neighbors(u.Cell)).ToHashSet();
@@ -353,7 +372,7 @@ public static partial class WorldAi
                         // Stagger threatened cities so repeating a production attempt this round
                         // cannot refill a garrison that has already missed its recruiting window.
                         if (state.RegionalSupply && task == "recruit" && state.Cells[cell].BuildingKind == "city"
-                            && ((state.Round + (long)cell) % 4 == 0) && Nearby(cell, 2).Any(Enemy)) continue;
+                            && !CityRecruitmentWindow(state, cell) && Nearby(cell, 2).Any(Enemy)) continue;
                         if (state.RegionalSupply && !foodBudget.Value.AttemptRecruit(cell,draw,production.Recruit)) continue;
                         WorldState projected = state;
                         string? relocating = null;
@@ -522,6 +541,15 @@ public static partial class WorldAi
                     throw new RuleViolation("ai.production_relocation", "Relocation unit is not on the recruitment site");
                 change = recruit.RelocateUnitId == null ? WorldActions.Recruit(state, state.Revision, recruit.Cell, recruit.NewUnitId, offer, ai.Movement.Extensions)
                     : WorldActions.RelocateAndRecruit(state, state.Revision, recruit.RelocateUnitId, recruit.Relocation!.Value, recruit.NewUnitId, offer, ai.Movement);
+                if (recruit.ReliefRecipient is { } recipient)
+                {
+                    if (offer.Template?.Profile.Category != "naval" || !state.Cells[recruit.Cell].Terrain.Sea
+                        || state.Cells[recruit.Cell].BuildingKind != "port"
+                        || !state.Units.Any(u => u.Id == recipient && u.Owner == state.ActiveFaction))
+                        throw new RuleViolation("ai.relief_recruit", "Invalid relief ship assignment");
+                    change = change with { State = change.State with { Units = change.State.Units.Select(u => u.Id == recruit.NewUnitId
+                        ? u with { ReliefRecipient = recipient, ReliefPort = recruit.Cell } : u).ToArray() } };
+                }
                 break;
             case AiInstallationCommand installation:
                 if (!production.Installations.TryGetValue(installation.RecipeId, out var build)) throw new RuleViolation("ai.production_offer", "Unknown installation recipe");

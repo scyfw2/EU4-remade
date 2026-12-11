@@ -6,6 +6,13 @@ namespace Ew4.Core;
 
 public static partial class RegionalFood
 {
+    internal static bool HungerConfused(UnitState u) => u.Morale.Effective == -3 && u.HungryTurns > 0 &&
+        (u.HungerPenalty ?? u.HungryTurns) > 0 &&
+        TurnEconomy.Morale(u.Morale.Baseline,u.Morale.Duration,u.LocalPenalty,0,u.IgnoresShortageMorale,
+            u.Combatant.Has(Ew4Combat.Skill(3)),0) > -3;
+
+    internal static long NavalDistressCargo(UnitState u,long daily) => Math.Max(0,checked(3*daily)-u.Rations);
+
     internal sealed class FieldRelays
     {
         private readonly WorldState world;
@@ -14,6 +21,7 @@ public static partial class RegionalFood
         private readonly int[] donors;
         private readonly NavalSupplyRoutes routes;
         private readonly int dailyFactor;
+        private readonly Dictionary<string,UnitState>? missions;
 
         internal FieldRelays(WorldState world, string owner, Ledger ledger, UnitState[] units)
         {
@@ -22,6 +30,13 @@ public static partial class RegionalFood
             this.units = units;
             routes = NavalSupplyRoutes.For(world, owner);
             dailyFactor = WorldArmyCapacity.IsOverLimit(world,owner) ? 2 : 1;
+            if (units.Any(u => u.Owner == owner && u.ReliefRecipient != null))
+            {
+                var targets = units.Where(u => u.Owner == owner && u.ReliefRecipient != null)
+                    .Select(u => u.ReliefRecipient!).ToHashSet(StringComparer.Ordinal);
+                missions = world.Units.Where(u => u.Owner == owner && targets.Contains(u.Id) && world.Cells[u.Cell].Terrain.Sea)
+                    .ToDictionary(u => u.Id,StringComparer.Ordinal);
+            }
             donors = Enumerable.Range(0,units.Length).Where(i => units[i].Owner == owner &&
                 (Warship(units[i]) || FortCapacity(units[i]) > 0)).OrderBy(i => Warship(units[i]))
                 .ThenBy(i => units[i].Id,StringComparer.Ordinal).ToArray();
@@ -33,15 +48,33 @@ public static partial class RegionalFood
             ? Math.Min(ShipCapacity(ship),checked((t + 2L) * BaseNeed(ship) * dailyFactor)) : ShipCapacity(ship);
         internal long Available(UnitState donor)
         {
-            if (!Warship(donor)) return donor.Combatant.ConstructionTurns == 0 ? donor.Rations : 0;
+            if (donor.Combatant.ConstructionTurns > 0) return 0;
+            if (!Warship(donor)) return donor.Rations;
             if (donor.SupplyLoadingRound == world.Round || donor.Rations == 0) return 0;
             return Math.Max(0,donor.Rations - ReturnReserve(donor,ReturnTurns(donor)));
         }
 
-        internal long AvailableAt(int target) => donors.Where(i => units[i].Rations > 0 && routes.Reaches(units[i].Cell,target))
-            .Sum(i => Available(units[i]));
+        private long MissionCargo(UnitState donor,out UnitState? target)
+        {
+            target = donor.ReliefRecipient is string id ? missions?.GetValueOrDefault(id) : null;
+            if (target == null || target.Id == donor.Id) return 0;
+            long daily = checked(BaseNeed(target)*dailyFactor);
+            if (Warship(target)) return HungerConfused(target) ? NavalDistressCargo(target,daily) : 0;
+            return Carries(world,target) && (target.Rations < 5m*daily || HungerConfused(target))
+                ? Capacity(target,daily,sea:false) : 0;
+        }
 
-        internal long Transfer(int target,long wanted,bool shipsOnly,Dictionary<string,long>? debits = null)
+        internal long SpareFor(UnitState donor,string? recipient)
+        {
+            long free = Available(donor);
+            if (free <= 0 || donor.ReliefRecipient == null || donor.ReliefRecipient == recipient) return free;
+            return Math.Max(0,free-MissionCargo(donor,out _));
+        }
+
+        internal long AvailableAt(int target,string? recipient = null) => donors.Where(i => units[i].Rations > 0 && routes.Reaches(units[i].Cell,target))
+            .Sum(i => SpareFor(units[i],recipient));
+
+        internal long Transfer(int target,long wanted,bool shipsOnly,Dictionary<string,long>? debits = null,string? recipient = null)
         {
             long added = 0;
             foreach (int i in donors)
@@ -49,7 +82,7 @@ public static partial class RegionalFood
                 if (added == wanted) break;
                 var donor = units[i];
                 if (donor.Rations <= 0 || shipsOnly && !Warship(donor) || !routes.Reaches(donor.Cell,target)) continue;
-                long amount = Math.Min(wanted-added,Available(donor));
+                long amount = Math.Min(wanted-added,SpareFor(donor,recipient));
                 if (amount <= 0) continue;
                 units[i] = donor with { Rations = donor.Rations - amount };
                 if (debits != null) debits[donor.Id] = checked(debits.GetValueOrDefault(donor.Id) + amount);
@@ -62,6 +95,7 @@ public static partial class RegionalFood
         {
             var titles = world.Commanders.ToDictionary(c => c.Id,c => c.Title.Level);
             var loads = new List<(int Slot,long Daily,long Target,int[] Groups)>();
+            var distress = new List<(int Slot,long Unpaid,long Daily)>();
             foreach (int i in slots.Where(i => Warship(units[i]))
                 .OrderByDescending(i => units[i].HungryTurns)
                 .ThenByDescending(i => units[i].CommanderId != null)
@@ -78,7 +112,12 @@ public static partial class RegionalFood
                 long afterMeal = Math.Max(0,ship.Rations-daily);
                 long paid = 0;
                 // A full escort can use its stores for an operation before it needs to reload.
-                if (ship.Rations < capacity)
+                long mission = MissionCargo(ship,out var recipient);
+                bool onStation = mission > 0 && recipient != null && ship.Combatant.ConstructionTurns == 0 &&
+                    ship.SupplyLoadingRound != world.Round && (Warship(recipient)
+                        ? routes.ReachesAtSea(ship.Cell,recipient.Cell) : routes.Reaches(ship.Cell,recipient.Cell)) &&
+                    afterMeal - mission >= ReturnReserve(ship,ReturnTurns(ship));
+                if (ship.Rations < capacity && !onStation)
                 {
                     var ports = routes.NearbyPorts(ship.Cell).Where(Funded).ToArray();
                     bool atCenter = ports.Contains(ship.Cell);
@@ -91,6 +130,9 @@ public static partial class RegionalFood
                         loads.Add((i,daily,target,groups));
                     }
                 }
+                if (unpaid > paid && missions?.ContainsKey(ship.Id) == true && HungerConfused(ship) &&
+                    ship.LastSupplyRound != world.Round)
+                    distress.Add((i,unpaid-paid,daily));
                 int hunger = unpaid == paid ? 0 : Math.Min(3,ship.HungryTurns + 1);
                 units[i] = ship with { Rations = afterMeal,
                     SupplyLoadingRound = paid > 0 ? world.Round : ship.Rations == capacity ? 0 : ship.SupplyLoadingRound,
@@ -102,6 +144,22 @@ public static partial class RegionalFood
             Load(days:1);
             Load(days:2);
             if (refillPacks == null) return;
+            foreach (var (slot,unpaid,daily) in distress)
+            {
+                var patient = units[slot];
+                long reserve = Math.Min(ShipCapacity(patient),checked(2*daily));
+                long needed = checked(unpaid + Math.Max(0,reserve-patient.Rations));
+                foreach (int index in donors)
+                {
+                    var escort = units[index];
+                    if (escort.ReliefRecipient != patient.Id || escort.Id == patient.Id || !Warship(escort) ||
+                        !routes.ReachesAtSea(escort.Cell,patient.Cell) || Available(escort) < needed) continue;
+                    units[index] = escort with { Rations = escort.Rations-needed, ReliefRecipient = null, ReliefPort = null };
+                    units[slot] = patient with { Rations = Math.Max(reserve,patient.Rations), LastSupplyRound = world.Round,
+                        HungryTurns = 0, HungerPenalty = 0 };
+                    break;
+                }
+            }
             refillPacks();
             Load(days:null);
 

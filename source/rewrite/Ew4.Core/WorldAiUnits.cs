@@ -24,6 +24,7 @@ public static partial class WorldAi
         private readonly string unitId;
         private readonly WorldAiRules rules;
         private readonly WorldTurnRules? turnRules;
+        private readonly bool delegated;
         private readonly UnitState unit;
         private readonly Lazy<AiSupplyRoute?> supply;
         private readonly AiCandidateKind[] kinds;
@@ -38,9 +39,9 @@ public static partial class WorldAi
         private IEnumerator<AiCandidate<AiMoveCommand>?>? tactical;
         public void Dispose() { tactical?.Dispose(); theaterMove?.Dispose(); tactical = null; theaterMove = null; }
         internal AiUnitPlan? Result { get; private set; }
-        internal UnitWork(WorldState state, string unitId, WorldAiRules rules, WorldTurnRules? turns = null)
+        internal UnitWork(WorldState state, string unitId, WorldAiRules rules, WorldTurnRules? turns = null,bool delegated=false)
         {
-            this.state = state; this.unitId = unitId; this.rules = rules; turnRules = turns;
+            this.state = state; this.unitId = unitId; this.rules = rules; turnRules = turns; this.delegated=delegated;
             var faction = WorldActions.Ready(state, state.Revision);
             rules.Validate();
             unit = (PlanningScope.Queries(state) is { } queries ? queries.Units.GetValueOrDefault(unitId)
@@ -63,7 +64,7 @@ public static partial class WorldAi
             if (!checkedFleet && eligible)
             {
                 checkedFleet=true;
-                if (AiFleetSupply.Plan(state,unit,rules,turnRules) is {} order)
+                if (AiFleetSupply.Plan(state,unit,rules,turnRules,delegated) is {} order)
                 {
                     Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,[new(order,1)]);
                     return true;
@@ -254,6 +255,10 @@ public static partial class WorldAi
         }
         var committed = command is AiStrikeCommand or AiMoveCommand ? change.State
             : change.State with { AiRandomState = plan.FinalRandomState };
+        var vessel=committed.Units.FirstOrDefault(u=>u.Id==command.UnitId);
+        if (vessel!=null && (vessel.ReliefRecipient!=command.ReliefRecipient || vessel.ReliefPort!=command.ReliefPort))
+            committed=committed with { Units=FrozenWorldUnits.Replace(committed.Units,vessel.Id,
+                vessel with { ReliefRecipient=command.ReliefRecipient, ReliefPort=command.ReliefPort }) };
         committed.Validate();
         return change with { State = committed };
     }

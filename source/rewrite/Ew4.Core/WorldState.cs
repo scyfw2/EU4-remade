@@ -123,6 +123,8 @@ public sealed record UnitState
     public long Rations { get; init; }
     public int LastSupplyRound { get; init; }
     public int SupplyLoadingRound { get; init; }
+    public string? ReliefRecipient { get; init; }
+    public int? ReliefPort { get; init; }
     // Prior saves stored ship provisions in days, with null representing the original twenty-day issue.
     public decimal? NavalReserveDays { get; init; }
     public int HungryTurns { get; init; }

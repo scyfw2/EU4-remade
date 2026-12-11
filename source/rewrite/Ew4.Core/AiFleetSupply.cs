@@ -8,18 +8,20 @@ internal static class AiFleetSupply
 {
     private sealed record Stop(UnitState Ship,NavalSupplyRoutes.LoadingPort Destination,bool Critical);
 
-    internal static WorldAiCommand? Plan(WorldState world,UnitState ship,WorldAiRules rules,WorldTurnRules? turns=null)
+    internal static WorldAiCommand? Plan(WorldState world,UnitState ship,WorldAiRules rules,WorldTurnRules? turns=null,bool delegated=false)
     {
         if (!world.RegionalSupply || world.Jurisdictions==null || ship.Combatant.Profile.Category!="naval"
             || WorldUnitLayers.Air(world,ship) || ship.Combatant.ConstructionTurns>0 || !world.Cells[ship.Cell].Terrain.Sea) return null;
         bool docked=world.Cells[ship.Cell].BuildingKind=="port";
-        var distressed=world.Units.Where(u=>u.Owner==ship.Owner && RegionalFood.Carries(world,u)
-            && world.Cells[u.Cell].Terrain.Sea && u.HungryTurns>0 && u.Rations<RegionalFood.BaseNeed(u)).ToArray();
-        if (!docked && ship.Rations>=RegionalFood.ShipCapacity(ship) && distressed.Length==0) return null;
-        var faction=world.Factions.First(f=>f.Id==ship.Owner);
-        var unpaidMeals=new Dictionary<string,long>();
-        var budget=new Lazy<AiFoodBudget>(()=>new(world,faction,turns,unpaidMeals:unpaidMeals));
+        var missions=AiPortRelief.For(world,ship.Owner,rules,turns,delegated);
+        var assigned=missions.ForShip(ship.Id);
+        if (!docked && assigned==null && ship.Rations>=RegionalFood.ShipCapacity(ship)) return null;
         var routes=NavalSupplyRoutes.For(world,ship.Owner);
+        if (assigned is {} mission && ship.Rations>=mission.DepartStock &&
+            FollowRelief(world,ship,rules.Movement,mission,routes) is {} action)
+            return action with { ReliefRecipient=mission.Recipient, ReliefPort=mission.Port };
+        var faction=world.Factions.First(f=>f.Id==ship.Owner);
+        var budget=new Lazy<AiFoodBudget>(()=>new(world,faction,turns));
         if (docked && !SupplyNetwork.For(world,ship.Owner).OpenPort(ship.Cell)) docked=false;
         int factor=WorldArmyCapacity.IsOverLimit(world,ship.Owner) ? 2 : 1;
         var portMeals=new Lazy<(Dictionary<int,long> Total,Dictionary<(string,int),long> Own)>(()=>
@@ -50,6 +52,8 @@ internal static class AiFleetSupply
         {
             long need=checked(RegionalFood.BaseNeed(candidate)*factor);
             if (need<=0 || candidate.Rations>=RegionalFood.ShipCapacity(candidate)) return null;
+            var task=missions.ForShip(candidate.Id);
+            if (task!=null && candidate.Rations>=task.DepartStock) return null;
             int speed=Math.Max(candidate.ExtensionMovementLimit??candidate.Combatant.Profile.Movement,
                 rules.Movement.Extensions?.MovementBudget(candidate.Combatant)??0);
             long Available(int p)
@@ -58,16 +62,16 @@ internal static class AiFleetSupply
                 int group=budget.Value.Ledger.Group(p);
                 return budget.Value.FleetLoadingStock(p)-meals.Total.GetValueOrDefault(group)+meals.Own.GetValueOrDefault((candidate.Id,group));
             }
-            var destination=routes.ChooseLoadingPort(candidate,speed,rules.Movement.Search,need,Available);
+            var destination=routes.ChooseLoadingPort(candidate,speed,rules.Movement.Search,need,Available,task?.Port);
             if (destination is not {} port) return null;
             decimal days=(decimal)candidate.Rations/need;
             bool loading=candidate.SupplyLoadingRound>0 && candidate.SupplyLoadingRound>=world.Round-1;
-            if (!loading && days>port.Turns+2L) return null;
+            if (task==null && !loading && days>port.Turns+2L) return null;
             return new(candidate,port,days<=port.Turns+1L);
         }
 
         var stop=RequiredStop(ship);
-        if (stop==null && !docked) return Rescue();
+        if (stop==null && !docked) return null;
         int port=stop?.Destination.Port ?? ship.Cell;
         var map=new HexMap(world.Width,world.Height);
         var arrivals=new List<Stop>();
@@ -92,8 +96,10 @@ internal static class AiFleetSupply
             .ThenByDescending(a=>a.Ship.Experience).ThenByDescending(Grade)
             .ThenByDescending(a=>a.Ship.Combatant.Profile.MaximumAttack).ThenBy(a=>a.Ship.Id,StringComparer.Ordinal).FirstOrDefault();
         bool yieldBerth=first!=null && first.Ship.Id!=ship.Id;
-        if (stop==null && !yieldBerth) return Rescue();
-        var hold=new AiHoldCommand(world.Revision,ship.Id);
+        if (stop==null && !yieldBerth) return null;
+        WorldAiCommand MarkLoading(WorldAiCommand command) => assigned!=null && stop?.Destination.Port==assigned.Port
+            ? command with {ReliefRecipient=assigned.Recipient,ReliefPort=assigned.Port} : command;
+        var hold=MarkLoading(new AiHoldCommand(world.Revision,ship.Id));
         if (ship.RemainingMovement<1 || ship.Morale.Effective==-3) return hold;
         if (ship.Cell==port && !yieldBerth) return hold;
         var range=WorldActions.MovementRange(world,ship,rules.Movement);
@@ -114,59 +120,30 @@ internal static class AiFleetSupply
                 .OrderBy(target.ContactCost).ThenBy(target.Cost).ThenBy(c=>world.Cells[c].Environment!=0)
                 .ThenBy(c=>c).DefaultIfEmpty(-1).First();
         }
-        return next>=0 ? new AiMoveCommand(world.Revision,ship.Id,next) : hold;
+        return next>=0 ? MarkLoading(new AiMoveCommand(world.Revision,ship.Id,next)) : hold;
 
-        WorldAiCommand? Rescue()
-        {
-            if (distressed.Length==0 || ship.Rations<=0 || ship.SupplyLoadingRound==world.Round) return null;
-            var hexes=new HexMap(world.Width,world.Height);
-            var patients=distressed.Where(u=>hexes.Distance(ship.Cell,u.Cell)<=ship.RemainingMovement+4)
-                .OrderByDescending(u=>u.HungryTurns).ThenBy(u=>hexes.Distance(ship.Cell,u.Cell)).ThenBy(u=>u.Id,StringComparer.Ordinal).ToArray();
-            if (patients.Length==0) return null;
-            var forecast=budget.Value;
-            var relays=new RegionalFood.FieldRelays(world,ship.Owner,forecast.Ledger,world.Units.ToArray());
-            var quantities=new Dictionary<(string,int),long>();
-            long NextTransfer(UnitState donor,int cell)
-            {
-                if (quantities.TryGetValue((donor.Id,cell),out long stored)) return stored;
-                long food=0;
-                if (donor.Combatant.Profile.Category=="fort") food=relays.Available(donor);
-                else if (donor.SupplyLoadingRound!=world.Round && donor.Combatant.ConstructionTurns==0 &&
-                    (donor.Rations>=RegionalFood.ShipCapacity(donor) || !routes.NearbyPorts(cell).Any(p=>forecast.FleetLoadingStock(p)>0)))
-                {
-                    long afterMeal=Math.Max(0, donor.Rations-checked(RegionalFood.BaseNeed(donor)*factor));
-                    food=relays.Available(donor with {Cell=cell,Rations=afterMeal});
-                }
-                quantities[(donor.Id,cell)]=food;
-                return food;
-            }
-            int[]? positions=null;
-            foreach (var patient in patients)
-            {
-                long meal=unpaidMeals.GetValueOrDefault(patient.Id)-patient.Rations;
-                if (meal<=0) continue;
-                var serving=world.Units.Where(u=>u.Owner==ship.Owner && u.Rations>0 &&
-                        u.Combatant.Profile.Category is "fort" or "naval" && routes.Reaches(u.Cell,patient.Cell))
-                    .OrderByDescending(u=>u.Combatant.Profile.Category=="fort").ThenBy(u=>hexes.Distance(u.Cell,patient.Cell))
-                    .ThenBy(u=>u.Id,StringComparer.Ordinal);
-                long missing=meal,here=0;
-                foreach (var donor in serving)
-                {
-                    long taken=Math.Min(missing,NextTransfer(donor,donor.Cell));
-                    if (donor.Id==ship.Id) here=taken;
-                    missing-=taken;
-                    if (missing==0) break;
-                }
-                if (missing==0 && here>0) return new AiHoldCommand(world.Revision,ship.Id);
-                if (missing==0) continue;
-                if (ship.RemainingMovement<=0 || ship.Morale.Effective==-3) continue;
-                positions??=WorldActions.MovementRange(world,ship,rules.Movement).Keys.Where(c=>c!=ship.Cell &&
-                    world.Cells[c].Terrain.Sea && WorldUnitLayers.HasSpace(world,ship.Combatant.Profile,ship.Owner,c,ship.Id)).ToArray();
-                int destination=positions.Where(c=>routes.Reaches(c,patient.Cell) && NextTransfer(ship,c)>=missing+here)
-                    .OrderBy(c=>world.Cells[c].Environment!=0).ThenBy(c=>hexes.Distance(ship.Cell,c)).ThenBy(c=>c).DefaultIfEmpty(-1).First();
-                if (destination>=0) return new AiMoveCommand(world.Revision,ship.Id,destination);
-            }
-            return null;
-        }
+    }
+
+    private static WorldAiCommand? FollowRelief(WorldState world,UnitState ship,WorldMoveRules movement,
+        AiPortRelief.Assignment mission,NavalSupplyRoutes routes)
+    {
+        var patient=world.Units.FirstOrDefault(u=>u.Id==mission.Recipient);
+        if (patient==null || !world.Cells[patient.Cell].Terrain.Sea) return null;
+        var hold=new AiHoldCommand(world.Revision,ship.Id);
+        int target=mission.Rendezvous;
+        if (ship.Cell==target) return hold;
+        int speed=Math.Max(ship.ExtensionMovementLimit??ship.Combatant.Profile.Movement,
+            movement.Extensions?.MovementBudget(ship.Combatant)??0);
+        var route=routes.SailingTo(ship,target,movement.Search,speed);
+        if (route is not {} voyage) return null;
+        if (ship.Morale.Effective==-3 || ship.RemainingMovement<1) return hold;
+        long before=voyage.Cost(ship.Cell);
+        var range=WorldActions.MovementRange(world,ship,movement);
+        int next=range.Keys.Where(c=>c!=ship.Cell && world.Cells[c].Terrain.Sea &&
+                WorldUnitLayers.HasSpace(world,ship.Combatant.Profile,ship.Owner,c,ship.Id))
+            .Select(c=>(Cell:c,Cost:voyage.Cost(c))).Where(p=>p.Cost<before)
+            .OrderBy(p=>p.Cost).ThenBy(p=>world.Cells[p.Cell].Environment!=0).ThenBy(p=>p.Cell)
+            .Select(p=>p.Cell).DefaultIfEmpty(-1).First();
+        return next<0 ? hold : new AiMoveCommand(world.Revision,ship.Id,next);
     }
 }
