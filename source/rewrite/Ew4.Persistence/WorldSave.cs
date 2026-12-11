@@ -87,8 +87,9 @@ public static class WorldSave
                     info.Properties.Single(p => p.Name == "conquestVictories").ShouldSerialize =
                         (_, value) => value is IReadOnlyList<ConquestVictory> victories && victories.Count > 0;
                 if (info.Type == typeof(UnitState)) {
-                    foreach (string name in new[] { "recruitedRound", "landing", "navalReserveDays" })
+                    foreach (string name in new[] { "recruitedRound", "landing", "navalReserveDays", "islandMission" })
                         info.Properties.Single(p => p.Name == name).ShouldSerialize = (_, value) => value != null;
+                    info.Properties.Single(p => p.Name == "quietCommandTurns").ShouldSerialize = (_, value) => (int)value! != 0;
                     foreach (string name in new[] { "supervisedFort", "suppliedAtTurnStart" })
                         info.Properties.Single(p => p.Name == name).ShouldSerialize = (_, value) => (bool)value!;
                     info.Properties.Single(p => p.Name == "orderOrigin").ShouldSerialize = (_, value) => value != null;

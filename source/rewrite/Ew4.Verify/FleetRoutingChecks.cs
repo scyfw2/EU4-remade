@@ -6,7 +6,7 @@ internal static class FleetRoutingChecks
 {
     internal static object Run(string gameData)
     {
-        int checks=PortReliefChecks.Run();
+        int checks=PortReliefChecks.Run()+NavalInitiativeChecks.Run();
         void Check(bool value,string message)
         {
             if (!value) throw new InvalidOperationException("Naval routes: "+message);

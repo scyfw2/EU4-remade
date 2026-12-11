@@ -18,6 +18,7 @@ public sealed record WorldAiRules
 {
     public IReadOnlyDictionary<string, AiDefendOrder> DefendOrders { get; init; } = new Dictionary<string, AiDefendOrder>();
     internal IReadOnlyDictionary<string,int> LandingOrders { get; init; } = new Dictionary<string,int>();
+    internal IReadOnlyCollection<string> InitiativeFactions { get; init; } = Array.Empty<string>();
     public AiTacticalRules Tactics { get; init; } = new();
     public IReadOnlyDictionary<string, int> ExperienceLevels { get; init; } = new Dictionary<string, int>();
     public IReadOnlyDictionary<string, IReadOnlyCollection<string>> ProfileTraits { get; init; } = new Dictionary<string, IReadOnlyCollection<string>>();

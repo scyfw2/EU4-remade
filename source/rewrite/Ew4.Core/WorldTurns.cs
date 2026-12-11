@@ -95,7 +95,10 @@ public static class WorldTurns
         if (ending.Factions.Single(f => f.Id == ending.ActiveFaction).PlayerAi is { AutoBattle: true } automatic)
             ending = ending with { Factions = ending.Factions.Select(f => f.Id == ending.ActiveFaction ? f with {
                 PlayerAi = automatic with { AutoBattleTurnInProgress = true } } : f).ToArray() };
-        var next = EndFaction(ending, rules, notices);
+        bool collectQuietTurns = ending.RegionalSupply && ending.Theater == null
+            && ai?.InitiativeFactions.Contains(ending.ActiveFaction) == true
+            && !ending.Factions.Single(f => f.Id == ending.ActiveFaction).Human;
+        var next = EndFaction(ending, rules, notices, collectQuietTurns);
         next = SeaDistress.EndFaction(next, rules, ai, notices);
         next = Continue(next with { Phase = TurnPhase.EndFactionEvents }, rules, notices);
         return Commit(state, next, notices);
@@ -247,7 +250,7 @@ public static class WorldTurns
         WorldUnitLayers.Surface(state).Where(u => u.Owner == owner && u.CommanderId != null && u.Combatant.TrainedSkill(22))
             .SelectMany(u => map.Within(u.Cell, 1, includeCenter: true)).ToHashSet();
 
-    private static WorldState EndFaction(WorldState state, WorldTurnRules rules, List<WorldNotice> notices)
+    private static WorldState EndFaction(WorldState state, WorldTurnRules rules, List<WorldNotice> notices, bool collectQuietTurns)
     {
         string faction = state.ActiveFaction;
         var random = new Ew4Random(state.RandomState);
@@ -333,6 +336,9 @@ public static class WorldTurns
                     state.Factions.Single(f => f.Id == faction).Shortage,
                     unit.IgnoresShortageMorale, unit.Combatant.Has(Ew4Combat.Skill(3)), unit.HungerPenalty);
                 var updated = unit with { Burning = end.Burning, ForceRecovery = end.ForceRecovery,
+                    QuietCommandTurns = collectQuietTurns && unit.CommanderId != null
+                        && unit.RecruitedRound != state.Round && !unit.MovedThisTurn && !unit.AttackedThisTurn
+                        ? Math.Min(2,unit.QuietCommandTurns+1) : 0,
                     Acted = true, RemainingMovement = 0, LocalPenalty = penalty, Morale = unit.Morale with { Effective = effective },
                     Combatant = unit.Combatant with { Health = end.Health, Morale = effective } };
                 workingUnits[slot] = updated;

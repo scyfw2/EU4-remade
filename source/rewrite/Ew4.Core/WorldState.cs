@@ -105,6 +105,7 @@ public sealed record UnitState
     public bool Acted { get; init; }
     public bool MovedThisTurn { get; init; }
     public bool AttackedThisTurn { get; init; }
+    public int QuietCommandTurns { get; init; }
     public IReadOnlyList<ManeuverGrant> Maneuvers { get; init; } = Array.Empty<ManeuverGrant>();
     public IReadOnlyList<OrderGrant> Orders { get; init; } = Array.Empty<OrderGrant>();
     public OrderSummonOrigin? OrderOrigin { get; init; }
@@ -120,6 +121,7 @@ public sealed record UnitState
     public int VoyageDays { get; init; }
     public int? RecruitedRound { get; init; }
     public LandingRecord? Landing { get; init; }
+    public IslandExpedition? IslandMission { get; init; }
     public long Rations { get; init; }
     public int LastSupplyRound { get; init; }
     public int SupplyLoadingRound { get; init; }
@@ -399,6 +401,11 @@ public sealed record WorldState
                 || g.StartCell < 0 || g.StartCell >= Cells.Count || g.EndCell < 0 || g.EndCell >= Cells.Count))
                 throw new RuleViolation("world.maneuver", "Invalid saved maneuver grant");
             unit.Landing?.Validate(Round,Cells);
+            if (unit.IslandMission is {} mission && ((uint)mission.Origin>=(uint)Cells.Count ||
+                (uint)mission.Objective>=(uint)Cells.Count || mission.Embark is int embark && (uint)embark>=(uint)Cells.Count ||
+                mission.Round<1 || mission.Round>Round ||
+                string.IsNullOrWhiteSpace(mission.Escort)))
+                throw new RuleViolation("world.island_mission","Invalid island expedition");
             if (unit.ReliefRoute is {} voyage && (unit.Combatant.Profile.Category!="naval" || !voyage.Valid(Cells.Count)))
                 throw new RuleViolation("world.naval_route","Invalid ship itinerary");
             unit.Combatant.Validate(); unit.Morale.Validate();
@@ -413,7 +420,7 @@ public sealed record WorldState
             if (!factionIds.Contains(unit.Owner) || factionIndex[unit.Owner].Defeated
                 || !WorldUnitLayers.ValidTerrain(this, unit.Combatant.Profile, unit.Cell) || unit.Experience < 0
                 || unit.VoyageDays < 0 || unit.Rations < 0 || unit.LastSupplyRound < 0 || unit.SupplyLoadingRound < 0
-                || unit.UnrelievedSeaTurns is < 0 or > 9 || unit.LastUnrelievedSeaRound < 0
+                || unit.QuietCommandTurns is < 0 or > 2 || unit.UnrelievedSeaTurns is < 0 or > 9 || unit.LastUnrelievedSeaRound < 0
                 || (unit.UnrelievedSeaTurns == 0) != (unit.LastUnrelievedSeaRound == 0)
                 || unit.NavalReserveDays is < 0 or > RegionalFood.LegacyNavalEndurance || unit.HungryTurns is < 0 or > 3 || unit.HungerPenalty is < 0 or > 3
                 || unit.RecruitedRound is int recruited && (recruited < 1 || recruited > Round)

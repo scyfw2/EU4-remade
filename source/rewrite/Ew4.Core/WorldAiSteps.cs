@@ -66,6 +66,12 @@ public static partial class WorldAi
                 attempt = (more ? productionWork.Current : null)
                     ?? throw new InvalidOperationException("Production sequence did not complete");
                 productionWork.Dispose(); productionWork = null;
+                if (attempt.Command != null && ai.InitiativeFactions.Contains(state.ActiveFaction)
+                    && PlanFundedIslandDeparture(state, ai, production, turns, attempt) is {} expedition)
+                {
+                    Result = new(attempt with { Command = null }, expedition);
+                    return true;
+                }
                 if (attempt.Command != null) { Result = new(attempt, null); return true; }
                 // Failed production consumed private draws; subsequent planning starts from that state.
                 projected = PlanningScope.WithAiRandomState(state, attempt.FinalRandomState);

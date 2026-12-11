@@ -13,7 +13,7 @@ internal sealed partial class AiSupplyRoute
     // A transport with more than a land pack aboard can follow its existing expedition.
     private bool UseFieldRelief => embarked && need > 0 && unit.Rations <= RegionalFood.Capacity(unit,need,false);
 
-    private bool CanFeed(int cell)
+    internal bool CanFeed(int cell)
     {
         long direct = budget.Available(cell);
         return direct >= need || UseFieldRelief && relayFood.Value.GetValueOrDefault(cell) >= need-direct;

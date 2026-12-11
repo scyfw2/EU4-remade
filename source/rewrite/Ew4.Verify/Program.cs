@@ -1,5 +1,11 @@
 using System.Text.Json;
 using Ew4.Core;
+if (args.ElementAtOrDefault(1) == "--commander-initiative-only")
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { land = LandGeneralInitiativeChecks.Run(),
+        naval = NavalInitiativeChecks.Run(), island = IslandExpeditionChecks.Run(), errors = 0 }));
+    return;
+}
 if (args.ElementAtOrDefault(1) == "--naval-routes-only")
 {
     Console.WriteLine(JsonSerializer.Serialize(FleetRoutingChecks.Run(Path.GetFullPath(args[0]))));

@@ -473,6 +473,11 @@ public sealed partial class ClientContent
                 Seed = capacityWorld.RandomState, Rules = Diplomacy.ResolveRules(id, capacityCountries, started.Session.PlayerFaction) } });
         }
         started = started with { Session = started.Session with { World = capacityWorld } };
+        if (id == "conquestnanyang7")
+        {
+            var factions = capacityCountries.Where(p => p.Value is "qin" or "ned" or "spa").Select(p => p.Key).ToArray();
+            started = started with { Rules = started.Rules with { Ai = started.Rules.Ai with { InitiativeFactions = factions } } };
+        }
         if (landingOrders.TryGetValue(id,out var landings))
         {
             foreach (var order in landings)

@@ -25,6 +25,7 @@ public static partial class WorldAi
         private readonly WorldAiRules rules;
         private readonly WorldTurnRules? turnRules;
         private readonly bool delegated;
+        private readonly bool regionalInitiative;
         private readonly UnitState unit;
         private readonly Lazy<AiSupplyRoute?> supply;
         private readonly AiCandidateKind[] kinds;
@@ -44,6 +45,8 @@ public static partial class WorldAi
         {
             this.state = state; this.unitId = unitId; this.rules = rules; turnRules = turns; this.delegated=delegated;
             var faction = WorldActions.Ready(state, state.Revision);
+            regionalInitiative = !faction.Human && state.RegionalSupply && state.Jurisdictions != null
+                && state.Theater == null && rules.InitiativeFactions.Contains(faction.Id);
             rules.Validate();
             unit = (PlanningScope.Queries(state) is { } queries ? queries.Units.GetValueOrDefault(unitId)
                 : state.Units.SingleOrDefault(u => u.Id == unitId))!;
@@ -139,6 +142,13 @@ public static partial class WorldAi
                         return true;
                     }
                 }
+                if (regionalInitiative && kinds.Contains(AiCandidateKind.StrategicAdvance)
+                    && !rules.DefendOrders.ContainsKey(unitId) && !rules.LandingOrders.ContainsKey(unitId)
+                    && PlanIslandExpedition(state, unit, rules, supply) is {} expedition)
+                {
+                    Result = new(state.Revision, unitId, state.AiRandomState, finalRandom, [new(expedition, 1)]);
+                    return true;
+                }
                 if (state.RegionalSupply && state.Jurisdictions!=null && state.Theater==null &&
                     (kinds.Contains(AiCandidateKind.TacticalMove) || kinds.Contains(AiCandidateKind.StrategicAdvance)) &&
                     RegionalFood.Carries(state,unit))
@@ -208,6 +218,11 @@ public static partial class WorldAi
             }
             if (index < kinds.Length) return false;
             if (eligible && result.Count == 0) result.Add(new(new AiHoldCommand(state.Revision, unitId), 0));
+            if (regionalInitiative && eligible && kinds.Contains(AiCandidateKind.StrategicAdvance))
+            {
+                ApplyLandGeneralInitiative(state, unit, rules, result, supply);
+                AiNavalInitiative.AddSortie(state, unit, rules, result);
+            }
             Result = new(state.Revision, unitId, state.AiRandomState, finalRandom, result.ToArray());
             return true;
         }
@@ -244,6 +259,7 @@ public static partial class WorldAi
         var executionState = PlanningScope.WithAiRandomState(state, plan.FinalRandomState);
         switch (command)
         {
+            case AiIslandDeparture departure: change = ExecuteIslandDeparture(executionState, departure, rules); break;
             case AiStrikeCommand strike: change = ExecuteStrike(executionState, strike, battleRules); break;
             case AiMoveCommand move: change = ExecuteMove(executionState, move, rules, battleRules); break;
             case AiStrategicCommand strategic:
