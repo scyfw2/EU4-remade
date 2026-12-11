@@ -74,6 +74,49 @@ internal static class FleetRoutingChecks
         var released=ship with {Cell=2,Rations=80,SupplyLoadingRound=world.Round};
         Check(AiFleetSupply.Plan(world with {Units=[released]},released,ai)==null,"full ship resumes ordinary mission");
 
+        var turns=new WorldTurnRules {Buildings=[new("port",1,new(0,0,0))]};
+        var receiving=ship with {Cell=9,Support=new(){FoodConsumption=2},Rations=3,SupplyLoadingRound=world.Round-1};
+        var local=world with {Units=[receiving],Cells=cells.Select((c,i)=>i==11 ? c with {IncomeOverride=new(0,0,3)} : c).ToArray()};
+        var stay=AiFleetSupply.Plan(local,receiving,ai,turns);
+        Check(stay is AiMoveCommand {Destination:11},"stay in a currently productive loading area even if its warehouse reads zero before income");
+        var localMove=WorldActions.Move(local,local.Revision,receiving.Id,11,ai.Movement).State;
+        var replenished=RegionalFood.Settle(localMove,localMove.Factions.Single(f=>f.Id==receiving.Owner),turns);
+        Check(replenished.Units.Single().Rations==4 && replenished.Units.Single().HungryTurns==0,
+            "the chosen local port really feeds and increases the ship's reserve");
+        var shortPort=world with {Units=[receiving],Cells=cells.Select((c,i)=>i==11 ? c with {StoredFood=1} : c).ToArray()};
+        Check(AiFleetSupply.Plan(shortPort,receiving,ai,turns) is AiMoveCommand {Destination:7},
+            "a crumb at the nearby port does not outrank an attainable complete meal");
+        var shortSailing=Routes(shortPort);
+        var enough=shortSailing.ChooseLoadingPort(receiving,2,ai.Movement.Search,2,p=>p==0?500:1);
+        Check(enough is {Port:0,ContactTurns:2,Turns:5},"return order considers first contact with six-cell supply range");
+
+        var distress=world with {Units=[]};
+        var victim=basis.Units[1] with {Id="transport",Cell=11,Transport=true,VoyageDays=15,Rations=0,
+            HungryTurns=3,HungerPenalty=3,Morale=new(0,0,-3),Combatant=basis.Units[1].Combatant with {Morale=-3},
+            Support=new(){FoodConsumption=2}};
+        var escort=ship with {Id="escort",Cell=5,Rations=80,RemainingMovement=2};
+        // No food in the harbour next to the victim, and no land network at sea.
+        distress=distress with {Cells=cells.Select((c,i)=>i==11?c with {BuildingKind=null,BuildingLevel=0}:c).ToArray(),
+            Units=[escort,victim]};
+        var aid=WorldAi.PlanUnit(distress,escort.Id,ai).Candidates.Single().Action;
+        Check(aid is AiMoveCommand {Destination:7},"a supplied escort closes to four water cells of a confused transport");
+        var aided=WorldActions.Move(distress,distress.Revision,escort.Id,7,ai.Movement).State;
+        Check(AiFleetSupply.Plan(aided,aided.Units.Single(u=>u.Id==escort.Id),ai,turns) is AiHoldCommand,
+            "the unit already covering the stranded expedition stays to deliver");
+        aided=RegionalFood.Settle(aided,aided.Factions.Single(f=>f.Id==escort.Owner),turns);
+        var fed=aided.Units.Single(u=>u.Id==victim.Id);
+        Check(fed.HungryTurns==0 && fed.Rations==8 && aided.Units.Single(u=>u.Id==escort.Id).Rations==69,
+            "actual settlement lifts hunger and debits escort meal plus land pack");
+        var spare=escort with {Id="spare",Cell=5};
+        var assigned=distress with {Units=[escort with {Cell=7},victim,spare]};
+        Check(AiFleetSupply.Plan(assigned,spare,ai,turns)==null,"a second ship keeps its mission once another donor covers the distress");
+        var low=escort with {Rations=1};
+        Check(AiFleetSupply.Plan(distress with {Units=[low,victim]},low,ai,turns) is AiMoveCommand {Destination:<5},
+            "rescue cannot override an escort's own return");
+        var healthy=victim with {HungryTurns=0,HungerPenalty=0,Rations=12};
+        Check(AiFleetSupply.Plan(distress with {Units=[escort,healthy]},escort,ai,turns)==null,
+            "normally provisioned transports do not pull healthy escorts off mission");
+
         const string scenario="conquestfareast14";
         string PathFor(string path) => path.StartsWith("frontend/",StringComparison.Ordinal)
             ? Path.Combine(Path.GetDirectoryName(gameData)!,"wwwroot",path[9..]) : Path.Combine(gameData,path);

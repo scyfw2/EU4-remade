@@ -23,6 +23,7 @@ public static partial class WorldAi
         private readonly WorldState state;
         private readonly string unitId;
         private readonly WorldAiRules rules;
+        private readonly WorldTurnRules? turnRules;
         private readonly UnitState unit;
         private readonly Lazy<AiSupplyRoute?> supply;
         private readonly AiCandidateKind[] kinds;
@@ -39,7 +40,7 @@ public static partial class WorldAi
         internal AiUnitPlan? Result { get; private set; }
         internal UnitWork(WorldState state, string unitId, WorldAiRules rules, WorldTurnRules? turns = null)
         {
-            this.state = state; this.unitId = unitId; this.rules = rules;
+            this.state = state; this.unitId = unitId; this.rules = rules; turnRules = turns;
             var faction = WorldActions.Ready(state, state.Revision);
             rules.Validate();
             unit = (PlanningScope.Queries(state) is { } queries ? queries.Units.GetValueOrDefault(unitId)
@@ -62,7 +63,7 @@ public static partial class WorldAi
             if (!checkedFleet && eligible)
             {
                 checkedFleet=true;
-                if (AiFleetSupply.Plan(state,unit,rules) is {} order)
+                if (AiFleetSupply.Plan(state,unit,rules,turnRules) is {} order)
                 {
                     Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,[new(order,1)]);
                     return true;
@@ -94,9 +95,12 @@ public static partial class WorldAi
                 if (theaterMove != null && theaterMove.MoveNext())
                 {
                     if (theaterMove.Current is not { } move) return false;
-                    Result = new(state.Revision, unitId, state.AiRandomState, finalRandom,
-                        new[] {new AiCandidate<WorldAiCommand>(move, 1)});
-                    return true;
+                    if (supply.Value?.CanBoard(move)!=false)
+                    {
+                        Result = new(state.Revision, unitId, state.AiRandomState, finalRandom,
+                            new[] {new AiCandidate<WorldAiCommand>(move, 1)});
+                        return true;
+                    }
                 }
                 theaterChecked = true;
             }
@@ -108,9 +112,19 @@ public static partial class WorldAi
                     && rules.LandingOrders.TryGetValue(unitId,out int objective))
                 {
                     using var conditions=rules.Movement.Extensions?.Scripts?.BeginScenarioConditionBatch();
-                    if (CoastalMission(state,unit,rules,supply.Value,objective) is {} order)
+                    if (CoastalMission(state,unit,rules,supply.Value,objective) is {} order && supply.Value?.CanBoard(order)!=false)
                     {
                         Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,[new(order,1)]);
+                        return true;
+                    }
+                }
+                if (eligible && unit.Transport && state.Cells[unit.Cell].Terrain.Sea && state.RegionalSupply &&
+                    RegionalFood.BaseNeed(unit)>0 && unit.Rations<=RegionalFood.Capacity(unit,RegionalFood.Daily(state,unit),false))
+                {
+                    int? goal=rules.LandingOrders.TryGetValue(unit.Id,out int landingSite) ? landingSite : null;
+                    if (supply.Value?.SeekFood(goal) is {} relief)
+                    {
+                        Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,[new(relief,1)]);
                         return true;
                     }
                 }
@@ -120,7 +134,7 @@ public static partial class WorldAi
                 {
                     using var conditions=rules.Movement.Extensions?.Scripts?.BeginScenarioConditionBatch();
                     var city=PlanCityOccupation(state,unit,rules,out bool immediate);
-                    if (city!=null)
+                    if (city!=null && supply.Value?.CanBoard(city.Action)!=false)
                     {
                         if (immediate)
                         {
@@ -169,7 +183,8 @@ public static partial class WorldAi
                     case AiCandidateKind.StrategicAdvance:
                         var strategic = StrategicCandidates(state, unitId, rules,supply.Value);
                         finalRandom = strategic.FinalRandomState;
-                        foreach (var candidate in strategic.Candidates) result.Add(new(candidate.Action, candidate.Score));
+                        foreach (var candidate in strategic.Candidates)
+                            if (supply.Value?.CanBoard(candidate.Action)!=false) result.Add(new(candidate.Action, candidate.Score));
                         break;
                     case AiCandidateKind.Strike:
                         foreach (var candidate in StrikeCandidates(state, unitId, rules))

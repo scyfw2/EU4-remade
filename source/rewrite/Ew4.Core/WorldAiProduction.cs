@@ -218,7 +218,7 @@ public static partial class WorldAi
         bool Coastal(int cell) => Neighbors(cell).Any(i => state.Cells[i].Terrain.Active && state.Cells[i].Terrain.Sea);
         var income = state.RegionalSupply ? new Resources(0,0,0) : WorldTurns.FactionIncome(state, faction, turns);
         long upkeep = state.RegionalSupply ? 0 : WorldTurns.FactionUpkeep(state, faction.Id);
-        var foodBudget = new Lazy<AiFoodBudget>(() => new(state,faction,turns));
+        var foodBudget = new Lazy<AiFoodBudget>(() => new(state,faction,turns,reserveFleetRelief:true));
         bool CanSupply(RecruitmentOffer offer)
         {
             if (state.RegionalSupply) return true; // Evaluated against the recruiting site below.
@@ -261,7 +261,7 @@ public static partial class WorldAi
                 if (projected != null && !ReferenceEquals(projected,relocation))
                 {
                     relocation=projected;
-                    relocatedBudget=new(projected,projected.Factions.First(f => f.Id == faction.Id),turns);
+                    relocatedBudget=new(projected,projected.Factions.First(f => f.Id == faction.Id),turns,reserveFleetRelief:true);
                 }
                 var forecast = projected == null ? foodBudget.Value : relocatedBudget!;
                 var recruit = new UnitState { Combatant=offer.Template!, Support=offer.Support };

@@ -33,7 +33,7 @@ internal sealed partial class AiSupplyRoute
                     || !Movement.CanEnter(Movement.EntryCost(cells[water],cells[beach],direction,ship,movement.Search),ship.FullBudget,true,movement.Search)) continue;
                 long seaTurns=(sailing+ship.FullBudget-1)/ship.FullBudget;
                 if (need>0 && ((decimal)unit.Rations/need<seaTurns ||
-                    !foothold && (decimal)unit.Rations/need<seaTurns+2 && budget.Available(beach)<need)) continue;
+                    !foothold && (decimal)unit.Rations/need<seaTurns+2 && !CanFeed(beach))) continue;
                 // A screened port can still be reached by marching along the same coastline.
                 // Try the outer beaches only after exhausting the immediate approaches.
                 beaches.Add((beach,water,(steps>2 ? 10000L : 0)+30*sailing+20*steps+LandingPriority-score.Value,score.Value));

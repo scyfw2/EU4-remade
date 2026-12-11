@@ -14,7 +14,7 @@ internal sealed class AiFoodBudget
     private readonly RegionalFood.Ledger? opening;
     private readonly Dictionary<int,long> beforeMeals = new();
     internal AiFoodBudget(WorldState world, FactionState faction, WorldTurnRules? turns, UnitState? moving = null,
-        IDictionary<string,long>? unpaidMeals = null)
+        IDictionary<string,long>? unpaidMeals = null, bool reserveFleetRelief = false)
     {
         Ledger = new(world,faction);
         bool over = WorldArmyCapacity.IsOverLimit(world,faction.Id);
@@ -40,7 +40,11 @@ internal sealed class AiFoodBudget
             }
             if (unpaid > 0 && unpaidMeals != null) unpaidMeals[unit.Id] = unpaid;
         }
+        if (reserveFleetRelief) RegionalFood.ReserveFleetRelief(world,faction.Id,Ledger,ConsumptionFactor);
     }
+
+    // Air and ground meals have already been reserved. Emergency ship meals draw next.
+    internal long FleetLoadingStock(int port) => Ledger.Total(Ledger.Group(port));
 
     internal long Available(int cell)
     {
@@ -101,6 +105,7 @@ internal sealed partial class AiSupplyRoute
     private readonly Lazy<IReadOnlyDictionary<int,long>> seaCosts;
     private readonly Lazy<(MovementCell[] Cells, MovementActor Actor)> movementContext;
     private readonly Dictionary<int,long> goals = new();
+    private readonly Lazy<Dictionary<int,long>> relayFood;
     private AiSupplyRoute(WorldState world, UnitState unit, WorldAiRules rules, WorldTurnRules? turns)
     {
         this.world = world; this.unit = unit; this.turns = turns; movement = rules.Movement;
@@ -110,6 +115,7 @@ internal sealed partial class AiSupplyRoute
         budget = new(world,faction,turns,unit);
         need = checked(RegionalFood.BaseNeed(unit)*budget.ConsumptionFactor);
         embarked = world.Cells[unit.Cell].Terrain.Sea;
+        relayFood = new(ForecastRelays);
         supportingLandings = embarked ? LandingRecord.ForFollower(world,unit)
             .Where(m => world.Round-m.FirstRound < LandingRecord.SupportRounds).ToArray() : [];
         occupied = WorldUnitLayers.Surface(world).Where(u => u.Id != unit.Id).Select(u => u.Cell).ToHashSet();
@@ -140,9 +146,9 @@ internal sealed partial class AiSupplyRoute
         result = Enumerable.Repeat(long.MaxValue,map.Count).ToArray();
         var firstTurnPoints = new int[map.Count];
         var queue = new SortedSet<(long Cost,int Cell)>();
-        foreach (var cell in budget.Network.Coverage())
+        foreach (var cell in budget.Network.Coverage().Concat(UseFieldRelief ? relayFood.Value.Keys : Enumerable.Empty<int>()).Distinct())
         {
-            if (occupied.Contains(cell) || cells[cell].Sea && !transport || budget.Available(cell) < need) continue;
+            if (occupied.Contains(cell) || cells[cell].Sea && !transport || !CanFeed(cell)) continue;
             queue.Add((0,cell)); result[cell] = 0;
         }
         while (queue.Count > 0)
@@ -172,7 +178,7 @@ internal sealed partial class AiSupplyRoute
         return travel[transport] = result;
     }
 
-    private long Distance(int cell,bool transport) => budget.Available(cell) >= need ? 0 : Travel(transport)[cell];
+    private long Distance(int cell,bool transport) => CanFeed(cell) ? 0 : Travel(transport)[cell];
 
     private long Risk(int cell,long pack,bool transport)
     {
@@ -210,7 +216,7 @@ internal sealed partial class AiSupplyRoute
             long progress = Distance(unit.Cell,transport)-Distance(cell,transport);
             delta = Math.Clamp(progress*180/Day,-350L,350L);
         }
-        if (embarked && cell != unit.Cell && !world.Cells[cell].Terrain.Sea && budget.Available(cell) >= need)
+        if (embarked && cell != unit.Cell && !world.Cells[cell].Terrain.Sea && CanFeed(cell))
             delta += 35;
         if (unit.Cell == homeCapital && urgent.Contains(unit.Cell) && cell != unit.Cell) delta = Math.Min(0,delta);
         if (world.Cells[cell].Objective || urgent.Contains(cell)) delta = Math.Max(0,delta);
@@ -262,7 +268,7 @@ internal sealed partial class AiSupplyRoute
         // Inland objectives are still ranked by the ordinary strategic pathfinder.
         if (water == long.MaxValue) return goals[cell] = 0;
         long sailTurns = (water+speed-1)/speed;
-        bool supplied = budget.Available(cell) >= need;
+        bool supplied = CanFeed(cell);
         decimal ashore = Math.Min((decimal)unit.Rations/need-sailTurns,RegionalFood.Capacity(unit,need,false)/need);
         long inland = supplied ? 0 : Distance(cell,false);
         long meals = inland == long.MaxValue ? 1 : 1+(inland+Day-1)/Day;

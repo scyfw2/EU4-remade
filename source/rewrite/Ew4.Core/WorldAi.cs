@@ -170,6 +170,7 @@ public static partial class WorldAi
                 ? !WorldUnitLayers.HasSpace(state, unit.Combatant.Profile, unit.Owner, cellId, unit.Id)
                 : (occupied != null ? occupied.ContainsKey(cellId) : state.Units.Any(u => u.Cell == cellId)))) continue;
             var site = state.Cells[cellId];
+            if (supply?.CanBoard(range[cellId])==false) continue;
             var owner = site.Owner == null ? null : state.Factions.Single(f => f.Id == site.Owner);
             var relation = owner?.Id == faction.Id ? AiTerritoryRelation.Owned : owner != null && WorldDiplomacy.Allied(state, owner.Id, faction.Id) ? AiTerritoryRelation.Allied
                 : owner == null || !WorldDiplomacy.Hostile(state, faction.Id, owner.Id, rules.NeutralCamps) ? AiTerritoryRelation.NonAllied : AiTerritoryRelation.Hostile;

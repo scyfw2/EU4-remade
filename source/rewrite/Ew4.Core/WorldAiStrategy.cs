@@ -93,7 +93,7 @@ public static partial class WorldAi
             int reverseSearches = 0;
             var reachable = Movement.Reachable(map, context.Cells, unit.Cell, context.Actor, rules.Movement.Search);
             if (reachable.Count <= 1) continue;
-            var orderedLandings = reachable.Keys.OrderBy(i => i).ToArray();
+            var orderedLandings = reachable.Keys.Where(i=>supply?.CanBoard(reachable[i])!=false).OrderBy(i => i).ToArray();
             var foodAdjustments = new Dictionary<int,long>();
             long FoodAdjustment(int destination)
             {

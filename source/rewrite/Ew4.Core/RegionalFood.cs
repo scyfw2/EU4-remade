@@ -457,7 +457,6 @@ public static partial class RegionalFood
         var map = new HexMap(w.Width,w.Height);
         var protectedCells = army.Select(i => units[i]).Where(u => Officer(u) && !WorldUnitLayers.Air(w,u))
             .SelectMany(u => map.Within(u.Cell,1,true)).ToHashSet();
-        var refill = new SortedSet<(decimal Turns,int Slot,long Need)>();
         var relays = new FieldRelays(w,f.Id,ledger,units);
         int factor = over ? 2 : 1;
         long airNeed = army.Where(i => WorldUnitLayers.Air(w,units[i])).Sum(i => checked(BaseNeed(units[i])*factor));
@@ -475,23 +474,13 @@ public static partial class RegionalFood
             bool sea = w.Cells[u.Cell].Terrain.Sea;
             if (sea && ledger.Net.OpenPort(u.Cell))
                 u = u with { VoyageDays = Math.Max(u.VoyageDays,VoyageCapacityDays(w,u,u.Cell)) };
-            var sources = ledger.Net.Routes(u.Cell).Select(r=>r.Group).ToArray();
-            long bill = need - TakeFromGroups(ledger,sources,need);
+            long bill = need - TakeFromGroups(ledger,ledger.Net.Routes(u.Cell).Select(r=>r.Group),need);
             long fromPack = Math.Min(u.Rations,bill);
             unpaidMeals[i] = bill - fromPack;
-            units[i] = u = u with { Rations = u.Rations-fromPack };
-            if (sources.Length > 0 && need > 0 && u.Rations < Capacity(u,need,sea))
-                refill.Add(((decimal)u.Rations/need,i,need));
+            units[i] = u with { Rations = u.Rations-fromPack };
         }
 
-        foreach (var (_,i,need) in refill)
-        {
-            var u = units[i];
-            long wanted = Math.Min(need,Capacity(u,need,w.Cells[u.Cell].Terrain.Sea)-u.Rations);
-            long added = TakeFromGroups(ledger,ledger.Net.Routes(u.Cell).Select(r=>r.Group),wanted);
-            if (added > 0) units[i] = u with { Rations = u.Rations+added };
-        }
-        relays.FeedShips(army);
+        relays.FeedShips(army, () => RefillPacks(w,ledger,units,troops,factor));
         foreach (int i in troops)
         {
             var u = units[i];

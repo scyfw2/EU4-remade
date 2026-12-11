@@ -85,6 +85,42 @@ internal static class NavalRelayChecks
         var scarce = Tick(World(4,ship with {Cell=0,Rations=0}));
         Check(Find(scarce,ship.Id).Rations==2 && scarce.Cells[0].StoredFood==0 && Find(scarce,ship.Id).HungryTurns==0,
             "four physical food pays the ship's current meal and leaves only two points of stock");
+        WorldState Harbour(long stock,params UnitState[] occupants)
+        {
+            var w = World(stock,occupants);
+            w = w with { Cells = w.Cells.Select((c,i) => c with { Terrain = c.Terrain with { Sea=i<2 } }).ToArray() };
+            return w with { Jurisdictions=TerritorialJurisdictions.Create(w) };
+        }
+        var ashoreTroop = army with { Cell=2,Transport=false,Rations=1 };
+        var inPort = ship with { Cell=0,Rations=0 };
+        foreach (var (stock,fieldPack,cargo,hungry) in new[] { (2,1,0,1),(4,1,0,0),(7,1,3,0),(8,1,4,0),
+            (9,2,4,0),(10,3,4,0),(11,3,5,0) })
+        {
+            var w = Harbour(stock,ashoreTroop,inPort);
+            var budget = new AiFoodBudget(w,w.Factions.Single(f=>f.Id=="winner"),turn);
+            Check(budget.FleetLoadingStock(0)==stock-2,"port forecast deducts the land meal, never the land pack");
+            var settled = Tick(w);
+            Check(Find(settled,army.Id).Rations==fieldPack && Find(settled,ship.Id).Rations==cargo &&
+                Find(settled,ship.Id).HungryTurns==hungry && settled.Cells[0].StoredFood==0,
+                $"shared store {stock}: land meal, ship meal, two sailing days, land pack, then ship cargo");
+        }
+        var peer = inPort with { Id="peer",Cell=1 };
+        var both = Tick(Harbour(6,ashoreTroop,inPort,peer));
+        Check(Find(both,inPort.Id).HungryTurns==0 && Find(both,peer.Id).HungryTurns==0 &&
+            Find(both,inPort.Id).Rations==0 && Find(both,peer.Id).Rations==0,
+            "one ship cannot take reserve food before another can eat");
+        both = Tick(Harbour(10,ashoreTroop,inPort,peer));
+        Check(Find(both,inPort.Id).Rations==2 && Find(both,peer.Id).Rations==2 &&
+            Find(both,army.Id).Rations==1,"both ships receive one day before either receives its second day");
+        var offer = new RecruitmentOffer { Id="frigate",Template=inPort.Combatant,Support=inPort.Support };
+        foreach (int stock in new[] { 10,12 })
+        {
+            var w=Harbour(stock,ashoreTroop,inPort);
+            var f=w.Factions.Single(f=>f.Id=="winner");
+            var budget=new AiFoodBudget(w,f,turn,reserveFleetRelief:true);
+            Check(budget.CanRecruit(w,f,offer,0,0,false)==(stock==12) && w.Cells[0].StoredFood==stock,
+                "recruitment protects next turn's emergency loading without spending the real port store");
+        }
         var justFull = Tick(World(300,ship with {Cell=2,SupplyLoadingRound=1},army with { Cell=3 }));
         Check(Find(justFull,ship.Id).Rations==148 && Find(justFull,ship.Id).SupplyLoadingRound==0 &&
             Find(justFull,army.Id).Rations==8,"a ship already full at turn start resumes relaying without perpetual loading");

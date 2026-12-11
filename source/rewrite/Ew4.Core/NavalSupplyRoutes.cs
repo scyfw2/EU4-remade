@@ -17,6 +17,7 @@ internal sealed class NavalSupplyRoutes
     private readonly ConcurrentDictionary<int,Dictionary<int,(int Parent,int Steps)>> relays = new();
     private readonly ConcurrentDictionary<int,Dictionary<int,(int Parent,int Steps)>> waters = new();
     private readonly ConcurrentDictionary<(int Port,int Speed,MovementRules Rules),Sailing> sailings = new();
+    private readonly ConcurrentDictionary<(int Port,int Speed,MovementRules Rules),Sailing> loadAreas = new();
     private static readonly MovementRules standard = new();
 
     internal static NavalSupplyRoutes For(WorldState world,string owner) =>
@@ -58,6 +59,8 @@ internal sealed class NavalSupplyRoutes
     internal bool Reaches(int source,int target) => map.Distance(source,target)<=4
         && relays.GetOrAdd(source,i=>Delivery(i,false)).ContainsKey(target);
 
+    internal IEnumerable<int> RelayCoverage(int source) => relays.GetOrAdd(source,i=>Delivery(i,false)).Keys;
+
     // Endpoints are included; path runs from the depot to the recipient.
     internal int[] RelayPath(int source,int target)
     {
@@ -75,19 +78,28 @@ internal sealed class NavalSupplyRoutes
     // Reverse Dijkstra packs consecutive sea entries into full sailing days. A blocked or
     // forbidden incoming edge is never traversed backwards as a shortcut. Cost increases
     // monotonically, even when the next entry must wait for a fresh movement budget.
-    private sealed class Sailing(NavalSupplyRoutes routes,int port,int speed,MovementRules rules)
+    private sealed class Sailing
     {
-        private readonly Dictionary<int,long> elapsed=new() { [port]=0 };
-        private readonly SortedSet<(long Cost,int Cell)> frontier=new() { (0,port) };
-        private readonly MovementActor actor=new() {Category="naval",FullBudget=speed,Remaining=speed};
+        private readonly NavalSupplyRoutes routes;
+        private readonly int speed;
+        private readonly MovementRules rules;
+        private readonly Dictionary<int,long> elapsed=new();
+        private readonly SortedSet<(long Cost,int Cell)> frontier=new();
+        private readonly MovementActor actor;
         private long settled=-1;
+        internal Sailing(NavalSupplyRoutes routes,IEnumerable<int> targets,int speed,MovementRules rules)
+        {
+            this.routes=routes; this.speed=speed; this.rules=rules;
+            actor=new() { Category="naval", FullBudget=speed, Remaining=speed };
+            foreach (int cell in targets) { elapsed[cell]=0; frontier.Add((0,cell)); }
+        }
 
         internal long Cost(int target)
         {
-            if (target==port) return 0;
-            if (speed==0) return long.MaxValue;
             lock (frontier)
             {
+                if (elapsed.TryGetValue(target,out long initial) && initial==0) return 0;
+                if (speed==0) return long.MaxValue;
                 while (frontier.Count>0 && (!elapsed.TryGetValue(target,out long known) || known>settled))
                 {
                     var entry=frontier.Min;
@@ -143,7 +155,7 @@ internal sealed class NavalSupplyRoutes
             foreach (int port in group.OrderBy(i=>map.Distance(ship.Cell,i)).ThenBy(i=>i))
             {
                 if (map.Distance(ship.Cell,port)>=shortest) continue;
-                var sailing=sailings.GetOrAdd((port,speed,rules??standard),k=>new(this,k.Port,k.Speed,k.Rules));
+                var sailing=sailings.GetOrAdd((port,speed,rules??standard),k=>new(this,[k.Port],k.Speed,k.Rules));
                 long cost=sailing.Cost(ship.Cell);
                 if (cost>=shortest) continue;
                 shortest=cost;
@@ -156,4 +168,39 @@ internal sealed class NavalSupplyRoutes
     }
 
     internal int? ReturnTurns(UnitState ship,Func<int,bool> funded) => NearestPort(ship,funded)?.Turns;
+
+    internal readonly record struct LoadingPort(int Port,int Turns,int ContactTurns,Func<int,long> Cost,Func<int,long> ContactCost);
+
+    internal LoadingPort? ChooseLoadingPort(UnitState ship,int speed,MovementRules rules,long daily,Func<int,long> supply)
+    {
+        LoadingPort? best=null;
+        (int danger,int stock,long contact,long berth,int port) bestScore=default;
+        // The settlement on the arrival turn can feed the ship before it takes a hunger penalty.
+        long days=ship.Rations/daily;
+        long lastSafeArrival=days+Math.Max(0,3-ship.HungryTurns);
+        var loading=ship.SupplyLoadingRound>0 && ship.SupplyLoadingRound>=world.Round-1
+            ? NearbyPorts(ship.Cell).ToHashSet() : null;
+        foreach (int port in ports.OrderBy(p=>map.Distance(ship.Cell,p)).ThenBy(p=>p))
+        {
+            long stock=supply(port);
+            int stockClass=stock>=3m*daily || stock>daily && loading?.Contains(port)==true ? 0 :
+                stock>=daily ? 1 : stock>0 ? 2 : 3;
+            if (best.HasValue && bestScore.danger==0 && bestScore.stock<stockClass) continue;
+            if (best.HasValue && bestScore.danger==0 && bestScore.stock==stockClass &&
+                map.Distance(ship.Cell,port)-6>bestScore.contact) continue;
+            var key=(port,speed,rules);
+            var area=loadAreas.GetOrAdd(key,k=>new(this,waters.GetOrAdd(k.Port,i=>Delivery(i,true)).Keys,k.Speed,k.Rules));
+            long contact=area.Cost(ship.Cell);
+            if (contact==long.MaxValue) continue;
+            int contactTurns=contact==0 ? 0 : checked((int)((contact-1)/speed+1));
+            var center=sailings.GetOrAdd(key,k=>new(this,[k.Port],k.Speed,k.Rules));
+            long berth=center.Cost(ship.Cell);
+            int turns=berth==long.MaxValue ? contactTurns : berth==0 ? 0 : checked((int)((berth-1)/speed+1));
+            var score=(stock>0 && contactTurns<=lastSafeArrival ? 0 : 1,stockClass,contact,berth,port);
+            if (best.HasValue && score.CompareTo(bestScore)>=0) continue;
+            bestScore=score;
+            best=new(port,turns,contactTurns,center.Cost,area.Cost);
+        }
+        return best;
+    }
 }
