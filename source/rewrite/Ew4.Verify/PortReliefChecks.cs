@@ -78,13 +78,13 @@ internal static class PortReliefChecks
             "only an already accepted ship assignment suspends the starvation clock");
 
         // Exact thresholds for an expedition whose only safe port is behind it.
-        var raidWorld=Sea([(0,0),(20,0)],west with {Cell=5},Patient("raid-patient",19));
+        var raidWorld=Sea([(0,200),(20,0)],west with {Cell=7},Patient("raid-patient",19));
         raidWorld=raidWorld with {Cells=raidWorld.Cells.Select((c,i)=>i==20 ? c with {Owner=basis.Units[0].Owner} : c).ToArray()};
         var vessel=raidWorld.Units[0];
         var sailing=NavalSupplyRoutes.For(raidWorld,unit.Owner);
         var rules=ai.Movement.Search;
-        var direct=NavalVoyage.Find(raidWorld,vessel,15,5,rules,2,1,_=>false,80,new Dictionary<UnitState,long>(),false)!;
-        var raid=NavalVoyage.Find(raidWorld,vessel,15,5,rules,2,1,_=>false,80,new Dictionary<UnitState,long>(),true)!;
+        var direct=NavalVoyage.Find(raidWorld,vessel,15,5,rules,2,1,p=>p==0,80,new Dictionary<UnitState,long>(),false)!;
+        var raid=NavalVoyage.Find(raidWorld,vessel,15,5,rules,2,1,p=>p==0,80,new Dictionary<UnitState,long>(),true)!;
         Check(direct.Route.ReturnPort==0 && raid.Route.RaidPort==20 && raid.Required<direct.Required &&
             raid.Required==5+sailing.SailingTo(vessel,15,rules,2)!.Value.Turns+
             sailing.SailingTo(vessel with {Cell=15},20,rules,2)!.Value.Turns+3,
@@ -98,15 +98,15 @@ internal static class PortReliefChecks
         var mid=Fort("mid",12,12);
         var near=Fort("near",23,7);
         var inbound=west with {Cell=30,Rations=4};
-        var coast=Sea([(0,0)],inbound,near,mid);
+        var coast=Sea([(0,200)],inbound,near,mid);
         coast=coast with {Cells=coast.Cells.Select((c,i)=>i==near.Cell || i==mid.Cell ? c with {Owner=unit.Owner,Terrain=new()} : c).ToArray()};
         var cache=NavalSupplyRoutes.For(coast,unit.Owner);
-        var via=cache.FortReturn(inbound,rules,2,1,_=>false);
+        var via=cache.FortReturn(inbound,rules,2,1,p=>p==0);
         Check(via is {ReturnPort:0,Forts.Count:2} && via.Forts.All(c=>!c.BeforeDelivery && c.Rations>0) &&
             via.Forts.Select(c=>c.FortId).SequenceEqual([near.Id,mid.Id]),"a two-fort return uses each actual store once");
         var rival=west with {Cell=1,Id="returning-peer",ReliefRoute=via};
         var busy=coast with {Units=[inbound,near,mid,rival]};
-        Check(NavalSupplyRoutes.For(busy,unit.Owner).FortReturn(inbound,rules,2,1,_=>false)==null,
+        Check(NavalSupplyRoutes.For(busy,unit.Owner).FortReturn(inbound,rules,2,1,p=>p==0)==null,
             "a second ship cannot promise the fort rations already reserved by the first");
         var sourceCalls=via!.Forts.ToArray();
         var frozen=new NavalReliefRoute(0,null,sourceCalls);
@@ -120,12 +120,91 @@ internal static class PortReliefChecks
             !new NavalReliefRoute(0,null,sourceCalls).Valid(coast.Cells.Count),"invalid destinations, repeated forts or nonpositive cargo reject");
         var refuge=Sea([(0,500),(27,0)],inbound);
         var nearHome=NavalSupplyRoutes.For(refuge,unit.Owner).NearestRefuge(inbound,p=>p==0,rules,2);
-        Check(nearHome?.Port==27,"a distant funded harbour never hides a nearer reachable home port");
+        Check(nearHome?.Port==0,"return rations must cover the farther effective harbour when the nearer owned berth is dry");
+        var donor=Ship("donor",16,12);
+        var landingForce=Patient("landing-force",19,0);
+        var twoHarbours=Sea([(0,200),(17,0)],donor,landingForce);
+        var turns=new WorldTurnRules {Buildings=[new("port",1,new(0,0,0)),new("city",1,new(0,0,0))]};
+        WorldState Settle(WorldState state) =>
+            RegionalFood.Settle(state,state.Factions.Single(f=>f.Id==unit.Owner),turns);
+        var distributed=Settle(twoHarbours);
+        var paid=distributed.Units.Single(u=>u.Id==donor.Id);
+        var helped=distributed.Units.Single(u=>u.Id==landingForce.Id);
+        Check(paid.Rations==10 && helped.Rations==0 && helped.HungryTurns==0 && helped.LastSupplyRound==twoHarbours.Round,
+            "one meal aboard, one for the transport and ten retained for eight turns home plus two spare");
+        var refilled=twoHarbours with {Cells=twoHarbours.Cells.Select((c,i)=>i==17 ? c with {StoredFood=100} : c).ToArray()};
+        var localDonor=donor with {SupplyLoadingRound=0,ReliefRoute=new(0,null,[]),ReliefRecipient=landingForce.Id};
+        var closer=NavalPortForecast.For(refilled,unit.Owner,turns);
+        var newHome=NavalSupplyRoutes.For(refilled,unit.Owner).NearestRefuge(localDonor,p=>closer.CanReplenish(localDonor,p),rules,2);
+        Check(newHome?.Port==17,"a nearer dry berth can become the effective return port when its own stock recovers");
+        var blockedReturn=twoHarbours with {Units=[donor,landingForce,basis.Units[0] with {Cell=8}]};
+        var cutPorts=NavalPortForecast.For(blockedReturn,unit.Owner,turns);
+        Check(NavalSupplyRoutes.For(blockedReturn,unit.Owner).NearestRefuge(donor,p=>cutPorts.CanReplenish(donor,p),rules,2)==null,
+            "cutting the only navigable route to the funded port does not make the dry port a supply destination");
+
+        var helper=donor with {Rations=10,ReliefRoute=new(17,null,[])};
+        var returning=twoHarbours with {Units=[helper]};
+        Check(AiFleetSupply.Plan(returning,helper,ai,turns) is AiMoveCommand {Destination:<16},
+            "a returning ship with a stale dry harbour destination sails toward the stocked port");
+        var inDryPort=Ship("homeward",17,11);
+        var sailingHome=twoHarbours with {Units=[inDryPort]};
+        Check(AiFleetSupply.Plan(sailingHome,inDryPort,ai,turns) is AiMoveCommand {Destination:<17},
+            "a ship at an empty berth leaves while it can afford the nine-turn return plus two spare meals");
+
+        var cruiser=Ship("cruiser",23,20) with {Support=new() {FoodConsumption=10}};
+        bool Admits(WorldState state) => NavalPortForecast.For(state,unit.Owner,turns).CanReplenish(cruiser,30);
+        var exact=Sea([(30,10)],cruiser);
+        Check(!Admits(Sea([(30,0)],cruiser)) && !Admits(Sea([(30,9)],cruiser)) && Admits(exact),
+            "starting with the protected two days, a receipt must replace the port meal and restore two days in the hold");
+        bool EmptyArrival(long production)
+        {
+            var harbour=exact with {Cells=exact.Cells.Select((c,i)=>i==30
+                ? c with {StoredFood=0,IncomeOverride=new(0,0,production)} : c).ToArray()};
+            return NavalPortForecast.For(harbour,unit.Owner,turns).CanReplenish(cruiser,30,0);
+        }
+        Check(!EmptyArrival(19) && EmptyArrival(20),
+            "a ship arriving empty needs two complete days in its hold after at most two port meals");
+        var hungryCrew=Ship("also-waiting",29,0) with {Support=cruiser.Support};
+        var hungryTroop=Patient("garrison",30,0) with {Support=cruiser.Support};
+        Check(!Admits(exact with {Units=[cruiser,hungryCrew]}) && !Admits(exact with {Units=[cruiser,hungryTroop]}),
+            "the arriving ship cannot promise the ten rations owed to a waiting ship or a garrison's meal");
+        Check(exact.Cells[30].StoredFood==10 && exact.Units.Single().Rations==20,
+            "checking admission does not move any real food or units");
+        WorldState Lease(WorldState map,int port,int duration,long cargo)
+        {
+            string host=basis.Units[0].Owner;
+            return map with {
+                Cells=map.Cells.Select((c,i)=>i==port ? c with {Owner=host} : c).ToArray(),
+                Factions=map.Factions.Select(f=>f.Id==unit.Owner
+                    ? f with {Camp="allied",Transit=[new(host,port,duration)],PortCargo=new Dictionary<int,long> {{port,cargo}}}
+                    : f with {Camp="allied"}).ToArray()
+            };
+        }
+        Check(!Admits(Lease(exact,30,10,0)),
+            "port transit grants access but does not grant the port owner's food");
+        Check(Admits(Lease(exact,30,10,10)),
+            "a contracted port with the vessel owner's own cargo can qualify");
+        var lastDay=Lease(exact,30,1,10);
+        var expires=NavalPortForecast.For(lastDay,unit.Owner,turns);
+        Check(expires.CanReplenish(cruiser,30,20,0) && !expires.CanReplenish(cruiser,30,20,1),
+            "a guest can receive a meal on the final contract day, but cannot budget it for a later arrival");
+        var twinPorts=Sea([(0,0),(1,0)],cruiser);
+        twinPorts=twinPorts with {Cells=twinPorts.Cells.Select((c,i)=>i==1 ? c with {IncomeOverride=new(0,0,20)} : c).ToArray()};
+        bool TwoDayBerth(int duration) => NavalPortForecast.For(Lease(twinPorts,0,duration,0),unit.Owner,turns)
+            .CanReplenish(cruiser,0,0,0);
+        Check(!TwoDayBerth(1) && TwoDayBerth(2),
+            "a leased berth cannot count the second day's production after its contract expires");
+        Check(NavalPortForecast.For(twinPorts,unit.Owner,turns).CanReplenish(cruiser,0,0,9),
+            "an owned harbour can use both loading days after a long voyage");
+        var offshoreRequest=Sea([(0,0)],west,first);
+        Check(Plan(Lease(offshoreRequest,0,4,200)).ForShip(west.Id)==null &&
+            Plan(Lease(offshoreRequest,0,10,200)).ForShip(west.Id)?.Route?.ReturnPort==0,
+            "a sortie budgets access until its return to the contracted harbour, including the outward trip");
         var arriving=west with {Cell=29,Rations=0};
         var full=Fort("arrival",26,40);
-        var approach=Sea([(0,0)],arriving,full);
+        var approach=Sea([(0,200)],arriving,full);
         approach=approach with {Cells=approach.Cells.Select((c,i)=>i==full.Cell ? c with {Terrain=new()} : c).ToArray()};
-        var meal=NavalSupplyRoutes.For(approach,unit.Owner).FortReturn(arriving,rules,2,1,_=>false);
+        var meal=NavalSupplyRoutes.For(approach,unit.Owner).FortReturn(arriving,rules,2,1,p=>p==0);
         Check(meal?.Forts.First().Rations>=16,"a fort within immediate contact can pay the empty ship's arrival meal");
         return count;
     }

@@ -59,7 +59,8 @@ public sealed partial class ClientContent
                 Popup = ev.Popup == null ? null : ev.Popup with { Choices = ev.Popup.Choices.Select(c => c with { Effects = c.Effects.Select(Effect).ToArray() }).ToArray() } }).ToArray() };
         world.Validate(); turns.Validate(); upgrades.Validate(); battle.Validate(); ai.Validate();
         foreach (var policy in production.Values) policy.Validate();
-        return start with { Session = start.Session with { World = world }, Rules = rules with { Turns = turns, Battle = battle, Upgrades = upgrades,
-            Recruitment = recruitment, Production = production, Ai = ai } };
+        var movement = rules.Movement with { SupplyTurns = turns };
+        return start with { Session = start.Session with { World = world }, Rules = rules with { Turns = turns, Movement = movement, Battle = battle, Upgrades = upgrades,
+            Recruitment = recruitment, Production = production, Ai = ai with { Movement = movement } } };
     }
 }

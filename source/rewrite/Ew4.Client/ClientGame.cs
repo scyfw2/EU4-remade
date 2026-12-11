@@ -643,7 +643,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
                 ? WorldUnitLayers.HasSpace(world, unit.Combatant.Profile, unit.Owner, c, unit.Id) : !occupied.Contains(c))).ToArray();
             if (world.RegionalSupply && unit.Transport && RegionalFood.Carries(world,unit))
                 foreach(int dest in range)
-                    if(RegionalFood.LandingPreview(world,unit,reachable[dest].Path) is { } load) landings.Add(dest,load);
+                    if(RegionalFood.LandingPreview(world,unit,reachable[dest].Path,current.Rules.Turns) is { } load) landings.Add(dest,load);
         }
         var attackTargets = ready && unit?.Owner == world.ActiveFaction ? AttackTargets(world, unit).ToArray() : [];
         var targets = attackTargets.Select(u => u.Cell).ToArray();
@@ -684,7 +684,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             upgrade = ready && WorldImprovements.CanUpgradeBuilding(world, cell, current.Rules.Upgrades),
             deploy = ready && unit?.Owner == world.ActiveFaction && unit.CommanderId == null && RosterDeployment.IsDeploymentLocation(world, unit),
             districtSupply = RegionalFood.DistrictView(world,current.Session.PlayerFaction,cell),
-            supply = world.RegionalSupply && unit?.Owner == current.Session.PlayerFaction ? RegionalFood.View(world,unit) : null,
+            supply = world.RegionalSupply && unit?.Owner == current.Session.PlayerFaction ? RegionalFood.View(world,unit,current.Rules.Turns) : null,
             unit = unit?.Id, installationOffers, buildingOffers, installations = installationOffers.Where(p => p.quote!.Affordable).Select(p => p.id).ToArray(),
             undo = ready && unit != null && movementHistory.Available(world, unit.Id) != null,
             transport = ready && unit?.Owner == world.ActiveFaction && WorldSupportActions.CanBuyTransport(world, unit.Id, current.Rules.Transport) };

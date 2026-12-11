@@ -320,9 +320,9 @@ public sealed partial class ClientContent
             {
                 Extensions.ValidateVictoryScripts(customVictory);
             }
-            var movement = rules.Movement with { Extensions = Extensions.Bus, Victory = victory };
             var turns = rules.Turns with { Extensions = Extensions.Bus, Victory = victory };
             if (Extensions.Economy.TryGetValue(id, out var economy)) turns = ScenarioEconomy.BuildingRules(turns, economy);
+            var movement = rules.Movement with { Extensions = Extensions.Bus, Victory = victory, SupplyTurns = turns };
             var combat = rules.Battle with { Combat = rules.Battle.Combat with { Extensions = Extensions.Bus }, Victory = victory };
             started = started with { Rules = rules with { Movement = movement, Turns = turns, Battle = combat,
                 Training = rules.Training with { Extensions = Extensions.Bus }, Upgrades = rules.Upgrades with { Extensions = Extensions.Bus },

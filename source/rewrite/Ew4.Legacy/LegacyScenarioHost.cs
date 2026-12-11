@@ -115,7 +115,7 @@ public static class LegacyScenarioHost
         string[] neutral = request.NeutralCamps.Distinct().Order().Select(Camp).ToArray();
         var turns = catalogs.Combat.TurnRules(catalogs.Buildings.TurnRules(battle)) with
             { PlayerCamp = playerCamp, Victory = initialized.Victory, NeutralCamps = neutral, RoundEvents = request.RoundEvents };
-        var movement = new WorldMoveRules { PlayerCamp = playerCamp, Victory = initialized.Victory, NeutralCamps = neutral };
+        var movement = new WorldMoveRules { SupplyTurns = turns, PlayerCamp = playerCamp, Victory = initialized.Victory, NeutralCamps = neutral };
         var combat = catalogs.Combat.BattleRules() with { PlayerCamp = playerCamp, Victory = initialized.Victory, NeutralCamps = neutral };
         var transport = catalogs.Cards.Transport(catalogs.Combat.SkillParameters);
         var ai = LegacyAiCatalog.Rules(catalogs.Combat, movement, transport) with { NeutralCamps = neutral };

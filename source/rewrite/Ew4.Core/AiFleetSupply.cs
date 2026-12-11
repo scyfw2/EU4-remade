@@ -57,13 +57,26 @@ internal static class AiFleetSupply
             return budget.Value.FleetLoadingStock(port)-meals.Total.GetValueOrDefault(group)+meals.Own.GetValueOrDefault((candidate.Id,group));
         }
 
+        var returnPorts=NavalPortForecast.For(world,ship.Owner,turns);
         var destinations=new Dictionary<string,NavalSupplyRoutes.LoadingPort?>(StringComparer.Ordinal);
         NavalSupplyRoutes.LoadingPort? LoadingPort(UnitState candidate,long need)
         {
             if (!destinations.TryGetValue(candidate.Id,out var destination))
             {
-                destination=routes.ChooseLoadingPort(candidate,Speed(candidate,rules.Movement),rules.Movement.Search,need,
-                    p=>PortStock(candidate,p),missions.ForShip(candidate.Id)?.Port);
+                int speed=Speed(candidate,rules.Movement);
+                int? port=missions.ForShip(candidate.Id)?.Port;
+                if (port==null)
+                {
+                    bool OnArrival(int p,int days)
+                    {
+                        // The ship moves into port before settlement pays its arrival meal.
+                        long carried=Math.Max(0,candidate.Rations-checked(Math.Max(0L,days-1L)*need));
+                        return returnPorts.CanReplenish(candidate,p,Math.Min(2*need,carried),Math.Max(0,days-1));
+                    }
+                    port=routes.NearestRefuge(candidate,_=>true,rules.Movement.Search,speed,OnArrival)?.Port;
+                }
+                destination=port is int target ? routes.ChooseLoadingPort(candidate,speed,rules.Movement.Search,need,
+                    p=>PortStock(candidate,p),target) : null;
                 destinations.Add(candidate.Id,destination);
             }
             return destination;
@@ -86,41 +99,47 @@ internal static class AiFleetSupply
         var stop=RequiredStop(ship);
         long daily=checked(RegionalFood.BaseNeed(ship)*factor);
         var returning=assigned==null ? ship.ReliefRoute : null;
-        bool mustReturn=returning!=null && !docked;
-        bool dryBerth=docked && daily>0 && ship.Rations<=2m*daily && PortStock(ship,ship.Cell)<daily;
+        bool dryBerth=docked && daily>0 && !returnPorts.CanReplenish(ship,ship.Cell,Math.Min(2*daily,ship.Rations));
+        bool mustReturn=returning!=null && (!docked || dryBerth);
+        bool shelter=false;
         if (assigned==null && daily>0 && (!docked || dryBerth))
         {
             int speed=Speed(ship,rules.Movement);
             var home=LoadingPort(ship,daily);
-            bool canReachHome=home is {} h && (!dryBerth || PortStock(ship,h.Port)>=daily) &&
-                (ship.Rations/daily>=h.Turns || PortStock(ship,h.Port)>=daily && ship.Rations/daily+1>=h.ContactTurns);
-            bool Funded(int p) => PortStock(ship,p)>=daily;
-            if (!canReachHome && !dryBerth &&
-                routes.NearestRefuge(ship,Funded,rules.Movement.Search,speed) is {} refuge && ship.Rations/daily>=refuge.Turns)
-            {
-                home=routes.ChooseLoadingPort(ship,speed,rules.Movement.Search,daily,p=>PortStock(ship,p),refuge.Port);
-                if (home is {} reachable) { stop=new(ship,reachable,true); canReachHome=true; }
-            }
+            bool canReachHome=home is {} h && (ship.Rations/daily>=h.Turns ||
+                PortStock(ship,h.Port)>=daily && ship.Rations/daily+1>=h.ContactTurns);
+            bool Funded(int p) => returnPorts.CanReplenish(ship,p);
+            bool OnArrival(int p,int days) => world.Cells[p].Owner==ship.Owner ||
+                returnPorts.CanReplenishAt(ship,p,Math.Max(0,days-1));
             bool protectedHome=home is {} destinationPort && ship.Rations/daily>=destinationPort.Turns+2L;
-            if (!protectedHome && returning?.Forts.FirstOrDefault(c=>!c.BeforeDelivery) is {} nextCall)
+            if (!canReachHome || !protectedHome && returning?.Forts.Count>0)
             {
-                var stock=NavalVoyage.FortStocks(world,ship);
-                var fort=stock.Keys.FirstOrDefault(u=>u.Id==nextCall.FortId);
-                bool valid=fort!=null && stock[fort]>0 && (uint)nextCall.Cell<(uint)world.Cells.Count &&
-                    routes.Reaches(fort.Cell,nextCall.Cell) && routes.SailingTo(ship,nextCall.Cell,rules.Movement.Search,speed) is {} leg &&
-                    leg.Turns<=ship.Rations/daily+1;
-                if (valid && SailTo(world,ship,rules.Movement,routes,nextCall.Cell) is {} viaCall)
-                    return viaCall with {ReliefRoute=returning};
-            }
-            if (!canReachHome)
-            {
-                var viaFort=routes.FortReturn(ship,rules.Movement.Search,speed,daily,Funded);
+                // Recheck the complete itinerary when fort stock, the final port or treaty life changes.
+                var viaFort=routes.FortReturn(ship,rules.Movement.Search,speed,daily,Funded,OnArrival);
                 if (viaFort?.Forts.FirstOrDefault() is {} call &&
                     SailTo(world,ship,rules.Movement,routes,call.Cell) is {} detour)
                     return detour with {ReliefRoute=viaFort};
+            }
+            if (!canReachHome)
+            {
+                if (returning?.RaidPort!=null && returning.Forts.FirstOrDefault(c=>!c.BeforeDelivery) is {} booked &&
+                    NavalVoyage.BookedReserve(world,ship,returning,rules.Movement.Search,speed,daily,Funded) is long cost &&
+                    cost<=ship.Rations && SailTo(world,ship,rules.Movement,routes,booked.Cell) is {} visit)
+                    return visit with {ReliefRoute=returning};
                 var assault=RaidingOrder(world,ship,rules,routes,returning?.RaidPort,daily);
                 if (assault!=null) return assault;
-                if (home==null) return new AiHoldCommand(world.Revision,ship.Id);
+                if (home==null)
+                {
+                    // A dry berth is still shelter. Never record it as a completed supply return.
+                    if (docked) return null;
+                    var refuge=routes.NearestRefuge(ship,_=>true,rules.Movement.Search,speed);
+                    if (refuge==null) return new AiHoldCommand(world.Revision,ship.Id);
+                    if (returning==null && ship.Rations/daily>refuge.Value.Turns+2L) return null;
+                    var berth=routes.ChooseLoadingPort(ship,speed,rules.Movement.Search,daily,_=>0,refuge.Value.Port);
+                    if (berth==null) return new AiHoldCommand(world.Revision,ship.Id);
+                    stop=new(ship,berth.Value,true);
+                    shelter=true;
+                }
             }
             if (mustReturn && home is {} destination) stop=new(ship,destination,ship.Rations/daily<=destination.Turns+1L);
         }
@@ -154,8 +173,8 @@ internal static class AiFleetSupply
         {
             if (assigned!=null && stop?.Destination.Port==assigned.Port)
                 return command with {ReliefRecipient=assigned.Recipient,ReliefPort=assigned.Port,ReliefRoute=assigned.Route};
-            bool enteringBerth=!docked && stop!=null && command is AiMoveCommand move && move.Destination==port;
-            return mustReturn || enteringBerth ? command with {ReliefRoute=new NavalReliefRoute(port,null,[])} : command;
+            bool travelingToPort=stop!=null && ship.Cell!=port && command is AiMoveCommand;
+            return !shelter && (mustReturn || travelingToPort) ? command with {ReliefRoute=new NavalReliefRoute(port,null,[])} : command;
         }
         var hold=MarkLoading(new AiHoldCommand(world.Revision,ship.Id));
         if (ship.RemainingMovement<1 || ship.Morale.Effective==-3) return hold;
@@ -182,7 +201,7 @@ internal static class AiFleetSupply
 
     }
 
-    internal static AiUnitPlan CheckOrdinaryOrders(WorldState world,UnitState ship,WorldAiRules rules,AiUnitPlan plan)
+    internal static AiUnitPlan CheckOrdinaryOrders(WorldState world,UnitState ship,WorldAiRules rules,AiUnitPlan plan,WorldTurnRules? turns=null)
     {
         if (!world.RegionalSupply || world.Jurisdictions==null || !world.Cells[ship.Cell].Terrain.Sea ||
             RegionalFood.BaseNeed(ship)==0 || !plan.Candidates.Any(c=>c.Action is AiMoveCommand or AiStrategicCommand)) return plan;
@@ -190,22 +209,32 @@ internal static class AiFleetSupply
         int speed=Speed(ship,rules.Movement);
         var network=SupplyNetwork.For(world,ship.Owner);
         var routes=NavalSupplyRoutes.For(world,ship.Owner);
+        var returnPorts=NavalPortForecast.For(world,ship.Owner,turns);
+        bool Funded(int port) => returnPorts.CanReplenish(ship,port);
+        bool OnArrival(int p,int days) => world.Cells[p].Owner==ship.Owner || returnPorts.CanReplenishAt(ship,p,days);
         var remaining=new List<AiCandidate<WorldAiCommand>>();
         foreach (var candidate in plan.Candidates)
         {
             int target=candidate.Action switch { AiMoveCommand m=>m.Destination,AiStrategicCommand s=>s.Destination,_=>ship.Cell };
             if (target==ship.Cell || !world.Cells[target].Terrain.Sea ||
-                world.Cells[target].BuildingKind=="port" && (network.OpenPort(target) ||
+                world.Cells[target].BuildingKind=="port" && (network.OpenPort(target) &&
+                    returnPorts.CanReplenish(ship,target,ship.Rations) ||
                     world.Cells[target].Owner is {} owner && WorldDiplomacy.Hostile(world,ship.Owner,owner,rules.NeutralCamps)))
             {
                 remaining.Add(candidate);
                 continue;
             }
             var afterMove=ship with { Cell=target,ReliefRoute=null,Rations=Math.Max(0,ship.Rations-daily) };
-            long reserve=NavalVoyage.ProtectedReserve(world,afterMove,_=>false,rules.Movement.Search,speed,dailyNeed:daily);
+            long reserve=NavalVoyage.ProtectedReserve(world,afterMove,Funded,rules.Movement.Search,speed,dailyNeed:daily,eligibleAtArrival:OnArrival);
             if (afterMove.Rations>=reserve) remaining.Add(candidate);
-            else if (routes.FortReturn(afterMove,rules.Movement.Search,speed,daily,_=>false) is {} detour)
+            else if (routes.FortReturn(afterMove,rules.Movement.Search,speed,daily,Funded,OnArrival) is {} detour)
                 remaining.Add(candidate with { Action=candidate.Action with {ReliefRoute=detour} });
+            else if (routes.NearestRefuge(afterMove,Funded,rules.Movement.Search,speed,OnArrival)==null &&
+                routes.NearestRefuge(afterMove,_=>true,rules.Movement.Search,speed) is {} shelter &&
+                afterMove.Rations/daily>=shelter.Turns+2L)
+                // A provisioned ship can fight around a dry harbour. This exception
+                // authorizes a tactical move only; it never releases cargo to a recipient.
+                remaining.Add(candidate);
         }
         if (remaining.Count==0) remaining.Add(new(new AiHoldCommand(world.Revision,ship.Id),0));
         return plan with { Candidates=remaining };

@@ -63,7 +63,7 @@ public static partial class WorldAi
             if (Result != null) return true;
             if (!AdvanceCore()) return false;
             if (!fleetOrder && Result is {} plan && unit.Combatant.Profile.Category=="naval")
-                Result=AiFleetSupply.CheckOrdinaryOrders(state,unit,rules,plan);
+                Result=AiFleetSupply.CheckOrdinaryOrders(state,unit,rules,plan,turnRules);
             return true;
         }
 

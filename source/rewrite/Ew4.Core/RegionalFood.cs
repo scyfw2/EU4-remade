@@ -19,7 +19,9 @@ public static partial class RegionalFood
         return new { mainland = group == ledger.Net.Home, local = ledger.Stock(store), available = ledger.Total(group) };
     }
 
-    public static object View(WorldState w,UnitState u)
+    public static object View(WorldState w,UnitState u) => View(w,u,null);
+
+    public static object View(WorldState w,UnitState u,WorldTurnRules? turns)
     {
         var network = SupplyNetwork.For(w,u.Owner);
         bool sea = w.Cells[u.Cell].Terrain.Sea;
@@ -52,7 +54,7 @@ public static partial class RegionalFood
         long? returnReserve = null;
         int? returnTurns = null;
         long transferable = u.Combatant.ConstructionTurns > 0 ? 0 : u.Rations;
-        var relays = new FieldRelays(w,u.Owner,ledger,w.Units.ToArray());
+        var relays = new FieldRelays(w,u.Owner,ledger,w.Units.ToArray(),turns,mealsPaid:false);
         long relayAvailable = carried ? relays.AvailableAt(u.Cell,u.Id) : 0;
         if (ship)
         {
@@ -139,6 +141,15 @@ public static partial class RegionalFood
             long delta = checked(f.Resources.Food-f.FoodMirror);
             if (delta >= 0) Credit(Net.DepositStore,delta);
             else Take(Net.Home,-delta);
+        }
+        internal Ledger(Ledger source)
+        {
+            Net = source.Net;
+            faction = source.faction;
+            stock = new(source.stock);
+            cargo = new(source.cargo);
+            openCargo = new(source.openCargo);
+            stores = source.stores.ToDictionary(pair => pair.Key,pair => new List<int>(pair.Value));
         }
         internal int Group(int store) => store < 0 && Net.Capital >= 0 ? Net.Home : Net.RegionOfStore(store);
         internal void Credit(int store,long amount)
@@ -343,15 +354,15 @@ public static partial class RegionalFood
     }
 
     public sealed record LandingLoad(long Carried,long Deposited,long Lost,int Port,long Supplied = 0);
-    public static LandingLoad? LandingPreview(WorldState w,UnitState actor,IReadOnlyList<int> path)
+    public static LandingLoad? LandingPreview(WorldState w,UnitState actor,IReadOnlyList<int> path,WorldTurnRules? turns=null)
     {
         if (!w.RegionalSupply || !Carries(w,actor) || path.Count==0 || w.Cells[path[path.Count-1]].Terrain.Sea ||
             !w.Cells[actor.Cell].Terrain.Sea && !path.Any(c=>w.Cells[c].Terrain.Sea)) return null;
-        PlanVoyage(w,actor,path,out _,out _,out _,out var landing,out _);
+        PlanVoyage(w,actor,path,turns,out _,out _,out _,out var landing,out _);
         return landing;
     }
 
-    private static void PlanVoyage(WorldState w,UnitState actor,IReadOnlyList<int> path,out Ledger? ledger,
+    private static void PlanVoyage(WorldState w,UnitState actor,IReadOnlyList<int> path,WorldTurnRules? turns,out Ledger? ledger,
         out long carried,out int days,out LandingLoad? landing,out Dictionary<string,long>? debits)
     {
         int previous=actor.Cell;
@@ -392,23 +403,23 @@ public static partial class RegionalFood
         if (beach < 0 || ledger == null || landing == null || actor.LastSupplyRound == w.Round) return;
         long room = Capacity(actor,need,false)-carried;
         if (room <= 0 || !w.Units.Any(u => u.Owner == actor.Owner && Warship(u) && u.Rations > 0)) return;
-        var relays = new FieldRelays(w,actor.Owner,ledger,w.Units.ToArray());
+        var relays = new FieldRelays(w,actor.Owner,ledger,w.Units.ToArray(),turns,mealsPaid:false);
         debits = new(StringComparer.Ordinal);
         long added = relays.Transfer(beach,room,shipsOnly:true,debits,actor.Id);
         carried += added;
         landing = landing with { Carried=carried, Supplied=added };
     }
 
-    internal static long VoyageRations(WorldState world,UnitState actor,IReadOnlyList<int> path)
+    internal static long VoyageRations(WorldState world,UnitState actor,IReadOnlyList<int> path,WorldTurnRules? turns=null)
     {
-        PlanVoyage(world,actor,path,out _,out long carried,out _,out _,out _);
+        PlanVoyage(world,actor,path,turns,out _,out long carried,out _,out _,out _);
         return carried;
     }
 
-    internal static WorldState Voyage(WorldState before,WorldState after,UnitState actor,IReadOnlyList<int> path)
+    internal static WorldState Voyage(WorldState before,WorldState after,UnitState actor,IReadOnlyList<int> path,WorldTurnRules? turns=null)
     {
         if (!before.RegionalSupply || !Carries(before,actor)) return after;
-        PlanVoyage(before,actor,path,out var ledger,out long carried,out int days,out var load,out var debits);
+        PlanVoyage(before,actor,path,turns,out var ledger,out long carried,out int days,out var load,out var debits);
         if (ledger==null) return after;
         var landing = actor.Landing;
         if (!before.Cells[path[^1]].Terrain.Sea)
@@ -446,6 +457,26 @@ public static partial class RegionalFood
             ledger.Take(ledger.Net.Home,Math.Max(0,ledger.Total(ledger.Net.Home)-cap));
     }
 
+    internal static int[] PayGroundMeals(WorldState w,Ledger ledger,UnitState[] units,IEnumerable<int> army,
+        int factor,Dictionary<int,long>? unpaidMeals = null)
+    {
+        var troops = army.Where(i => Carries(w,units[i])).OrderBy(i => BaseNeed(units[i]) == 0
+            ? decimal.MaxValue : (decimal)units[i].Rations/BaseNeed(units[i])).ToArray();
+        foreach (int i in troops)
+        {
+            var u = units[i];
+            long need = checked(BaseNeed(u)*factor);
+            bool sea = w.Cells[u.Cell].Terrain.Sea;
+            if (sea && ledger.Net.OpenPort(u.Cell))
+                u = u with { VoyageDays = Math.Max(u.VoyageDays,VoyageCapacityDays(w,u,u.Cell)) };
+            long bill = need - TakeFromGroups(ledger,ledger.Net.Routes(u.Cell).Select(r=>r.Group),need);
+            long fromPack = Math.Min(u.Rations,bill);
+            if (unpaidMeals != null) unpaidMeals[i] = bill - fromPack;
+            units[i] = u with { Rations = u.Rations-fromPack };
+        }
+        return troops;
+    }
+
     internal static WorldState Settle(WorldState w, FactionState f, WorldTurnRules rules)
     {
         if (w.Round == 1) return w;
@@ -460,7 +491,7 @@ public static partial class RegionalFood
         var map = new HexMap(w.Width,w.Height);
         var protectedCells = army.Select(i => units[i]).Where(u => Officer(u) && !WorldUnitLayers.Air(w,u))
             .SelectMany(u => map.Within(u.Cell,1,true)).ToHashSet();
-        var relays = new FieldRelays(w,f.Id,ledger,units);
+        var relays = new FieldRelays(w,f.Id,ledger,units,rules,settling:true);
         int factor = over ? 2 : 1;
         long airNeed = army.Where(i => WorldUnitLayers.Air(w,units[i])).Sum(i => checked(BaseNeed(units[i])*factor));
         long airPaid = ledger.Take(ledger.Net.Home,airNeed);
@@ -468,20 +499,7 @@ public static partial class RegionalFood
             { >= .75m => 1, >= .50m => 2, >= .25m => 3, _ => 4 };
 
         var unpaidMeals = new Dictionary<int,long>();
-        var troops = army.Where(i => Carries(w,units[i])).OrderBy(i => BaseNeed(units[i]) == 0
-            ? decimal.MaxValue : (decimal)units[i].Rations/BaseNeed(units[i])).ToArray();
-        foreach (int i in troops)
-        {
-            var u = units[i];
-            long need = checked(BaseNeed(u)*factor);
-            bool sea = w.Cells[u.Cell].Terrain.Sea;
-            if (sea && ledger.Net.OpenPort(u.Cell))
-                u = u with { VoyageDays = Math.Max(u.VoyageDays,VoyageCapacityDays(w,u,u.Cell)) };
-            long bill = need - TakeFromGroups(ledger,ledger.Net.Routes(u.Cell).Select(r=>r.Group),need);
-            long fromPack = Math.Min(u.Rations,bill);
-            unpaidMeals[i] = bill - fromPack;
-            units[i] = u with { Rations = u.Rations-fromPack };
-        }
+        var troops = PayGroundMeals(w,ledger,units,army,factor,unpaidMeals);
 
         relays.FeedShips(army, () => RefillPacks(w,ledger,units,troops,factor));
         foreach (int i in troops)

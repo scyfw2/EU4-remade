@@ -39,7 +39,7 @@ internal sealed partial class AiSupplyRoute
             var other = units[i];
             units[i] = other with { Rations=Math.Max(0,other.Rations-unpaid.GetValueOrDefault(other.Id)) };
         }
-        var field = new RegionalFood.FieldRelays(world,unit.Owner,meals.Ledger,units);
+        var field = new RegionalFood.FieldRelays(world,unit.Owner,meals.Ledger,units,turns);
         field.FeedShips(army,() => RegionalFood.RefillPacks(world,meals.Ledger,units,army,meals.ConsumptionFactor));
         decimal ourDays = (decimal)unit.Rations/RegionalFood.BaseNeed(unit);
         foreach (int i in carriers)
@@ -82,7 +82,7 @@ internal sealed partial class AiSupplyRoute
     {
         if (embarked || need==0 || !world.Cells[leg.Cell].Terrain.Sea || unit.Rations>2*need) return true;
         if (departures.TryGetValue(leg.Cell,out bool permitted)) return permitted;
-        long cargo=RegionalFood.VoyageRations(world,unit with {Transport=true},leg.Path);
+        long cargo=RegionalFood.VoyageRations(world,unit with {Transport=true},leg.Path,turns);
         bool funded=cargo>2*need || budget.Available(leg.Cell)+relayFood.Value.GetValueOrDefault(leg.Cell)>=need;
         if (!funded)
         {

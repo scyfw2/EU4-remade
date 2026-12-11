@@ -67,8 +67,8 @@ internal static class NavalRelayChecks
         var acrossLand = Tick(isthmus);
         Check(Find(acrossLand,stranded.Id).Rations==0,"naval distress cargo cannot cross an intervening strip of land");
         var emptyPort = Tick(World(0,ship,army));
-        Check(Find(emptyPort,ship.Id).Rations==148 && Find(emptyPort,army.Id).Rations==8,
-            "an accessible empty port remains a possible destination for the protected return rations");
+        Check(Find(emptyPort,ship.Id).Rations==158 && Find(emptyPort,army.Id).HungryTurns==1,
+            "being able to berth at a dry port does not release the ship's reserves for another unit");
         var homeless = World(0,ship,army);
         homeless = Tick(homeless with { Cells=homeless.Cells.Select((c,i)=>i==0?c with { Owner="loser" }:c).ToArray() });
         Check(Find(homeless,ship.Id).Rations==158 && Find(homeless,army.Id).HungryTurns==1,
@@ -220,10 +220,10 @@ internal static class NavalRelayChecks
         var dry = Tick(World(0,calling with {Rations=100},stocked with {Rations=0}));
         Check(Find(dry,calling.Id).Rations==98 && Find(dry,stocked.Id).Rations==0,
             "a failed fort call cannot fund itself by immediately unloading the same tender");
-        var passing = Tick(World(0,ship with {ReliefRoute=new(0,null,[])},fort));
+        var passing = Tick(World(300,ship with {ReliefRoute=new(0,null,[])},fort));
         Check(Find(passing,fort.Id).Rations==100 && Find(passing,ship.Id).Rations==58,
             "a returning ship can still relay true surplus to an unrelated coastal fort");
-        var restricted = World(0,ship,army);
+        var restricted = World(300,ship,army);
         long locked = 2L*(2+NavalSupplyRoutes.For(restricted,ship.Owner).ReturnTurns(ship,_=>false)!.Value);
         var partialCargo = Tick(restricted with {Units=[ship with {Rations=locked+5,ReliefRecipient=army.Id,
             ReliefRoute=new(0,null,[])},army]});

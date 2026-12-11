@@ -2102,7 +2102,7 @@ function supplyRows(s) {
         const destination = s.raidPortName ? "夺取 " + cityLabelText(s.raidPortName, s.raidPort, state.map, settings.cityLanguage) : "返港";
         const stop = s.fortLoad != null ? " · 要塞计划领粮 " + s.fortLoad : "";
         rows.push(row(destination + stop + " · 航程预留 " + s.returnReserve));
-      } else rows.push(row(s.returnTurns == null ? "无可达港口 · 保留舰粮" : "返港 " + s.returnTurns + " 回合 · 预留 " + s.returnReserve));
+      } else rows.push(row(s.returnTurns == null ? "无可补粮的返航港 · 保留舰粮" : "返航补给港 " + s.returnTurns + " 回合 · 预留 " + s.returnReserve));
     }
     rows.push(row(s.loading ? "本回合装粮中，暂停中转" : "可中转 " + s.transferable + " · 通路最多 4 格"));
     return rows;

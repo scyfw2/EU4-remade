@@ -11,9 +11,10 @@ internal sealed partial class NavalSupplyRoutes
     private readonly ConcurrentDictionary<(int Fort,int Speed,string Profile,MovementRules Rules),Func<int,Destination?>> fortApproaches=new();
     private readonly ConcurrentDictionary<(int Port,int Speed,int Min,int Max,string Profile,MovementRules Rules),Func<int,Destination?>> raidApproaches=new();
 
-    // Physical safety is the nearest reachable home harbour even when its current
-    // warehouse is dry. A contracted harbour qualifies if no owned harbour is reachable.
-    internal Destination? NearestRefuge(UnitState ship,Func<int,bool> funded,MovementRules rules,int speed)
+    // An accessible berth can shelter a ship without being able to replenish it.
+    // Only an effective port can shorten the voyage a relief ship must reserve.
+    internal Destination? NearestRefuge(UnitState ship,Func<int,bool> canReplenish,MovementRules rules,int speed,
+        Func<int,int,bool>? onArrival=null)
     {
         foreach (var group in ports.GroupBy(p=>world.Cells[p].Owner==ship.Owner).OrderByDescending(g=>g.Key))
         {
@@ -21,9 +22,10 @@ internal sealed partial class NavalSupplyRoutes
             long shortest=long.MaxValue;
             foreach (int port in group.OrderBy(p=>map.Distance(ship.Cell,p)).ThenBy(p=>p))
             {
-                if (map.Distance(ship.Cell,port)>shortest || SailingTo(ship,port,rules,speed) is not {} route) continue;
+                if (map.Distance(ship.Cell,port)>=shortest || !canReplenish(port) ||
+                    SailingTo(ship,port,rules,speed) is not {} route) continue;
                 long cost=route.Cost(ship.Cell);
-                if (cost<shortest || cost==shortest && best.HasValue && funded(port) && !funded(best.Value.Port))
+                if (cost<shortest && (onArrival==null || onArrival(port,route.Turns)))
                 { shortest=cost; best=route; }
             }
             if (best!=null) return best;
@@ -74,11 +76,12 @@ internal sealed partial class NavalSupplyRoutes
         return best;
     }
 
-    internal NavalReliefRoute? FortReturn(UnitState ship,MovementRules rules,int speed,long daily,Func<int,bool> funded)
+    internal NavalReliefRoute? FortReturn(UnitState ship,MovementRules rules,int speed,long daily,Func<int,bool> funded,
+        Func<int,int,bool>? eligibleAtArrival=null)
     {
         if (daily<=0) return null;
         var stocks=NavalVoyage.FortStocks(world,ship);
-        return NavalVoyage.Find(world,ship,null,0,rules,speed,daily,funded,ship.Rations,stocks,false)?.Route is {Forts.Count:>0} itinerary
+        return NavalVoyage.Find(world,ship,null,0,rules,speed,daily,funded,ship.Rations,stocks,false,eligibleAtArrival:eligibleAtArrival)?.Route is {Forts.Count:>0} itinerary
             ? itinerary : null;
     }
 }

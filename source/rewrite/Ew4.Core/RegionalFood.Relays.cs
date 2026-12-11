@@ -28,16 +28,22 @@ public static partial class RegionalFood
         private readonly int[] donors;
         private readonly NavalSupplyRoutes routes;
         private readonly int dailyFactor;
+        private readonly Lazy<NavalPortForecast> returnPorts;
+        private static readonly MovementRules standardMovement=new();
+        private readonly int settlementOffset;
         private List<(int Ship,NavalFortCall Call,long Unpaid)>? fortVisits;
         private readonly Dictionary<string,UnitState>? missions;
 
-        internal FieldRelays(WorldState world, string owner, Ledger ledger, UnitState[] units)
+        internal FieldRelays(WorldState world, string owner, Ledger ledger, UnitState[] units,
+            WorldTurnRules? turns=null,bool mealsPaid=true,bool settling=false)
         {
             this.world = world;
             this.ledger = ledger;
             this.units = units;
+            settlementOffset=settling ? 1 : 0;
             routes = NavalSupplyRoutes.For(world, owner);
             dailyFactor = WorldArmyCapacity.IsOverLimit(world,owner) ? 2 : 1;
+            returnPorts=new(()=>NavalPortForecast.ForSettlement(world,owner,ledger,units,turns,mealsPaid));
             if (units.Any(u => u.Owner == owner && u.ReliefRecipient != null))
             {
                 var targets = units.Where(u => u.Owner == owner && u.ReliefRecipient != null)
@@ -51,9 +57,14 @@ public static partial class RegionalFood
         }
 
         internal bool Funded(int port) => ledger.Total(ledger.Group(port)) > 0;
-        internal int? ReturnTurns(UnitState ship) => routes.ReturnTurns(ship,Funded);
+        private bool OpenOnArrival(UnitState ship,int port,int days) => world.Cells[port].Owner==ship.Owner ||
+            returnPorts.Value.CanReplenishAt(ship,port,checked(Math.Max(0,days-1)+settlementOffset));
+        internal int? ReturnTurns(UnitState ship) => routes.NearestRefuge(ship,p=>returnPorts.Value.CanReplenish(ship,p),
+            standardMovement,Math.Max(0,ship.ExtensionMovementLimit??ship.Combatant.Profile.Movement),
+            (p,days)=>OpenOnArrival(ship,p,days))?.Turns;
         internal long ReturnReserve(UnitState ship) =>
-            NavalVoyage.ProtectedReserve(world,ship,Funded,currentUnits:units,dailyNeed:checked(BaseNeed(ship)*dailyFactor));
+            NavalVoyage.ProtectedReserve(world,ship,p=>returnPorts.Value.CanReplenish(ship,p),
+                currentUnits:units,dailyNeed:checked(BaseNeed(ship)*dailyFactor),eligibleAtArrival:(p,days)=>OpenOnArrival(ship,p,days));
         internal long Available(UnitState donor,long? protectedReserve = null)
         {
             if (donor.Combatant.ConstructionTurns > 0) return 0;
@@ -116,7 +127,7 @@ public static partial class RegionalFood
             return added;
         }
 
-        internal void FeedShips(IEnumerable<int> slots, Action? refillPacks)
+        internal void FeedShips(IEnumerable<int> slots, Action? refillPacks, int forecastShip = -1, int forecastPort = -1)
         {
             var titles = world.Commanders.ToDictionary(c => c.Id,c => c.Title.Level);
             var loads = new List<(int Slot,long Daily,long Target,int[] Groups)>();
@@ -137,7 +148,10 @@ public static partial class RegionalFood
                 long afterMeal = Math.Max(0,ship.Rations-daily);
                 long paid = 0;
                 // A full escort can use its stores for an operation before it needs to reload.
-                long mission = MissionCargo(ship,out var recipient);
+                // A coverage forecast includes every other vessel currently waiting for food.
+                // It never books or executes another rescue while forecasting the port queue.
+                UnitState? recipient = null;
+                long mission = forecastShip < 0 ? MissionCargo(ship,out recipient) : 0;
                 bool onStation = recipient != null && mission > 0 && ship.Combatant.ConstructionTurns == 0 &&
                     DockedCall(ship) == null && ship.SupplyLoadingRound != world.Round && (Warship(recipient)
                         ? routes.ReachesAtSea(ship.Cell,recipient.Cell) && afterMeal - mission >= ReturnReserve(ship)
@@ -145,7 +159,8 @@ public static partial class RegionalFood
                           afterMeal - checked(BaseNeed(recipient)*dailyFactor) >= ReturnReserve(ship));
                 if (ship.Rations < capacity && !onStation)
                 {
-                    var ports = routes.NearbyPorts(ship.Cell).Where(Funded).ToArray();
+                    var ports = i == forecastShip ? (Funded(forecastPort) ? [forecastPort] : Array.Empty<int>())
+                        : routes.NearbyPorts(ship.Cell).Where(Funded).ToArray();
                     bool atCenter = ports.Contains(ship.Cell);
                     if (ports.Length > 0)
                     {
@@ -158,7 +173,7 @@ public static partial class RegionalFood
                 }
                 if (DockedCall(ship) is {} call)
                     (fortVisits ??= new()).Add((i,call,unpaid-paid));
-                if (unpaid > paid && missions?.ContainsKey(ship.Id) == true && HungerConfused(ship) &&
+                if (forecastShip < 0 && unpaid > paid && missions?.ContainsKey(ship.Id) == true && HungerConfused(ship) &&
                     ship.LastSupplyRound != world.Round)
                     distress.Add((i,unpaid-paid,daily));
                 int hunger = unpaid == paid ? 0 : Math.Min(3,ship.HungryTurns + 1);

@@ -53,6 +53,7 @@ public static partial class ConquestEditorEdits
             movement = movement with { Victory = movement.Victory with { Custom = v } };
             combat = combat with { Victory = combat.Victory with { Custom = v } };
         }
+        movement = movement with { SupplyTurns = turns };
         return game with
         {
             Rules = rules with

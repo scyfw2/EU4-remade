@@ -100,7 +100,7 @@ public static partial class WorldAi
                 if (supply == null) return 0;
                 if (!foodAdjustments.TryGetValue(destination,out long score))
                 {
-                    long carried = mover.Transport ? RegionalFood.VoyageRations(state,mover,reachable[destination].Path) : mover.Rations;
+                    long carried = mover.Transport ? RegionalFood.VoyageRations(state,mover,reachable[destination].Path,rules.Movement.SupplyTurns) : mover.Rations;
                     foodAdjustments[destination] = score = supply.Adjustment(destination,purchase,carried);
                 }
                 return score;

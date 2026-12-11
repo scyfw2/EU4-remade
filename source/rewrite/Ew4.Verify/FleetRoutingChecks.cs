@@ -166,7 +166,8 @@ internal static class FleetRoutingChecks
             StoredFood=i==0 ? 500 : 0 }).ToArray();
         var raider=ship with {Cell=14,Rations=1,Combatant=ship.Combatant with
             {Profile=ship.Combatant.Profile with {DamageMultipliers=new Dictionary<string,float>{{"naval",1}}}}};
-        var islandSea=world with {Width=ocean.Length,Cells=ocean,Units=[raider]};
+        var islandSea=world with {Width=ocean.Length,Cells=ocean,Units=[raider],
+            Factions=world.Factions.Select(f=>f.Id==foe.Owner ? f with {PortCargo=new Dictionary<int,long> {{15,100}}}:f).ToArray()};
         islandSea=islandSea with {Jurisdictions=TerritorialJurisdictions.FromAssignments(islandSea,Enumerable.Repeat(-1,ocean.Length).ToArray())};
         var raid=WorldAi.PlanUnit(islandSea,raider.Id,ai);
         Check(raid.Candidates.Single().Action is AiMoveCommand {Destination:15,ReliefRoute.RaidPort:15},
@@ -174,6 +175,10 @@ internal static class FleetRoutingChecks
         var taken=WorldAi.ExecuteUnit(islandSea,raid,ai,battle).State;
         Check(taken.Cells[15].Owner==raider.Owner && taken.Units.Single(u=>u.Id==raider.Id).ReliefRoute==null,
             "normal movement captures the port and completes the assault order");
+        var defenderSupplies=new RegionalFood.Ledger(islandSea,islandSea.Factions.Single(f=>f.Id==foe.Owner));
+        Check(defenderSupplies.Stock(15)==100 &&
+            !NavalPortForecast.For(taken,raider.Owner,turns).CanReplenish(taken.Units.Single(),15),
+            "capturing the harbour does not make the previous owner's private cargo available to the raider");
         var dryDock=islandSea with {Cells=ocean.Select((c,i)=>i==14 ? c with {Owner=raider.Owner,BuildingKind="port",BuildingLevel=1} : c).ToArray()};
         Check(WorldAi.PlanUnit(dryDock,raider.Id,ai).Candidates.Single().Action is AiMoveCommand {Destination:15,ReliefRoute.RaidPort:15},
             "a ship on its last meal in a dry home berth can still seize a neighboring port");
@@ -183,7 +188,10 @@ internal static class FleetRoutingChecks
         var passing=islandSea with {Units=[viaFort,fort],Cells=ocean.Select((c,i)=>i==11 ? c with {Terrain=new()} : c).ToArray()};
         var waypoint=WorldAi.PlanUnit(passing,viaFort.Id,ai);
         Check(waypoint.Candidates.Single().Action is AiHoldCommand {ReliefRoute.RaidPort:15},
-            "the tender stops at its reserved fort before continuing its post-delivery assault");
+            $"the tender stops at its reserved fort before continuing its post-delivery assault (got {waypoint.Candidates.Single().Action})");
+        var dryStop=passing with {Units=[viaFort,fort with {Rations=0}]};
+        Check(WorldAi.PlanUnit(dryStop,viaFort.Id,ai).Candidates.Single().Action is AiMoveCommand {Destination:15},
+            "an exhausted fort cannot indefinitely hold a ship on its way to an enemy harbour");
         passing=WorldAi.ExecuteUnit(passing,waypoint,ai,battle).State;
         passing=RegionalFood.Settle(passing,passing.Factions.Single(f=>f.Id==raider.Owner),turns);
         Check(passing.Units.Single(u=>u.Id==viaFort.Id) is {Rations:5,ReliefRoute.Forts.Count:0},

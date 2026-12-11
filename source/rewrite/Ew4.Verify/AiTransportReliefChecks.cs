@@ -20,7 +20,8 @@ internal static class AiTransportReliefChecks
             Combatant=convoy.Combatant with {Profile=convoy.Combatant.Profile with {Id="blue.frigate",Category="naval"}}};
         var cells=Enumerable.Range(0,22).Select(i=>new CellState {Owner=i<20?convoy.Owner:"loser",
             Terrain=new(){Sea=i<20},BuildingKind=i==0?"port":i==20?"city":null,BuildingLevel=i is 0 or 20?1:0}).ToArray();
-        var w=basis with {Width=cells.Length,Height=1,Cells=cells,Units=[ship,convoy],Round=3,
+        var supplyCoast=cells.Select((c,i)=>i==0?c with {StoredFood=80}:c).ToArray();
+        var w=basis with {Width=cells.Length,Height=1,Cells=supplyCoast,Units=[ship,convoy],Round=3,
             Factions=basis.Factions.Select(f=>f with {SupplyCapital=f.Id==convoy.Owner?0:20}).ToArray(),
             FoodRelayRules=true,PersistedSupplyStores=true,RegionalSupply=true};
         w=w with {Jurisdictions=TerritorialJurisdictions.Create(w)};
@@ -93,7 +94,7 @@ internal static class AiTransportReliefChecks
             noSail.Candidates.All(c=>c.Action is not AiStrategicCommand s || !dry.Cells[s.Destination].Terrain.Sea),
             "a hungry unit cannot embark into empty water via its old fixed objective or its normal candidates");
         Check(Boards(dry with {Units=[starved,ship with {Cell=12}],Cells=coast.Select((c,i)=>i==17
-            ?c with {BuildingKind="port",BuildingLevel=1}:c).ToArray()}),"the convoy may embark into a real ship relay");
+            ?c with {BuildingKind="port",BuildingLevel=1,StoredFood=80}:c).ToArray()}),"the convoy may embark into a real ship relay");
         var dockside=dry with {Cells=coast.Select((c,i)=>i==10?c with {BuildingKind="port",BuildingLevel=1,StoredFood=50}:c).ToArray()};
         Check(Boards(dockside),"full physical loading at a funded port permits departure");
         var strait=dry with {Cells=coast.Select((c,i)=>i==11?c with {Terrain=c.Terrain with {Sea=false},Owner="loser",

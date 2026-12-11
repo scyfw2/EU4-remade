@@ -23,7 +23,7 @@ public sealed record NavalReliefRoute(int? ReturnPort,int? RaidPort,IReadOnlyLis
 internal static class NavalVoyage
 {
     private static readonly MovementRules standard=new();
-    internal sealed record Plan(long Required,int Arrival,NavalReliefRoute Route);
+    internal sealed record Plan(long Required,int Arrival,NavalReliefRoute Route,int DockingDays);
     private sealed record Leg(long Burn,UnitState? Fort,int Cell,long Offered,bool Before);
     private sealed record State(int Cell,bool Delivered,int Days,int Arrival,long Fuel,Leg[] Legs);
 
@@ -37,7 +37,7 @@ internal static class NavalVoyage
     }
 
     internal static long ProtectedReserve(WorldState w,UnitState ship,Func<int,bool> funded,MovementRules? rules=null,int? speed=null,
-        IReadOnlyList<UnitState>? currentUnits=null,long? dailyNeed=null)
+        IReadOnlyList<UnitState>? currentUnits=null,long? dailyNeed=null,Func<int,int,bool>? eligibleAtArrival=null)
     {
         var routes=NavalSupplyRoutes.For(w,ship.Owner);
         long capacity=RegionalFood.ShipCapacity(ship);
@@ -45,9 +45,17 @@ internal static class NavalVoyage
         if (daily==0) return 0;
         rules??=standard;
         int moves=Math.Max(0,speed??ship.ExtensionMovementLimit??ship.Combatant.Profile.Movement);
-        var home=routes.NearestRefuge(ship,funded,rules,moves);
+        var home=routes.NearestRefuge(ship,funded,rules,moves,eligibleAtArrival);
         long safe=home is {} h ? Math.Min(capacity,checked((h.Turns+2L)*daily)) : capacity;
         if (ship.ReliefRoute is not {} route || route.Forts.Count==0 && route.RaidPort==null) return safe;
+        return BookedReserve(w,ship,route,rules,moves,daily,funded,currentUnits,eligibleAtArrival) ?? safe;
+    }
+
+    internal static long? BookedReserve(WorldState w,UnitState ship,NavalReliefRoute route,MovementRules rules,
+        int moves,long daily,Func<int,bool> funded,IReadOnlyList<UnitState>? currentUnits=null,Func<int,int,bool>? eligibleAtArrival=null)
+    {
+        var routes=NavalSupplyRoutes.For(w,ship.Owner);
+        long capacity=RegionalFood.ShipCapacity(ship);
         // A delivery can use only its return itinerary. Outbound fort cargo that has
         // not arrived in the hold cannot fund a transfer to a different passing unit.
         var calls=route.Forts.Where(c=>!c.BeforeDelivery).ToArray();
@@ -57,28 +65,33 @@ internal static class NavalVoyage
         foreach (var call in calls)
         {
             var fort=stocks?.Keys.FirstOrDefault(u=>u.Id==call.FortId);
-            if (fort==null || (uint)call.Cell>=(uint)w.Cells.Count || !routes.Reaches(fort.Cell,call.Cell) ||
-                routes.SailingTo(vessel,call.Cell,rules,moves) is not {} leg) return safe;
+            if (fort==null || stocks![fort]<=0 || (uint)call.Cell>=(uint)w.Cells.Count || !routes.Reaches(fort.Cell,call.Cell) ||
+                routes.SailingTo(vessel,call.Cell,rules,moves) is not {} leg) return null;
             visits.Add((Math.Max(1,leg.Turns),Math.Min(call.Rations,stocks![fort])));
             vessel=vessel with {Cell=call.Cell};
         }
+        int daysViaForts=visits.Sum(v=>v.Turns);
         long required;
-        if (route.RaidPort is {} port && routes.RaidApproach(vessel,port,rules,moves) is {} raid)
+        if (route.RaidPort is {} port)
+        {
+            if (routes.RaidApproach(vessel,port,rules,moves) is not {} raid) return null;
             required=checked((raid.Turns+(raid.Port==port ? 3L : 4L))*daily);
-        else if (routes.NearestRefuge(vessel,funded,rules,moves) is {} back)
+        }
+        else if (routes.NearestRefuge(vessel,funded,rules,moves,
+            eligibleAtArrival==null ? null : (p,days)=>eligibleAtArrival(p,checked(daysViaForts+days))) is {} back)
             required=checked((back.Turns+2L)*daily);
-        else return safe;
+        else return null;
         for (int i=visits.Count-1;i>=0;i--)
         {
-            if (required>capacity) return safe;
+            if (required>capacity) return null;
             var (turns,credit)=visits[i];
             required=Math.Max(checked((turns-1L)*daily),checked(turns*daily+required-credit));
         }
-        return Math.Min(capacity,required);
+        return required<=capacity ? required : null;
     }
 
     internal static Plan? Find(WorldState w,UnitState ship,int? station,long cargo,MovementRules rules,int speed,long daily,
-        Func<int,bool> funded,long startingStock,IReadOnlyDictionary<UnitState,long> stocks,bool raid,int horizon=int.MaxValue)
+        Func<int,bool> funded,long startingStock,IReadOnlyDictionary<UnitState,long> stocks,bool raid,int horizon=int.MaxValue,Func<int,int,bool>? eligibleAtArrival=null)
     {
         long capacity=RegionalFood.ShipCapacity(ship);
         var routes=NavalSupplyRoutes.For(w,ship.Owner);
@@ -105,7 +118,8 @@ internal static class NavalVoyage
                     port=null; enemy=attack.Port;
                     travel=checked(attack.Route.Turns+(attack.Route.Port==attack.Port ? 0 : 1));
                 }
-                else if (!raid && routes.NearestRefuge(vessel,funded,rules,speed) is {} home)
+                else if (!raid && routes.NearestRefuge(vessel,funded,rules,speed,
+                    eligibleAtArrival==null ? null : (p,days)=>eligibleAtArrival(p,checked(state.Days+days))) is {} home)
                 { port=home.Port; travel=home.Turns; }
                 else { port=null; travel=-1; }
                 if (travel>=0)
@@ -113,7 +127,7 @@ internal static class NavalVoyage
                     long exit=checked((travel+(raid ? 3L : 2L))*daily);
                     if (exit<=state.Fuel && state.Days+travel<bestDays)
                     {
-                        best=Price(state,exit,port,enemy);
+                        best=Price(state,exit,port,enemy,checked(state.Days+travel));
                         bestDays=state.Days+travel;
                         if (state.Legs.All(l=>l.Fort==null)) return best;
                         continue;
@@ -159,7 +173,7 @@ internal static class NavalVoyage
             queue.Add((next.Days,sequence++,next));
         }
 
-        Plan Price(State state,long exit,int? port,int? enemy)
+        Plan Price(State state,long exit,int? port,int? enemy,int dockingDays)
         {
             var legs=state.Legs;
             var after=new long[legs.Length];
@@ -183,7 +197,7 @@ internal static class NavalVoyage
                 calls.Add(new(step.Fort.Id,step.Cell,draw,step.Before));
                 fuel=checked(fuel+draw);
             }
-            return new(required,state.Arrival,new(port,enemy,calls));
+            return new(required,state.Arrival,new(port,enemy,calls),dockingDays);
         }
     }
 }

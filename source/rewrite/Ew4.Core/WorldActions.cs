@@ -37,6 +37,7 @@ public sealed record WorldMoveRules
 {
     public RuleEventBus? Extensions { get; init; }
     public MovementRules Search { get; init; } = new();
+    public WorldTurnRules? SupplyTurns { get; init; }
     public TerritoryMoveRules Territory { get; init; } = new();
     public bool SpendAllMovement { get; init; } = true;
     public string? PlayerCamp { get; init; }
@@ -362,7 +363,7 @@ public static class WorldActions
         var next = projection ? PlanningScope.ProjectMovement(state, unit, destination, moved.RemainingMovement, claimed, ownership)
             : state with { Cells = claimed, Units = FrozenWorldUnits.Replace(state.Units, unitId, moved),
                 Revision = checked(state.Revision + 1) };
-        next = RegionalFood.Voyage(state,next,unit,reachable.Path);
+        next = RegionalFood.Voyage(state,next,unit,reachable.Path,rules.SupplyTurns);
         next = CommandOrders.SitesChanged(state, next);
         if (rules.Extensions?.OrdersEnabled == true) next = CommandOrders.AfterMovement(state, next, unit, reachable.Path, rules.Extensions);
         next = ScenarioBattleFacts.Captured(state, next, faction.Id, ownership.Changed);
