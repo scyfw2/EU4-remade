@@ -86,11 +86,6 @@ def simulate_rounds(api, token, state, rounds=1, checkpoints=False):
 
 
 def check_strategic_sites(view, countries):
-    def hex_distance(left, right):
-        row1, col1 = divmod(left, view['width'])
-        row2, col2 = divmod(right, view['width'])
-        dq, dr = col2 - row2//2 - (col1 - row1//2), row2-row1
-        return max(abs(dq), abs(dr), abs(dq+dr))
     factions = {f['country']: f['id'] for f in view['factions']}
     forts = {(u['owner'], u['cell']) for u in view['units'] if u['category']=='fort' and u['constructionTurns']==0}
     assert any(c['strategicCells'] for c in countries)
@@ -102,7 +97,14 @@ def check_strategic_sites(view, countries):
             cell = view['cells'][site]
             assert cell['owner']==owner and not cell['sea']
             assert cell['buildingKind']=='city' or (owner,site) in forts
-            assert all(hex_distance(site, other)>=7 for other in [c['capitalCell'], *sites[:i]])
+            assert all(hex_distance(site, other, view['width'])>=7 for other in [c['capitalCell'], *sites[:i]])
+
+
+def hex_distance(left, right, width):
+    row1, col1 = divmod(left, width)
+    row2, col2 = divmod(right, width)
+    dq, dr = col2 - row2//2 - (col1 - row1//2), row2-row1
+    return max(abs(dq), abs(dr), abs(dq+dr))
 
 
 def create_sea_opening(api):
@@ -123,6 +125,7 @@ def create_sea_opening(api):
     ports = [i for i in water if view['cells'][i]['buildingKind']=='port']
     foreign_port = next(i for i in ports if view['cells'][i]['owner'] not in (None, owner))
     own_port, coast = [i for i in ports if view['cells'][i]['owner']==owner][:2]
+    assert not view['cells'][own_port]['fitPortToCoast']
     land = next(i for i,c in enumerate(view['cells']) if c['active'] and not c['sea'] and
                 c['owner']==owner and c['geographyType']=='none' and i not in occupied)
 
@@ -153,6 +156,14 @@ def create_sea_opening(api):
     draft = edit('setUnit', coast, owner=french, profile=gun)
     edit('setBuilding', coast, reject=True, kind='port', owner=owner, level=1)
     edit('moveBuilding', own_port, reject=True, to=coast)
+    new_port = next(i for i in water if not view['cells'][i]['buildingKind'] and i!=neutral
+                    and view['cells'][i]['owner'] in (None,owner) and any(
+                        c['active'] and not c['sea'] and c['geographyType']=='none'
+                        for j,c in enumerate(view['cells']) if hex_distance(i,j,view['width'])==1))
+    draft = edit('moveBuilding', own_port, to=new_port)
+    assert draft['view']['cells'][new_port]['fitPortToCoast']
+    draft = edit('setBuilding', own_port, kind='port', owner=owner, level=1)
+    assert draft['view']['cells'][own_port]['fitPortToCoast']
     expected = []
     for cell, faction, profile, transport in ((neutral, owner, infantry, True), (own_port, owner, frigate, False),
                                                (coast, french, gun, True)):
@@ -162,7 +173,7 @@ def create_sea_opening(api):
         assert draft['view']['cells'][cell]['owner'] == view['cells'][cell]['owner']
     card = api('editor-save', {'token':token,'revision':draft['revision'],'name':'海上远征开局'})
     api('editor-close', {'token':token})
-    return card['id'], expected
+    return card['id'], expected, (new_port, own_port)
 
 
 def test(game, saves):
@@ -250,7 +261,7 @@ def test(game, saves):
         loaded = api('load',{'mode':2,'slot':2})
         assert loaded['customScenario']==card['id'] and loaded['units']==played['units']
         assert api('load',{'mode':2,'slot':1})['units']==original['units']
-        sea_opening, sea_units = create_sea_opening(api)
+        sea_opening, sea_units, edited_ports = create_sea_opening(api)
     with server(game,saves) as (api,_):
         played = api('start',{'scenario':second['id'],'country':'gbr'})
         assert played['customScenario']==second['id'] and played['cells'][cell]['name']=='Nottingham Castle'
@@ -258,6 +269,7 @@ def test(game, saves):
         api('editor-close', {'token':reopened['token']})
         played = api('start', {'scenario':sea_opening,'country':'qin'})
         for state in (reopened['view'], played):
+            assert all(state['cells'][i]['fitPortToCoast'] for i in edited_ports)
             for expected in sea_units:
                 unit = next(u for u in state['units'] if u['id']==expected['id'])
                 assert all(unit[k]==expected[k] for k in ('cell','owner','profile','category','transport'))

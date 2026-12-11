@@ -9,7 +9,7 @@ namespace Ew4.Client;
 public sealed partial class ClientGame
 {
     private sealed record SavedMap(string Id, string Name, string BaseScenario, string[] Countries,
-        SessionContentBinding Binding, DateTimeOffset Created, Guid? Generation = null);
+        SessionContentBinding Binding, DateTimeOffset Created, Guid? Generation = null, bool Deployment = false);
     private sealed record EditorCommand(string? Token = null, string? Scenario = null, long Revision = -1,
         int Rounds = 0, string? Name = null, bool Overwrite = false, string? RequestId = null, string? MapId = null,
         bool RoundCheckpoints = false);
@@ -19,6 +19,7 @@ public sealed partial class ClientGame
         public readonly ClientGame Host = host;
         public readonly string?[] Owners = original.Cells.Select(c => c.Owner).ToArray();
         public readonly int FirstRound = host.Require().Session.World.Round;
+        public readonly bool InitialDeployment = map == null || map.Deployment;
         public LegacyScenarioStart? BeforeSimulation;
         public int? TargetRound;
         public bool RoundCheckpoints;
@@ -103,7 +104,7 @@ public sealed partial class ClientGame
         var old = source.World;
         if (old.ScenarioId != map.BaseScenario || original != null && (old.Width != original.Width || old.Height != original.Height))
             throw new RuleViolation("editor.layout", "自定义地图与底图不兼容");
-        return source;
+        return original == null ? source : source with { World = RegionalFood.Initialize(old,original) };
     }
     private object CustomCountryChoices(SavedMap map)
     {
@@ -268,7 +269,8 @@ public sealed partial class ClientGame
         if (path == "/api/editor-edit")
         {
             using var doc = JsonDocument.Parse(body);
-            hostGame.game = ConquestEditorEdits.Apply(content, current, edit.Owners, doc.RootElement);
+            hostGame.game = ConquestEditorEdits.Apply(content, current, edit.Owners, doc.RootElement,
+                edit.InitialDeployment && edit.BeforeSimulation == null);
             return EditorView(command.Token, edit);
         }
         throw new RuleViolation("editor.route", "未知编辑器命令");
@@ -331,7 +333,7 @@ public sealed partial class ClientGame
         string mapId = previous?.Id ?? CustomPrefix + Guid.NewGuid().ToString("N");
         var meta = new SavedMap(mapId, name, w.ScenarioId, playable, new(current.Session.ContentRevision, w.ContentRevision,
             current.Session.Account.ContentRevision), previous?.Created ?? DateTimeOffset.UtcNow,
-            previous == null ? null : Guid.NewGuid());
+            previous == null ? null : Guid.NewGuid(), edit.InitialDeployment && edit.BeforeSimulation == null);
         if (previous == null) CreateEditorMap(meta, current.Session);
         else ReplaceEditorMap(previous, meta, current.Session);
         var result = new EditorSaveResult(command.Revision, name, command.Overwrite, meta);

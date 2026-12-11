@@ -13,6 +13,7 @@ public sealed record MovementCheckpoint(string Unit, int Origin, int Destination
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public LandingRecord? LandingBefore { get; init; }
     public int VoyageDaysBefore { get; init; }
+    public int LastSupplyRoundBefore { get; init; }
     public PortCargoChange[]? PortChanges { get; init; }
     public Dictionary<string,long>? OtherRationChanges { get; init; }
 }
@@ -69,7 +70,7 @@ public sealed class MovementHistory
             .Where(i => before.Cells[i].StoredFood != after.Cells[i].StoredFood)
             .ToDictionary(i => i,i => after.Cells[i].StoredFood-before.Cells[i].StoredFood) : null;
         long reserve = after.Factions.Single(f => f.Id == unit.Owner).ReserveFood-before.Factions.Single(f => f.Id == unit.Owner).ReserveFood;
-        var otherRations = before.RegionalSupply ? before.Units.Where(u => u.Id != unitId && u.Rations > 0)
+        var otherRations = before.RegionalSupply ? before.Units.Where(u => u.Id != unitId)
             .Join(after.Units,old=>old.Id,now=>now.Id,(old,now)=>(now.Id,Delta:now.Rations-old.Rations))
             .Where(p=>p.Delta!=0).ToDictionary(p=>p.Id,p=>p.Delta) : null;
         var portChanges=new List<PortCargoChange>();
@@ -87,7 +88,7 @@ public sealed class MovementHistory
             changes == null ? before.Units.Where(candidate => !remainingUnits!.Contains(candidate.Id)).ToArray()
                 : changes.RemovedUnits.Select(id => changes.OldUnits[id]).ToArray(),
             before.Factions.Where(f => !f.Defeated && after.Factions.Single(n => n.Id == f.Id).Defeated).Select(f => f.Id).ToArray(),
-            before.Commanders.Where(c => !c.Withdrawn && after.Commanders.Single(n => n.Id == c.Id).Withdrawn).Select(c => c.Id).ToArray(), PlayerAi.Order(unit).ActionRound, moved.Rations-unit.Rations, food?.Count > 0 ? food : null,reserve) { LandingBefore=unit.Landing, VoyageDaysBefore=unit.VoyageDays, PortChanges=portChanges.Count>0?portChanges.ToArray():null, OtherRationChanges=otherRations?.Count > 0 ? otherRations : null });
+            before.Commanders.Where(c => !c.Withdrawn && after.Commanders.Single(n => n.Id == c.Id).Withdrawn).Select(c => c.Id).ToArray(), PlayerAi.Order(unit).ActionRound, moved.Rations-unit.Rations, food?.Count > 0 ? food : null,reserve) { LandingBefore=unit.Landing, VoyageDaysBefore=unit.VoyageDays, LastSupplyRoundBefore=unit.LastSupplyRound, PortChanges=portChanges.Count>0?portChanges.ToArray():null, OtherRationChanges=otherRations?.Count > 0 ? otherRations : null });
     }
     public MovementCheckpoint? Available(WorldState world, string? unit = null)
     {
@@ -123,7 +124,8 @@ public sealed class MovementHistory
                 ? entry.OtherRationChanges?.TryGetValue(u.Id,out long delta) == true ? u with { Rations=checked(u.Rations-delta) } : u
                 : u with
             {
-                Cell = entry.Origin, Landing=entry.LandingBefore, VoyageDays=entry.VoyageDaysBefore, RemainingMovement = entry.Remaining, Rations = checked(u.Rations-entry.RationChange),
+                Cell = entry.Origin, Landing=entry.LandingBefore, VoyageDays=entry.VoyageDaysBefore, LastSupplyRound=entry.LastSupplyRoundBefore,
+                RemainingMovement = entry.Remaining, Rations = checked(u.Rations-entry.RationChange),
                 PlayerControl = PlayerAi.Order(u) with { ActionRound = entry.PlayerActionRound },
                 Combatant = u.Combatant with { AtSea = !WorldUnitLayers.Air(world, u) && world.Cells[entry.Origin].Terrain.Sea,
                     BuildingKind = WorldUnitLayers.GroundAt(world, u.Combatant.Profile, entry.Origin) ? world.Cells[entry.Origin].BuildingKind : null }

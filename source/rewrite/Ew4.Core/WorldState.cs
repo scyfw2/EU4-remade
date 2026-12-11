@@ -36,6 +36,7 @@ public sealed record FactionState
     public IReadOnlyDictionary<int,long> PortCargo { get; init; } = new Dictionary<int,long>();
     public long FoodMirror { get; init; }
     public long ReserveFood { get; init; }
+    public long? OpeningFoodBudget { get; init; }
     public int Shortage { get; init; }
     public float IncomeMultiplier { get; init; } = 1;
     public float AiEvasionBonus { get; init; }
@@ -120,7 +121,9 @@ public sealed record UnitState
     public int? RecruitedRound { get; init; }
     public LandingRecord? Landing { get; init; }
     public long Rations { get; init; }
-    // An absent reserve is a newly commissioned ship or an older save with its full issue.
+    public int LastSupplyRound { get; init; }
+    public int SupplyLoadingRound { get; init; }
+    // Prior saves stored ship provisions in days, with null representing the original twenty-day issue.
     public decimal? NavalReserveDays { get; init; }
     public int HungryTurns { get; init; }
     public int? HungerPenalty { get; init; }
@@ -195,6 +198,7 @@ public sealed record WorldState
 {
     public TheaterCampaign? Theater { get; init; }
     public bool FoodRelayRules { get; init; }
+    public bool PersistedSupplyStores { get; init; }
     public bool RegionalSupply { get; init; }
     public OrderActionRequest? PendingOrderAction { get; init; }
     internal bool OrderProbe { get; init; }
@@ -344,7 +348,7 @@ public sealed record WorldState
                 if (summary.Round < 1 || summary.Round > Round || summary.FoodConsumption < 0)
                     throw new RuleViolation("world.turn_summary", "Invalid faction turn summary");
             }
-            if (faction.ReserveFood < 0 || faction.SupplyCapital is int sc && (sc < 0 || sc >= Cells.Count)
+            if (faction.ReserveFood < 0 || faction.OpeningFoodBudget < 0 || faction.SupplyCapital is int sc && (sc < 0 || sc >= Cells.Count)
                 || string.IsNullOrWhiteSpace(faction.Camp) || faction.Shortage < 0
                 || float.IsNaN(faction.IncomeMultiplier) || float.IsInfinity(faction.IncomeMultiplier) || faction.IncomeMultiplier < 0
                 || float.IsNaN(faction.AiEvasionBonus) || faction.AiEvasionBonus < 0 || faction.AiEvasionBonus > 1)
@@ -401,7 +405,8 @@ public sealed record WorldState
             }
             if (!factionIds.Contains(unit.Owner) || factionIndex[unit.Owner].Defeated
                 || !WorldUnitLayers.ValidTerrain(this, unit.Combatant.Profile, unit.Cell) || unit.Experience < 0
-                || unit.VoyageDays < 0 || unit.Rations < 0 || unit.NavalReserveDays is < 0 or > RegionalFood.NavalEndurance || unit.HungryTurns is < 0 or > 3 || unit.HungerPenalty is < 0 or > 3
+                || unit.VoyageDays < 0 || unit.Rations < 0 || unit.LastSupplyRound < 0 || unit.SupplyLoadingRound < 0
+                || unit.NavalReserveDays is < 0 or > RegionalFood.LegacyNavalEndurance || unit.HungryTurns is < 0 or > 3 || unit.HungerPenalty is < 0 or > 3
                 || unit.RecruitedRound is int recruited && (recruited < 1 || recruited > Round)
                 || unit.ExtensionMovementLimit < 0 || unit.RemainingMovement < 0
                 || unit.RemainingMovement > (unit.ExtensionMovementLimit ?? unit.Combatant.Profile.Movement)

@@ -12,6 +12,7 @@ public static partial class ConquestEditorEdits
     private const string OriginPrefix = "editor.site.";
     private static string OriginKey(int i) => OriginPrefix + i.ToString(CultureInfo.InvariantCulture);
     private static int SiteOrigin(WorldState w, int i) => w.ExtensionState.TryGetValue(OriginKey(i), out long value) ? (int)value : i;
+    public static bool PortNeedsCoastFit(WorldState world, int cell) => SiteOrigin(world, cell) != cell;
     public static Dictionary<int, LegacySite> DisplaySites(WorldState world, LegacyBattle battle)
     {
         var original = battle.EffectiveSites.ToDictionary(s => s.Cell);

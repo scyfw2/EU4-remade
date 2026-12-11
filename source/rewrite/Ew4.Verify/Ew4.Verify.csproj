@@ -11,5 +11,6 @@
     <ProjectReference Include="../Ew4.Persistence/Ew4.Persistence.csproj" />
     <ProjectReference Include="../Ew4.Legacy/Ew4.Legacy.csproj" />
     <ProjectReference Include="../Ew4.Client/Ew4.Client.csproj" />
+    <ProjectReference Include="../Ew4.Mods/Ew4.Mods.csproj" />
   </ItemGroup>
 </Project>

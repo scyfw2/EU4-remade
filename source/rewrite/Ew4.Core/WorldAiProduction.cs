@@ -354,7 +354,7 @@ public static partial class WorldAi
                         // cannot refill a garrison that has already missed its recruiting window.
                         if (state.RegionalSupply && task == "recruit" && state.Cells[cell].BuildingKind == "city"
                             && ((state.Round + (long)cell) % 4 == 0) && Nearby(cell, 2).Any(Enemy)) continue;
-                        if (state.RegionalSupply && !foodBudget.Value.AttemptRecruit(cell,task == "naval",draw,production.Recruit)) continue;
+                        if (state.RegionalSupply && !foodBudget.Value.AttemptRecruit(cell,draw,production.Recruit)) continue;
                         WorldState projected = state;
                         string? relocating = null;
                         int? destination = null;

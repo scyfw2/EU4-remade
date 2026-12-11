@@ -19,12 +19,17 @@ internal static class RegionalSupplyChecks
                     ["ew4.card.37"]=new(),["big"]=new(),["inf"]=new() } }).ToArray() };
         w = w with { Jurisdictions=TerritorialJurisdictions.FromAssignments(w,[0,0,0,4,4,4,8,8,8,8,8,-1]) };
         w = RegionalFood.Initialize(w);
+        var opening = w;
+        // Exercise depleted enclaves below with 30 food in the capital and no offshore stores.
+        w = RegionalFood.Reconcile(w with { Cells=w.Cells.Select((c,i)=>i is 0 or 8
+            ? c with { StoredFood=i==0?30:0 } : c).ToArray() });
         var f = w.Factions.Single(x => x.Id=="winner");
         var turn = new WorldTurnRules { Buildings=[new("city",1,new(0,0,0)),new("industry",1,new(0,0,0)),new("stable",1,new(0,0,0)),new("port",1,new(0,0,0)),new("farmland",1,new(0,0,0))] };
         WorldState Tick(WorldState world) => RegionalFood.Settle(world,world.Factions.Single(x=>x.Id=="winner"),turn);
         UnitState Unit(WorldState world,string id="unit.2") => world.Units.Single(u=>u.Id==id);
         long Cash(WorldState world) => world.Factions.Single(x=>x.Id=="winner").Resources.Food;
-        Check(Unit(w).Rations==15 && Cash(w)==30 && ReferenceEquals(RegionalFood.Initialize(w),w),"existing army starts stocked once");
+        Check(Unit(opening).Rations==15 && Cash(opening)==12 && opening.Cells[0].StoredFood==12 && opening.Cells[8].StoredFood==3
+            && ReferenceEquals(RegionalFood.Initialize(opening),opening),"opening deducts issued packs and gives three shares plus remainder to the capital");
         Check(SupplyNetwork.For(w,"winner").Mainland(1) && !SupplyNetwork.For(w,"winner").Mainland(7),"enclave and headquarters");
         var isolated = w with { Units=[Unit(w) with { Cell=7 }] };
         for (int i=1;i<=8;i++)
@@ -56,7 +61,7 @@ internal static class RegionalSupplyChecks
         Check(RegionalFood.BaseNeed(item)==0,"equipment exemption");
         var officer = army with { Cell=7,CommanderId="officer",Combatant=army.Combatant with { Skills=[Ew4Combat.Skill(22)] },
             Support=army.Support with { Logistics=true } };
-        var staff = RegionalFood.Initialize(baseWorld with { Width=12,Height=1,Round=2,Cells=cells,Factions=w.Factions,Jurisdictions=w.Jurisdictions,Units=[officer] });
+        var staff = RegionalFood.Initialize(baseWorld with { Width=12,Height=1,Round=2,Cells=cells,Factions=w.Factions.Select(f=>f with { OpeningFoodBudget=null, Resources=f.Resources with { Food=0 } }).ToArray(),Jurisdictions=w.Jurisdictions,Units=[officer] });
         Check(Unit(staff).Rations==21 && RegionalFood.BaseNeed(Unit(staff))==3,"trained general still consumes food");
         for(int i=1;i<=10;i++) { staff=Tick(staff); Check(Unit(staff).HungerPenalty==(i<=7?0:1),"logistics hunger "+i); }
         var recruit = new RecruitmentOffer { Id="inf",Template=army.Combatant,Support=army.Support };
@@ -97,37 +102,14 @@ internal static class RegionalSupplyChecks
         var partial=WorldActions.Move(later,later.Revision,army.Id,10,new() { SpendAllMovement=false }).State;
         Check(Unit(partial).Rations==1 && Cash(partial)==30,"landing never draws from capital");
         var navy=Unit(w) with { Id="navy",Cell=11,Combatant=army.Combatant with { Profile=army.Combatant.Profile with { Category="naval" } },HungerPenalty=null,Rations=0 };
-        var naval=Tick(w with { Units=[navy] });
-        Check(Cash(naval)==27 && Unit(naval,"navy").Rations==0,"warships use only mainland pool");
-        WorldState FleetFood(WorldState fleet,long stock) => fleet with {
-            Cells=fleet.Cells.Select((c,i)=>i==0 ? c with {StoredFood=stock} : c).ToArray(),
-            Factions=fleet.Factions.Select(f=>f.Id=="winner" ? f with {FoodMirror=stock,Resources=f.Resources with {Food=stock}} : f).ToArray() };
-        var blockaded=FleetFood(w with {Units=[navy]},0);
-        var oldShip=WorldSave.Decode(WorldSave.Encode(blockaded),blockaded.ContentRevision);
-        Check(Unit(oldShip,"navy").NavalReserveDays==null,"legacy ship has the full default reserve");
-        for (int day=1;day<=20;day++)
-        {
-            blockaded=Tick(blockaded);
-            var provisionedShip=Unit(blockaded,"navy");
-            Check(provisionedShip.NavalReserveDays==20-day && provisionedShip.HungerPenalty==0 && provisionedShip.HungryTurns==0,"days of independent naval endurance: "+day);
-            if (day==7) blockaded=WorldSave.Decode(WorldSave.Encode(blockaded),blockaded.ContentRevision);
-        }
-        Check(Unit(Tick(blockaded),"navy").HungerPenalty==3,"naval starvation begins on the twenty-first unfunded turn");
-        Check(Unit(naval,"navy").NavalReserveDays==20,"fully funded ship keeps its reserve");
-        var partialFleet=Tick(FleetFood(w with {Units=[navy with {NavalReserveDays=10}]},1));
-        Check(Math.Abs(Unit(partialFleet,"navy").NavalReserveDays!.Value-(10m-2m/3))<0.000001m && Cash(partialFleet)==0,
-            "a ship draws only the uncovered share of its meal");
-        var replenished=Tick(FleetFood(blockaded,7));
-        Check(Unit(replenished,"navy").NavalReserveDays==1 && Cash(replenished)==1,"surplus buys up to one reserve day after the meal");
-        var noSurplus=Tick(FleetFood(replenished,3));
-        Check(Unit(noSurplus,"navy").NavalReserveDays==1 && Cash(noSurplus)==0,"covering today's meal alone cannot restore naval reserves");
-        var smallSurplus=Tick(FleetFood(replenished,4));
-        Check(Unit(smallSurplus,"navy").NavalReserveDays==1m+1m/3 && Cash(smallSurplus)==0,"one surplus ration gives proportional endurance");
-        var nearlyFull=Tick(FleetFood(w with {Units=[navy with {NavalReserveDays=19m+1m/3}]},9));
-        Check(Unit(nearlyFull,"navy").NavalReserveDays==20 && Cash(nearlyFull)==4,"only pay for the final fraction up to the twenty-day cap");
-        var mixedFleet=Tick(FleetFood(w with {Units=[navy with {NavalReserveDays=10},Unit(w) with {Rations=0}]},6));
-        Check(Unit(mixedFleet,"navy").NavalReserveDays==10 && Unit(mixedFleet).HungryTurns==0 && Cash(mixedFleet)==0,
-            "feeding an army takes precedence over filling naval reserves");
+        var legacyFleet=w with {PersistedSupplyStores=false,Units=[navy with { NavalReserveDays=4.5m }]};
+        var storedFleet=RegionalFood.Initialize(WorldSave.Decode(WorldSave.Encode(legacyFleet),legacyFleet.ContentRevision),opening);
+        Check(Unit(storedFleet,"navy").Rations==13 && Unit(storedFleet,"navy").NavalReserveDays==null
+            && ReferenceEquals(RegionalFood.Initialize(storedFleet,opening),storedFleet),"old fractional naval reserves migrate once without free food");
+        var defaultFleet=RegionalFood.Initialize(legacyFleet with { Units=[navy] },opening);
+        Check(Unit(defaultFleet,"navy").Rations==60 && Cash(defaultFleet)==Cash(legacyFleet),"implicit old naval reserve retains twenty days");
+        var naval=Tick(storedFleet);
+        Check(Cash(naval)==Cash(storedFleet) && Unit(naval,"navy").Rations==10,"offshore ships eat from their own hold");
         var districtStaff=officer with { Cell=2, Combatant=officer.Combatant with {
             Skills=[Ew4Combat.Skill(22),Ew4Combat.Skill(24),Ew4Combat.Skill(30)] },Support=officer.Support with { IncomeMultiplier=1.8f } };
         var district=w with { Units=[districtStaff],Cells=w.Cells.Select((c,i)=>i is 0 or 8 ? c with { IncomeOverride=new(100,100,100) }:c).ToArray() };
@@ -204,7 +186,7 @@ internal static class RegionalSupplyChecks
             var veteran=reserve with { Veterancy=grade.ToString() };
             long days=5+(grade>=2?1:0)+(grade>=4?1:0);
             Check(RegionalFood.Capacity(veteran,3,false)==3*days && RegionalFood.Capacity(officer with {Veterancy=veteran.Veterancy},3,false)==3*(days+2)
-                && RegionalFood.Capacity(veteran,3,true)==36,"stacked ration limits at grade "+grade);
+                && RegionalFood.Capacity(veteran,3,true)==45,"stacked ration limits at grade "+grade);
             var combat=CombatContext.Resolve(w,veteran,"infantry",new());
             Check(combat.AttackBonus-veteran.Combatant.AttackBonus==(grade>=5?2:grade>=3?1:0),"attack bonus at grade "+grade);
         }
@@ -404,9 +386,9 @@ internal static class RegionalSupplyChecks
         Check(waste==new RegionalFood.LandingLoad(15,0,30,-1),"unleased port cannot accept surplus");
         var beach=coast with {Cells=coast.Cells.Select((c,i)=>i==11?c with {BuildingKind=null,StoredFood=0}:c).ToArray()};
         var plain=WorldActions.Move(beach,beach.Revision,army.Id,11,new() {SpendAllMovement=false}).State;
-        Check(Unit(plain).Rations==36 && Unit(plain).VoyageDays==12 && plain.Cells[8].StoredFood==50,"supplied ordinary beach loads twelve days");
+        Check(Unit(plain).Rations==45 && Unit(plain).VoyageDays==15 && plain.Cells[8].StoredFood==41,"supplied ordinary beach loads fifteen days");
         var afloat=Tick(plain);
-        Check(Unit(afloat).Rations==33 && afloat.Cells[8].StoredFood==50,"nearby friendly depot cannot feed an open sea tile");
+        Check(Unit(afloat).Rations==42 && afloat.Cells[8].StoredFood==41,"nearby friendly depot cannot feed an open sea tile");
         var cutoff=permitted with {Cells=permitted.Cells.Select((c,i)=>i==8?c with {StoredFood=0}:c).ToArray()};
         var under=WorldActions.Move(cutoff,cutoff.Revision,army.Id,11,new() {SpendAllMovement=false}).State;
         Check(Unit(under).Rations==6 && under.Cells[11].StoredFood==120,"cannot load from the host's full warehouse");
@@ -457,6 +439,6 @@ internal static class RegionalSupplyChecks
                 && a.PortCargo.OrderBy(p=>p.Key).SequenceEqual(b.PortCargo.OrderBy(p=>p.Key))).All(match=>match),
                 "refreshing a mainland subtotal agrees with a full ledger");
         }
-        return checks;
+        return checks + OpeningFoodChecks.Run();
     }
 }

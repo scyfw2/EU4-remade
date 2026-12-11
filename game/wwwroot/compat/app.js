@@ -2093,13 +2093,23 @@ function aiCanContinue(next) {
 function supplyRows(s) {
   if (!s) return [];
   const row = (text) => ({ text, geography: true, icon: "marker_food.png" });
-  if (s.navalReserveDays != null) return [row("本土粮池供给"), row("舰上储粮 " + Number(s.navalReserveDays.toFixed(1)) + "/" + s.navalReserveMax + " 回合")];
+  if (s.relayKind) {
+    const ship = s.relayKind === "ship";
+    const rows = [row((ship ? "舰上储粮 " : "要塞储粮 ") + s.relayStock + "/" + s.relayMax)];
+    if (ship) {
+      if (s.need) rows.push(row("自用可维持 " + Math.floor(s.relayStock / s.need) + " 回合"));
+      rows.push(row(s.returnTurns == null ? "无可达港口 · 保留舰粮" : "返港 " + s.returnTurns + " 回合 · 预留 " + s.returnReserve));
+    }
+    rows.push(row(s.loading ? "本回合装粮中，暂停中转" : "可中转 " + s.transferable + " · 通路最多 4 格"));
+    return rows;
+  }
   if (!s.carried) return [row("本土粮池供给")];
   if (!s.need) return [row("本队无需口粮")];
   const deliveries = s.routes || [];
-  const link = s.sea ? s.docked ? "已靠港 · 可调粮 " + s.available : "海上运输 · 仅用随身粮" : s.source >= 0 ? "末段 " + (s.path.length - 1) + " 格 · 可调粮 " + s.available : s.blocker != null ? "敌军阻断补给" : "超出补给范围";
+  const link = s.sea ? s.docked ? "已靠港 · 可调粮 " + s.available : "海上运输 · 随队载粮" : s.source >= 0 ? "末段 " + (s.path.length - 1) + " 格 · 可调粮 " + s.available : s.blocker != null ? "敌军阻断据点粮道" : "无据点粮道";
   const result = [row(link)];
   for (const route of deliveries) result.push(row(route.names.join(" → ") + " → 本队"));
+  if (s.relayAvailable > 0) result.push(row("附近可中转 " + s.relayAvailable + " 粮"));
   result.push(row("随身粮 " + s.rations + "/" + s.capacity + " · 可用 " + Math.floor(s.rations / s.need) + " 回合"));
   if (s.hunger) result.push(row("连续缺粮 " + s.hunger + " 回合"));
   return result;
@@ -2214,7 +2224,7 @@ async function selectCell(cell, restore = false, selectOnly = false, unitId = nu
         await move();
       });
       const line = document.createElement("p");
-      line.textContent = "随队 " + landing.carried + " · 入港 " + landing.deposited + " · 损耗 " + landing.lost;
+      line.textContent = "上岸携粮 " + landing.carried + (landing.supplied ? "（中转补入 " + landing.supplied + "）" : "") + " · 入港 " + landing.deposited + " · 损耗 " + landing.lost;
       $("detail-content").append(line);
       return;
     }

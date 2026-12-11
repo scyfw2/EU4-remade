@@ -38,6 +38,43 @@
     const [x,y]=[[col+1,row],[col+odd,row+1],[col+odd-1,row+1],[col-1,row],[col+odd-1,row-1],[col+odd,row-1]][direction];
     return x>=0&&x<width&&y>=0&&y<height?y*width+x:-1;
   }
+  // Sample the warehouses and the outer piers relative to each original sprite's pivot.
+  const portFootprints=[
+    {land:[[-27,-38],[-7,-32],[6,-36]],water:[[-30,-7],[1,-10],[27,-5]]},
+    {land:[[31,-32],[40,1],[39,20]],water:[[4,-11],[7,12],[10,28]]},
+    {land:[[-48,-21],[-49,8],[-37,21]],water:[[-4,-16],[-8,3],[-9,24]]},
+    {land:[[-23,20],[0,31],[19,21]],water:[[-20,0],[0,3],[25,3]]}
+  ];
+  function fitEditedPort(state,cell,sample){
+    const center=point(cell,state.width),coasts=[];
+    for(let d=0;d<6;d++){
+      const i=neighbor(cell,d,state.width,state.height),site=state.cells[i];
+      if(site?.active&&!site.sea){const p=point(i,state.width);coasts.push({x:p.x-center.x,y:p.y-center.y});}
+    }
+    if(!coasts.length)return {style:1,dx:0,dy:0};
+    let best,high=-Infinity;
+    for(const shore of coasts){
+      const length=Math.hypot(shore.x,shore.y),nx=shore.x/length,ny=shore.y/length;
+      for(let style=0;style<portFootprints.length;style++){
+        const {land,water}=portFootprints[style];
+        for(let dx=-32;dx<=32;dx+=4)for(let dy=-32;dy<=32;dy+=4){
+          if(dx*dx+dy*dy>34*34)continue;
+          let score=0;
+          for(const [points,sign] of [[land,1],[water,-1]]){
+            for(const [ax,ay] of points){
+              const x=dx+ax,y=dy+ay;
+              const proximity=Math.max(-1,Math.min(1,(x*nx+y*ny-length/2)/12));
+              const alpha=sample?.(x,y);
+              score+=sign*(proximity+(alpha==null?0:3*(1-2*alpha/255)));
+            }
+          }
+          score-=.012*Math.hypot(dx,dy);
+          if(score>high){high=score;best={style:style+1,dx,dy};}
+        }
+      }
+    }
+    return best;
+  }
   function unitPoint(state,unit,position){
     const p=position||point(unit.cell,state.width);
     return state.unitLayers&&unit.layer==='air'?{...p,x:p.x+18,y:p.y-24}:p;
@@ -268,6 +305,7 @@
     indexMap(map){
       if(this.indexedMap===map)return;
       this.indexedMap=map;
+      this.editedPorts=new Map();
       this.mapLabels.clear();
       this.overlayIndex=new SpatialIndex(map.overlays,o=>paddedBounds(o.x,o.y,120));
       this.tileIndex=new SpatialIndex(map.tiles,t=>paddedBounds(t.x+t.width/2,t.y+t.height/2,Math.max(t.width,t.height)));
@@ -404,7 +442,7 @@
         const labelsChanged=prior?.cells!==this.state.cells&&(!cellDelta||cellDelta.some(cell=>{
           const previous=prior.cells[cell],next=this.state.cells[cell];
           return (previous?.name||next?.name)&&(previous?.name!==next?.name||previous?.active!==next?.active||
-            previous?.buildingKind!==next?.buildingKind||previous?.buildingLevel!==next?.buildingLevel);
+            previous?.buildingKind!==next?.buildingKind||previous?.buildingLevel!==next?.buildingLevel||previous?.fitPortToCoast!==next?.fitPortToCoast);
         }));
         if(newMap||labelsChanged||!this.namedSites){
           this.namedSites=[];this.state.cells.forEach((site,cell)=>{if(site.active&&site.name)this.namedSites.push({cell,p:point(cell,this.state.width)});});
@@ -433,10 +471,15 @@
         this.objectiveCells=[...new Set([...this.siteObjectives,...this.state.units.filter(u=>u.objectiveMarker||u.objective).map(u=>u.cell)])].sort((a,b)=>a-b);
         this.indexMap(this.map);
         if(prior&&prior.cells!==this.state.cells){
-          const fields=['active','sea','geographyType','geographySprite','buildingKind','buildingLevel','buildingMaximumLevel','buildingImage','buildingStyle','buildingConstructionTurns','installationKind','facility','bridgeEdges','bridgeStyle0','bridgeStyle1','bridgeStyle2'];
+          const fields=['active','sea','geographyType','geographySprite','buildingKind','buildingLevel','buildingMaximumLevel','buildingImage','buildingStyle','fitPortToCoast','buildingConstructionTurns','installationKind','facility','bridgeEdges','bridgeStyle0','bridgeStyle1','bridgeStyle2'];
           const candidates=this.state.baseRevision===prior.revision&&this.state.changedCells?this.state.changedCells:this.state.cells.map((_,i)=>i);
           const changed=candidates.filter(i=>fields.some(key=>this.state.cells[i]?.[key]!==prior.cells[i]?.[key]));
-          if(changed.length)this.invalidateGround();
+          if(changed.length){
+            if(changed.some(i=>prior.cells[i]?.sea!==this.state.cells[i]?.sea||prior.cells[i]?.active!==this.state.cells[i]?.active)){
+              this.editedPorts?.clear();this.cityLayout=null;
+            }
+            this.invalidateGround();
+          }
           else{
             const territory=candidates.filter(i=>this.state.cells[i]?.owner!==prior.cells[i]?.owner||
               (this.mapMode==='district'&&this.state.cells[i]?.jurisdictionCenter!==prior.cells[i]?.jurisdictionCenter));
@@ -908,8 +951,31 @@
         const cached=this.mapLabels.get(key);this.draw.drawImage(cached.canvas,p.x+cached.left,p.y+cached.top,cached.width,cached.height);
       }
     }
+    portPlacement(cell,site){
+      if(site.buildingKind!=='port')return null;
+      if(!site.fitPortToCoast)return this.map?.portPlacements?.[cell];
+      const cached=this.editedPorts.get(cell);
+      if(cached?.ready)return cached.placement;
+      const center=point(cell,this.state.width),size=168,half=size/2;
+      const left=center.x-half,top=center.y-half;
+      const tiles=this.tileIndex.query({left,top,width:size,height:size})
+        .filter(t=>t.x<left+size&&t.x+t.width>left&&t.y<top+size&&t.y+t.height>top);
+      const ready=tiles.every(t=>{const im=this.api.image(t.file);return im.complete&&im.naturalWidth;});
+      if(!ready&&cached)return cached.placement;
+      let sample;
+      if(ready&&tiles.length){
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+        const ctx=canvas.getContext('2d');
+        for(const t of tiles)ctx.drawImage(this.api.image(t.file),t.x-left,t.y-top,t.width,t.height);
+        const pixels=ctx.getImageData(0,0,size,size).data;
+        sample=(x,y)=>pixels[((y+half)*size+x+half)*4+3];
+      }
+      const placement=fitEditedPort(this.state,cell,sample);
+      this.editedPorts.set(cell,{ready,placement});this.cityLayout=null;
+      return placement;
+    }
     buildingPoint(cell,site,center){
-      const offset=site.buildingKind==='port' && this.map?.portPlacements?.[cell];
+      const offset=this.portPlacement(cell,site);
       return offset ? {x:center.x+offset.dx,y:center.y+offset.dy} : center;
     }
     facilities(farms) {
@@ -917,7 +983,7 @@
         const p=this.buildingPoint(cell,c,center);
         if(!c.active||(c.buildingKind==='farmland')!==farms)continue;
         if(c.buildingKind){
-          const level=Math.max(1,c.buildingLevel),style=c.buildingStyle??1,region=style===1?'west':'east';
+          const level=Math.max(1,c.buildingLevel),style=this.portPlacement(cell,c)?.style??c.buildingStyle??1,region=style===1?'west':'east';
           const art=({city:`city_${region}_lv${level}.png`,industry:`factory_${region}_lv${level}.png`,stable:`stable_${region}_lv${level}.png`,port:`port_${style}.png`,farmland:`farm_${style}_lv${level}.png`})[c.buildingKind];
           this.draw.save();this.draw.globalAlpha=c.buildingConstructionTurns>0&&c.buildingKind!=='airfield'?.45:.85;this.api.sprite('buildings',art||c.buildingImage,p.x,p.y,1,this.draw);
           if(c.buildingImage?.startsWith('capital_')){this.api.sprite('buildings',c.buildingImage,p.x,p.y,1,this.draw);this.api.sprite('buildings',`city_${region}_lv${level}_up.png`,p.x,p.y,1,this.draw);}

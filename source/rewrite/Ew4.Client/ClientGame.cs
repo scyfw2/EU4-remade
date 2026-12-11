@@ -841,6 +841,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             facility = sites.TryGetValue(i, out var service) ? service.State6 switch { 1 => "trade", 2 => "shop", 3 => "bar", _ => (string?)null } : null,
             buildingImage = BuildingImage(i, c), c.BuildingConstructionTurns, c.BuildingRecruitsThisTurn,
             buildingMaximumLevel = c.BuildingKind != null && world.Construction?.Buildings.TryGetValue(c.BuildingKind, out var customBuilding) == true ? customBuilding.Levels.Count : (int?)null,
+            fitPortToCoast = c.BuildingKind == "port" && ConquestEditorEdits.PortNeedsCoastFit(world, i),
             buildingStyle = sites.TryGetValue(i, out var site) ? site.State7 : 1 };
         UnitView PresentUnit(UnitState u)
         {

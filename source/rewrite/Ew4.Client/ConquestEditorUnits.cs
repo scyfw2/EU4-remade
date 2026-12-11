@@ -36,13 +36,13 @@ public static partial class ConquestEditorEdits
         {
             Cell = cell,
             Transport = embarked,
-            VoyageDays = embarked ? Math.Max(12, unit.VoyageDays) : 0,
+            VoyageDays = embarked ? Math.Max(unit.VoyageDays, RegionalFood.VoyageCapacityDays(w,unit,cell)) : 0,
             CommanderBase = unit.CommanderBase is { } b ? b with { Combatant = Surface(b.Combatant) } : null,
             Combatant = Surface(unit.Combatant)
         };
     }
     private static LegacyScenarioStart EditUnit(ClientContent content, LegacyScenarioStart game, IReadOnlyList<string?> owners,
-        JsonElement edit, string op, int cell)
+        JsonElement edit, string op, int cell, bool deployment)
     {
         var w = game.Session.World;
         var at = w.Units.Where(u => u.Cell == cell).ToArray();
@@ -111,15 +111,11 @@ public static partial class ConquestEditorEdits
             AttackedThisTurn = old?.AttackedThisTurn ?? false, Burning = old?.Burning ?? 0,
             VoyageDays = old?.VoyageDays ?? 0, HungryTurns = old?.HungryTurns ?? 0, HungerPenalty = old?.HungerPenalty,
             SuppliedAtTurnStart = old?.SuppliedAtTurnStart ?? false,
-            NavalReserveDays = profile.Category == "naval" ? old?.NavalReserveDays : null
+            Rations = old?.Rations ?? 0, LastSupplyRound = old?.LastSupplyRound ?? 0,
+            SupplyLoadingRound = old?.SupplyLoadingRound ?? 0
         }, cell);
         w = w with { Units = old == null ? w.Units.Append(replacement).ToArray() : w.Units.Select(u => u.Id == old.Id ? replacement : u).ToArray() };
-        if (w.RegionalSupply && RegionalFood.Carries(w, replacement))
-        {
-            long capacity = RegionalFood.Capacity(replacement, RegionalFood.Daily(w, replacement), w.Cells[cell].Terrain.Sea);
-            replacement = replacement with { Rations = old == null ? capacity : Math.Min(old.Rations, capacity) };
-            w = w with { Units = w.Units.Select(u => u.Id == replacement.Id ? replacement : u).ToArray() };
-        }
+        if (old == null && !deployment) w = RegionalFood.EquipRecruit(w,replacement.Id);
         var next = WithWorld(game, w);
         if (old?.CommanderId is { } original && OfficerId(content, game, old) is int assigned)
         {

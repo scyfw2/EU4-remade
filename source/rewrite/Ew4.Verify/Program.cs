@@ -1,5 +1,10 @@
 using System.Text.Json;
 using Ew4.Core;
+if (args.ElementAtOrDefault(1) == "--naval-routes-only")
+{
+    Console.WriteLine(JsonSerializer.Serialize(FleetRoutingChecks.Run(Path.GetFullPath(args[0]))));
+    return;
+}
 if (args.Contains("--balance-only"))
 {
     Console.WriteLine(JsonSerializer.Serialize(BalanceChecks.Run()));
@@ -269,10 +274,15 @@ if (args.ElementAtOrDefault(1) == "--player-ai-only")
         taskChecks = PlayerAiTaskChecks.Run(), autoBattleChecks = AutoBattleChecks.Run(), errors = 0 })); return;
 }
 
+if (args.ElementAtOrDefault(1) == "--naval-relay-only")
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { navalRelayChecks = NavalRelayChecks.Run(), errors = 0 })); return;
+}
+
 if (args.ElementAtOrDefault(1) == "--food-supply-only")
 {
     string supplyRoot = Path.GetFullPath(args[0]);
-    Console.WriteLine(JsonSerializer.Serialize(new { regionalSupplyChecks = RegionalSupplyChecks.Run(), regionalAiChecks = AiRegionalFoodChecks.Run(),
+    Console.WriteLine(JsonSerializer.Serialize(new { regionalSupplyChecks = RegionalSupplyChecks.Run(), navalRelayChecks = NavalRelayChecks.Run(), regionalAiChecks = AiRegionalFoodChecks.Run(),
         neighborhoodChecks = AiNeighborhoodChecks.Run(), productionChecks = AiWorldProductionChecks.Run(supplyRoot),
         nativeProductionChecks = AiProductionChecks.Run(supplyRoot), turnChecks = WorldTurnChecks.Run(supplyRoot),
         lifecycleChecks = LifecycleChecks.Run(supplyRoot), errors = 0 })); return;

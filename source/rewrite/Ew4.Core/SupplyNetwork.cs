@@ -108,7 +108,7 @@ public sealed class SupplyNetwork
     private bool Depot(int cell) => (world.Cells[cell].Owner == owner || GuestSite(cell)) && world.Cells[cell].BuildingConstructionTurns == 0
         && world.Cells[cell].BuildingKind is "city" or "industry" or "stable" or "port"
         && (Passable(cell) || world.Cells[cell].BuildingKind == "port" && world.Cells[cell].Terrain.Active);
-    private int OwnedDistrict(int cell) => district[cell] >= 0 && world.Cells[district[cell]].Owner == owner ? district[cell] : -1;
+    internal int OwnedDistrict(int cell) => district[cell] >= 0 && world.Cells[district[cell]].Owner == owner ? district[cell] : -1;
     public int StoreAt(int cell) => world.Cells[cell].BuildingKind is "city" or "industry" or "stable" or "port"
         ? cell : OwnedDistrict(cell) is int d && d >= 0 ? d : cell;
     public int RegionOfStore(int store) => store < 0 ? -1
@@ -299,6 +299,7 @@ public sealed class SupplyNetwork
     }
 
     internal bool OpenPort(int cell) => world.Cells[cell].BuildingKind=="port" && Depot(cell) && !blocked.Contains(cell);
+    internal bool SupplyBlocked(int cell) => blocked.Contains(cell);
     internal IEnumerable<Route> Routes(int cell, bool includeCoastal = true)
     {
         var routes=distribution.Value.Routes[cell] ?? Enumerable.Empty<Route>();

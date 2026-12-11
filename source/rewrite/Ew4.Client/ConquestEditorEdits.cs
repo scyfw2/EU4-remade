@@ -86,7 +86,8 @@ public static partial class ConquestEditorEdits
             buildings = content.Catalogs.Buildings.Definitions.Values.Select(b => new { kind = b.Kind, maxLevel = b.Levels.Count, name = buildingNames[b.LegacyId] }).ToArray()
         };
     }
-    public static LegacyScenarioStart Apply(ClientContent content, LegacyScenarioStart active, IReadOnlyList<string?> initialOwners, JsonElement edit)
+    public static LegacyScenarioStart Apply(ClientContent content, LegacyScenarioStart active, IReadOnlyList<string?> initialOwners,
+        JsonElement edit, bool deployment = false)
     {
         if (edit.ValueKind != JsonValueKind.Object) throw Error("需要编辑操作");
         var before = active.Session.World;
@@ -96,10 +97,11 @@ public static partial class ConquestEditorEdits
         var next = op switch
         {
             "setBuilding" or "moveBuilding" or "removeBuilding" => EditSite(content, active, initialOwners, edit, op, cell),
-            "setUnit" or "removeUnit" or "moveUnit" or "setCommander" => EditUnit(content, active, initialOwners, edit, op, cell),
+            "setUnit" or "removeUnit" or "moveUnit" or "setCommander" => EditUnit(content, active, initialOwners, edit, op, cell, deployment),
             _ => throw Error("未知的编辑操作")
         };
-        var world = RegionalFood.ReconcileChanges(before, next.Session.World);
+        var world = deployment && before.RegionalSupply ? RegionalFood.AllocateOpeningFood(next.Session.World)
+            : RegionalFood.ReconcileChanges(before, next.Session.World);
         if (world.Round == 1 && world.Demands is { Ready: true, Legacy: false } demands && demands.Progress.Count == 0)
             world = DemandDiplomacy.Initialize(world with { Demands = demands with { Ready = false, Buildings = [], Leaders = null, InitialCommanders = null } });
         next = next with { Session = next.Session with { Revision = checked(active.Session.Revision + 1), World = world with { Revision = checked(before.Revision + 1) } } };

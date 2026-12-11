@@ -27,8 +27,8 @@ internal sealed class AiFoodBudget
         }
         var army = world.Units.Where(u => u.Owner == faction.Id && u.Id != moving?.Id)
             .OrderBy(u => u.Id,StringComparer.Ordinal).ToArray();
-        foreach (var ship in army.Where(u => !RegionalFood.Carries(world,u)))
-            Ledger.Take(Network.Home,checked(RegionalFood.BaseNeed(ship)*ConsumptionFactor));
+        foreach (var aircraft in army.Where(u => WorldUnitLayers.Air(world,u)))
+            Ledger.Take(Network.Home,checked(RegionalFood.BaseNeed(aircraft)*ConsumptionFactor));
         foreach (var unit in army.Where(u => RegionalFood.Carries(world,u)).OrderBy(u =>
             RegionalFood.BaseNeed(u) == 0 ? decimal.MaxValue : (decimal)u.Rations/RegionalFood.BaseNeed(u)))
         {
@@ -49,9 +49,9 @@ internal sealed class AiFoodBudget
         return food;
     }
 
-    internal bool AttemptRecruit(int cell, bool naval, long draw, AiRecruitRules rules)
+    internal bool AttemptRecruit(int cell,long draw,AiRecruitRules rules)
     {
-        int group = naval ? Network.Home : Ledger.Group(Network.StoreAt(cell));
+        int group = Ledger.Group(Network.StoreAt(cell));
         long stock = opening!.Total(group);
         long gross = beforeMeals.GetValueOrDefault(group);
         return AiProduction.AttemptRecruit(stock,Math.Max(0,gross-stock),gross-Ledger.Total(group),draw,rules);
@@ -63,14 +63,19 @@ internal sealed class AiFoodBudget
         var home = Ledger.Total(Network.Home);
         if (foodPrice > home) return false;
         if (need == 0) return true;
-        if (offer.Template!.Profile.Category == "naval" || WorldUnitLayers.Air(world,offer.Template.Profile))
+        if (WorldUnitLayers.Air(world,offer.Template!.Profile))
             return faction.Shortage == 0 && (decimal)home - foodPrice >= 2m*need;
-
-        // Recruitment draws its initial pack immediately from the recruiting store's own group.
         int group = Ledger.Group(Network.StoreAt(cell));
         long free = Ledger.Total(group) - (group == Network.Home ? foodPrice : 0);
+        // A newly commissioned ship loads on subsequent port turns. The immediate budget
+        // only needs the initial meals, as for a staggered land recruitment.
+        if (offer.Template.Profile.Category == "naval") return Network.OpenPort(cell) && free>=2m*need;
+
+        // Land recruitment draws its initial pack immediately from the recruiting store's own group.
         long immediate = Math.Max(0,opening!.Total(group) - (group == Network.Home ? foodPrice : 0));
-        long pack = Math.Min(immediate,RegionalFood.Capacity(new UnitState { Combatant=offer.Template, Veterancy=faction.Recruitment.GetValueOrDefault(offer.Id)?.Veterancy ?? "0" },need,world.Cells[cell].Terrain.Sea));
+        var recruit=new UnitState {Combatant=offer.Template,Support=offer.Support,Veterancy=faction.Recruitment.GetValueOrDefault(offer.Id)?.Veterancy??"0"};
+        long capacity=RegionalFood.Capacity(recruit,need,world.Cells[cell].Terrain.Sea);
+        long pack = Math.Min(immediate,capacity);
         return free >= Math.Max(2m*need,pack);
     }
 }

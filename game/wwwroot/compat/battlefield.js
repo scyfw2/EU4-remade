@@ -45,6 +45,48 @@
     const [x, y] = [[col + 1, row], [col + odd, row + 1], [col + odd - 1, row + 1], [col - 1, row], [col + odd - 1, row - 1], [col + odd, row - 1]][direction];
     return x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
   }
+  const portFootprints = [
+    { land: [[-27, -38], [-7, -32], [6, -36]], water: [[-30, -7], [1, -10], [27, -5]] },
+    { land: [[31, -32], [40, 1], [39, 20]], water: [[4, -11], [7, 12], [10, 28]] },
+    { land: [[-48, -21], [-49, 8], [-37, 21]], water: [[-4, -16], [-8, 3], [-9, 24]] },
+    { land: [[-23, 20], [0, 31], [19, 21]], water: [[-20, 0], [0, 3], [25, 3]] }
+  ];
+  function fitEditedPort(state, cell, sample) {
+    const center = point(cell, state.width), coasts = [];
+    for (let d = 0; d < 6; d++) {
+      const i = neighbor(cell, d, state.width, state.height), site = state.cells[i];
+      if ((site == null ? void 0 : site.active) && !site.sea) {
+        const p = point(i, state.width);
+        coasts.push({ x: p.x - center.x, y: p.y - center.y });
+      }
+    }
+    if (!coasts.length) return { style: 1, dx: 0, dy: 0 };
+    let best, high = -Infinity;
+    for (const shore of coasts) {
+      const length = Math.hypot(shore.x, shore.y), nx = shore.x / length, ny = shore.y / length;
+      for (let style = 0; style < portFootprints.length; style++) {
+        const { land, water } = portFootprints[style];
+        for (let dx = -32; dx <= 32; dx += 4) for (let dy = -32; dy <= 32; dy += 4) {
+          if (dx * dx + dy * dy > 34 * 34) continue;
+          let score = 0;
+          for (const [points, sign] of [[land, 1], [water, -1]]) {
+            for (const [ax, ay] of points) {
+              const x = dx + ax, y = dy + ay;
+              const proximity = Math.max(-1, Math.min(1, (x * nx + y * ny - length / 2) / 12));
+              const alpha = sample == null ? void 0 : sample(x, y);
+              score += sign * (proximity + (alpha == null ? 0 : 3 * (1 - 2 * alpha / 255)));
+            }
+          }
+          score -= 0.012 * Math.hypot(dx, dy);
+          if (score > high) {
+            high = score;
+            best = { style: style + 1, dx, dy };
+          }
+        }
+      }
+    }
+    return best;
+  }
   function unitPoint(state, unit, position) {
     const p = position || point(unit.cell, state.width);
     return state.unitLayers && unit.layer === "air" ? { ...p, x: p.x + 18, y: p.y - 24 } : p;
@@ -382,6 +424,7 @@
     indexMap(map) {
       if (this.indexedMap === map) return;
       this.indexedMap = map;
+      this.editedPorts = /* @__PURE__ */ new Map();
       this.mapLabels.clear();
       this.overlayIndex = new SpatialIndex(map.overlays, (o) => paddedBounds(o.x, o.y, 120));
       this.tileIndex = new SpatialIndex(map.tiles, (t) => paddedBounds(t.x + t.width / 2, t.y + t.height / 2, Math.max(t.width, t.height)));
@@ -568,7 +611,7 @@
       return { native, item, tick };
     }
     frame(scene, time) {
-      var _a, _b, _c, _d, _e, _f;
+      var _a, _b, _c, _d, _e, _f, _g;
       Object.assign(this, scene);
       this.time = time;
       const arrowActive = Number.isInteger(this.tutorialCell) && !!((_a = this.state.cells[this.tutorialCell]) == null ? void 0 : _a.active);
@@ -605,7 +648,7 @@
         const cellDelta = prior && this.state.baseRevision === prior.revision ? this.state.changedCells : null;
         const labelsChanged = (prior == null ? void 0 : prior.cells) !== this.state.cells && (!cellDelta || cellDelta.some((cell) => {
           const previous = prior.cells[cell], next = this.state.cells[cell];
-          return ((previous == null ? void 0 : previous.name) || (next == null ? void 0 : next.name)) && ((previous == null ? void 0 : previous.name) !== (next == null ? void 0 : next.name) || (previous == null ? void 0 : previous.active) !== (next == null ? void 0 : next.active) || (previous == null ? void 0 : previous.buildingKind) !== (next == null ? void 0 : next.buildingKind) || (previous == null ? void 0 : previous.buildingLevel) !== (next == null ? void 0 : next.buildingLevel));
+          return ((previous == null ? void 0 : previous.name) || (next == null ? void 0 : next.name)) && ((previous == null ? void 0 : previous.name) !== (next == null ? void 0 : next.name) || (previous == null ? void 0 : previous.active) !== (next == null ? void 0 : next.active) || (previous == null ? void 0 : previous.buildingKind) !== (next == null ? void 0 : next.buildingKind) || (previous == null ? void 0 : previous.buildingLevel) !== (next == null ? void 0 : next.buildingLevel) || (previous == null ? void 0 : previous.fitPortToCoast) !== (next == null ? void 0 : next.fitPortToCoast));
         }));
         if (newMap || labelsChanged || !this.namedSites) {
           this.namedSites = [];
@@ -647,14 +690,22 @@
         this.objectiveCells = [.../* @__PURE__ */ new Set([...this.siteObjectives, ...this.state.units.filter((u) => u.objectiveMarker || u.objective).map((u) => u.cell)])].sort((a, b) => a - b);
         this.indexMap(this.map);
         if (prior && prior.cells !== this.state.cells) {
-          const fields = ["active", "sea", "geographyType", "geographySprite", "buildingKind", "buildingLevel", "buildingMaximumLevel", "buildingImage", "buildingStyle", "buildingConstructionTurns", "installationKind", "facility", "bridgeEdges", "bridgeStyle0", "bridgeStyle1", "bridgeStyle2"];
+          const fields = ["active", "sea", "geographyType", "geographySprite", "buildingKind", "buildingLevel", "buildingMaximumLevel", "buildingImage", "buildingStyle", "fitPortToCoast", "buildingConstructionTurns", "installationKind", "facility", "bridgeEdges", "bridgeStyle0", "bridgeStyle1", "bridgeStyle2"];
           const candidates = this.state.baseRevision === prior.revision && this.state.changedCells ? this.state.changedCells : this.state.cells.map((_, i) => i);
           const changed = candidates.filter((i) => fields.some((key) => {
             var _a2, _b2;
             return ((_a2 = this.state.cells[i]) == null ? void 0 : _a2[key]) !== ((_b2 = prior.cells[i]) == null ? void 0 : _b2[key]);
           }));
-          if (changed.length) this.invalidateGround();
-          else {
+          if (changed.length) {
+            if (changed.some((i) => {
+              var _a2, _b2, _c2, _d2;
+              return ((_a2 = prior.cells[i]) == null ? void 0 : _a2.sea) !== ((_b2 = this.state.cells[i]) == null ? void 0 : _b2.sea) || ((_c2 = prior.cells[i]) == null ? void 0 : _c2.active) !== ((_d2 = this.state.cells[i]) == null ? void 0 : _d2.active);
+            })) {
+              (_g = this.editedPorts) == null ? void 0 : _g.clear();
+              this.cityLayout = null;
+            }
+            this.invalidateGround();
+          } else {
             const territory = candidates.filter((i) => {
               var _a2, _b2, _c2, _d2;
               return ((_a2 = this.state.cells[i]) == null ? void 0 : _a2.owner) !== ((_b2 = prior.cells[i]) == null ? void 0 : _b2.owner) || this.mapMode === "district" && ((_c2 = this.state.cells[i]) == null ? void 0 : _c2.jurisdictionCenter) !== ((_d2 = prior.cells[i]) == null ? void 0 : _d2.jurisdictionCenter);
@@ -1365,29 +1416,56 @@
         this.draw.drawImage(cached.canvas, p.x + cached.left, p.y + cached.top, cached.width, cached.height);
       }
     }
-    buildingPoint(cell, site, center) {
+    portPlacement(cell, site) {
       var _a, _b;
-      const offset = site.buildingKind === "port" && ((_b = (_a = this.map) == null ? void 0 : _a.portPlacements) == null ? void 0 : _b[cell]);
+      if (site.buildingKind !== "port") return null;
+      if (!site.fitPortToCoast) return (_b = (_a = this.map) == null ? void 0 : _a.portPlacements) == null ? void 0 : _b[cell];
+      const cached = this.editedPorts.get(cell);
+      if (cached == null ? void 0 : cached.ready) return cached.placement;
+      const center = point(cell, this.state.width), size = 168, half = size / 2;
+      const left = center.x - half, top = center.y - half;
+      const tiles = this.tileIndex.query({ left, top, width: size, height: size }).filter((t) => t.x < left + size && t.x + t.width > left && t.y < top + size && t.y + t.height > top);
+      const ready = tiles.every((t) => {
+        const im = this.api.image(t.file);
+        return im.complete && im.naturalWidth;
+      });
+      if (!ready && cached) return cached.placement;
+      let sample;
+      if (ready && tiles.length) {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        for (const t of tiles) ctx.drawImage(this.api.image(t.file), t.x - left, t.y - top, t.width, t.height);
+        const pixels = ctx.getImageData(0, 0, size, size).data;
+        sample = (x, y) => pixels[((y + half) * size + x + half) * 4 + 3];
+      }
+      const placement = fitEditedPort(this.state, cell, sample);
+      this.editedPorts.set(cell, { ready, placement });
+      this.cityLayout = null;
+      return placement;
+    }
+    buildingPoint(cell, site, center) {
+      const offset = this.portPlacement(cell, site);
       return offset ? { x: center.x + offset.dx, y: center.y + offset.dy } : center;
     }
     facilities(farms) {
-      var _a, _b, _c, _d, _e, _f;
+      var _a, _b, _c, _d, _e, _f, _g, _h;
       for (const { cell, site: c, p: center } of this.visibleCells) {
         const p = this.buildingPoint(cell, c, center);
         if (!c.active || c.buildingKind === "farmland" !== farms) continue;
         if (c.buildingKind) {
-          const level = Math.max(1, c.buildingLevel), style = (_a = c.buildingStyle) != null ? _a : 1, region = style === 1 ? "west" : "east";
+          const level = Math.max(1, c.buildingLevel), style = (_c = (_b = (_a = this.portPlacement(cell, c)) == null ? void 0 : _a.style) != null ? _b : c.buildingStyle) != null ? _c : 1, region = style === 1 ? "west" : "east";
           const art = { city: `city_${region}_lv${level}.png`, industry: `factory_${region}_lv${level}.png`, stable: `stable_${region}_lv${level}.png`, port: `port_${style}.png`, farmland: `farm_${style}_lv${level}.png` }[c.buildingKind];
           this.draw.save();
           this.draw.globalAlpha = c.buildingConstructionTurns > 0 && c.buildingKind !== "airfield" ? 0.45 : 0.85;
           this.api.sprite("buildings", art || c.buildingImage, p.x, p.y, 1, this.draw);
-          if ((_b = c.buildingImage) == null ? void 0 : _b.startsWith("capital_")) {
+          if ((_d = c.buildingImage) == null ? void 0 : _d.startsWith("capital_")) {
             this.api.sprite("buildings", c.buildingImage, p.x, p.y, 1, this.draw);
             this.api.sprite("buildings", `city_${region}_lv${level}_up.png`, p.x, p.y, 1, this.draw);
           }
           this.draw.restore();
           if (c.buildingConstructionTurns > 0 && c.buildingKind !== "airfield") {
-            (_c = this.constructionLabels) != null ? _c : this.constructionLabels = /* @__PURE__ */ new Map();
+            (_e = this.constructionLabels) != null ? _e : this.constructionLabels = /* @__PURE__ */ new Map();
             const turns = c.buildingConstructionTurns;
             if (!this.constructionLabels.has(turns)) {
               const canvas = document.createElement("canvas");
@@ -1408,7 +1486,7 @@
           }
           if (!farms) {
             const levels = this.api.manifest.buildings[c.buildingKind];
-            const maximum = (_f = (_e = c.buildingMaximumLevel) != null ? _e : (_d = this.api.manifest.buildingUpgradeLimits) == null ? void 0 : _d[c.buildingKind]) != null ? _f : levels == null ? void 0 : levels.length;
+            const maximum = (_h = (_g = c.buildingMaximumLevel) != null ? _g : (_f = this.api.manifest.buildingUpgradeLimits) == null ? void 0 : _f[c.buildingKind]) != null ? _h : levels == null ? void 0 : levels.length;
             if (maximum && level >= maximum) this.api.sprite("buildings", "buildinglevel_max.png", p.x, p.y + 25, 1, this.draw);
             this.api.sprite("buildings", "buildinglevel_" + level + ".png", p.x, p.y + 25, 1, this.draw);
           }

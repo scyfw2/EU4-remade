@@ -32,6 +32,7 @@ public static partial class WorldAi
         private int index;
         private IEnumerator<WorldAiCommand?>? theaterMove;
         private bool theaterChecked;
+        private bool checkedFleet;
         private bool checkedCities;
         private IEnumerator<AiCandidate<AiMoveCommand>?>? tactical;
         public void Dispose() { tactical?.Dispose(); theaterMove?.Dispose(); tactical = null; theaterMove = null; }
@@ -58,6 +59,15 @@ public static partial class WorldAi
         {
             if (Result != null) return true;
             using var planning = PlanningScope.Begin(rules);
+            if (!checkedFleet && eligible)
+            {
+                checkedFleet=true;
+                if (AiFleetSupply.Plan(state,unit,rules) is {} order)
+                {
+                    Result=new(state.Revision,unitId,state.AiRandomState,finalRandom,[new(order,1)]);
+                    return true;
+                }
+            }
             if (!theaterChecked && eligible && state.Theater is { } campaign)
             {
                 if (theaterMove == null && campaign.Order(state, unit) is {} order)
