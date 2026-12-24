@@ -46,22 +46,18 @@ public static partial class ConquestEditorEdits
         if (i < 0 || i >= world.Cells.Count || !world.Cells[i].Terrain.CanTraverse()) throw Error("请选择地图上的可通行地块");
         return i;
     }
-    private static (string Country, string Variant) ArmyOf(ClientContent content, WorldState world, string faction)
+    private static IReadOnlyDictionary<string, string> Profiles(ClientContent content, WorldState world, string faction)
     {
         var factions = content.Battle(world.ScenarioId).Factions;
+        var variants = content.Catalogs.Runtime.Variants;
         for (int i = 0; i < factions.Count; i++)
         {
             var f = factions[i];
             if (LegacyScenarioInitialization.FactionId(world.ScenarioId, i, f) != faction) continue;
-            var variant = content.Country(f.CountryId)?.UnitVariant;
-            return (f.CountryId, variant == null || variant == "others" && !content.Catalogs.Runtime.Variants.ContainsKey(f.Variant) ? f.Variant : variant);
+            var variant = content.Country(f.CountryId)?.UnitVariant ?? f.Variant;
+            return variants.GetValueOrDefault(variant) ?? variants["others"];
         }
         throw Error("未知的开局势力");
-    }
-    private static IReadOnlyDictionary<string, string> Profiles(ClientContent content, WorldState world, string faction)
-    {
-        var variants = content.Catalogs.Runtime.Variants;
-        return variants.GetValueOrDefault(ArmyOf(content, world, faction).Variant) ?? variants["others"];
     }
     private static readonly string[] buildingNames = ["城市", "工厂", "马厩", "港口", "农场"];
     private static readonly string[] troopNames = ["民兵", "线列步兵", "轻步兵", "掷弹兵", "禁卫军", "机枪兵", "轻骑兵", "重骑兵", "近卫骑兵", "装甲车", "轻炮", "重炮", "攻城炮", "火箭炮", "私掠船", "护卫舰", "战舰", "铁甲舰", "小型要塞", "要塞", "大型要塞", "海岸炮"];
@@ -80,33 +76,59 @@ public static partial class ConquestEditorEdits
                 return new { profile = p.Value, kind = split[0], grade = 1 + int.Parse(split[1], CultureInfo.InvariantCulture),
                     category = profile.Category, air = WorldUnitLayers.Air(world, profile), name = troopNames[index] };
             }).ToArray()),
-            commanders = officers.Select(o => new { id = o.Id, name = o.Name, country = o.Country, rank = catalog.Commanders[o.Id].Rank, title = catalog.Commanders[o.Id].Title }).ToArray(),
+            commanders = officers.Select(o => new { id = o.Id, name = o.Name, country = o.Country, portrait = catalog.Commanders[o.Id].Definition.DisplayName, rank = catalog.Commanders[o.Id].Rank, title = catalog.Commanders[o.Id].Title }).ToArray(),
             ranks = content.Catalogs.Combat.RankProgression.Levels.Select((_, i) => new { level = i, name = $"军衔 {i} 级", icon = i == 0 ? null : $"rank_{i}.png" }).ToArray(),
             titles = content.Catalogs.Combat.TitleProgression.Levels.Select((_, i) => new { level = i, name = i == 0 ? "无爵位" : $"爵位 {i} 级", icon = i == 0 ? null : $"class_{i}.png" }).ToArray(),
             buildings = content.Catalogs.Buildings.Definitions.Values.Select(b => new { kind = b.Kind, maxLevel = b.Levels.Count, name = buildingNames[b.LegacyId] }).ToArray()
         };
     }
+    private static WorldState SetNationalFood(WorldState world, JsonElement edit)
+    {
+        var owner = Text(edit, "owner");
+        if (!world.Factions.Any(f => f.Id == owner)) throw Error("请选择开局势力");
+        if (Number(edit, "food") is not int food || food < 0) throw Error("国家粮必须是非负整数");
+        // Change only this treasury. Do not replenish units or clear district depots as a side effect.
+        return world with { Factions = world.Factions.Select(f => f.Id != owner ? f : f with
+        {
+            OpeningFoodBudget = food, Resources = f.Resources with { Food = food }
+        }).ToArray() };
+    }
     public static LegacyScenarioStart Apply(ClientContent content, LegacyScenarioStart active, IReadOnlyList<string?> initialOwners,
-        JsonElement edit, bool deployment = false)
+        JsonElement edit, bool deployment = false, bool canEditNationalFood = false)
     {
         if (edit.ValueKind != JsonValueKind.Object) throw Error("需要编辑操作");
         var before = active.Session.World;
         if (initialOwners.Count != before.Cells.Count) throw Error("开局领土与地图范围不符");
-        int cell = Position(before, edit, "cell");
         var op = Text(edit, "op");
+        bool treasury = op == "setNationalFood";
+        if (treasury && (!canEditNationalFood || before.Round != 1)) throw Error("只能在征服开局设置国家粮");
+        int cell = treasury ? -1 : Position(before, edit, "cell");
         var next = op switch
         {
+            "setNationalFood" => active with { Session = active.Session with { World = SetNationalFood(before, edit) } },
             "setBuilding" or "moveBuilding" or "removeBuilding" => EditSite(content, active, initialOwners, edit, op, cell),
             "setUnit" or "removeUnit" or "moveUnit" or "setCommander" => EditUnit(content, active, initialOwners, edit, op, cell, deployment),
             _ => throw Error("未知的编辑操作")
         };
-        var world = deployment && before.RegionalSupply ? RegionalFood.AllocateOpeningFood(next.Session.World)
+        var world = treasury ? next.Session.World
+            : deployment && before.RegionalSupply ? RegionalFood.AllocateOpeningFood(next.Session.World)
             : RegionalFood.ReconcileChanges(before, next.Session.World);
-        if (world.Round == 1 && world.Demands is { Ready: true, Legacy: false } demands && demands.Progress.Count == 0)
+        if (!treasury && world.Round == 1 && world.Demands is { Ready: true, Legacy: false } demands && demands.Progress.Count == 0)
             world = DemandDiplomacy.Initialize(world with { Demands = demands with { Ready = false, Buildings = [], Leaders = null, InitialCommanders = null } });
-        next = next with { Session = next.Session with { Revision = checked(active.Session.Revision + 1), World = world with { Revision = checked(before.Revision + 1) } } };
-        next.Session.Validate();
-        return next;
+        return CompleteEdit(active.Session, next, world);
+    }
+
+    // Campaign edits may wrap a conquest edit. Both revisions advance once from
+    // the original session, regardless of how many adjustments were composed.
+    internal static LegacyScenarioStart CompleteEdit(GameSession before, LegacyScenarioStart edited, WorldState world)
+    {
+        var session = edited.Session with
+        {
+            Revision = checked(before.Revision + 1),
+            World = world with { Revision = checked(before.World.Revision + 1) }
+        };
+        session.Validate();
+        return edited with { Session = session };
     }
 }
 

@@ -50,13 +50,10 @@ exit /b
 
 :check_port
 netstat -ano -p tcp | findstr /R /C:":%1 .*LISTENING" >nul
-if errorlevel 1 (
-    set "EW4_WEB_URL=http://127.0.0.1:%1/"
-    exit /b
-)
-curl.exe --noproxy "*" --fail --silent --max-time 2 "http://127.0.0.1:%1/ew4-balance-version.txt" 2>nul | findstr /l /c:"[1.0.0-balance.14]" >nul
-if not errorlevel 1 (
-    set "EW4_WEB_URL=http://127.0.0.1:%1/"
-    set "EW4_WEB_REUSE=1"
-)
+if errorlevel 1 goto accept_port
+curl.exe --noproxy "*" --fail --silent --max-time 2 "http://127.0.0.1:%1/ew4-balance-version.txt" 2>nul | findstr /l /b /g:"%~dp0wwwroot\ew4-balance-version.txt" >nul 2>nul
+if errorlevel 1 exit /b
+set "EW4_WEB_REUSE=1"
+:accept_port
+set "EW4_WEB_URL=http://127.0.0.1:%1/"
 exit /b

@@ -19,12 +19,12 @@ public sealed partial class ClientGame
         string Saving(int id) => Number(100 - parameters.Percent(id)) + "%";
         string TroopTeaching(int id, string ability) => Teaching(id, ability) + "亲自指挥" + ability + "时，本队获得的战斗经验增加10%。";
         string Teaching(int id, string ability) => "此将军被整编时，接收将军的" + ability + "能力提高"
-            + parameters.Gain(id) + "级，最高通过此技能提升至" + parameters.Maximum(id) + "级。";
+            + parameters.Gain(id) + "级，最高通过此技能提升至" + (id == NativeSkillComposition.TrainingTeaching ? Math.Min(parameters.Maximum(id), 5) : parameters.Maximum(id)) + "级。";
 
         // Match the original wording so a Mod's custom descriptions retain priority.
         return (number, original) switch
         {
-            (1, "将军有装备旗帜的能力") => "可以装备旗帜。己方回合开始时，相邻一支本国部队的临时低士气额外缩短1回合，优先士气最低者。每支部队每回合最多受益一次。",
+            (1, "将军有装备旗帜的能力") => "可以装备旗帜。仅本队生效。处于低士气时，士气+1，最多恢复至0。效果不叠加，不改变持续回合数。",
             (2, "部队的移动将无视地形影响") => "陆地移动按平地消耗。每次移动首次跨无桥河流花费满移动力的一半，向上取整。",
             (3, "部队所在区域可以防止火灾") => "阻止武器点火。己方回合末先降低驻地火势或本队船火一级，再结算火伤。成功阻止点火或亲自扑灭余火时，有25%概率士气上升一级。",
             (4, "部队士气不会出现低落状态") => "部队的有效士气最低为0，不会因士气低落而受到攻击惩罚或无法反击。",
@@ -64,6 +64,8 @@ public sealed partial class ClientGame
             (38, "将军被整编时增加要塞1级") => TroopTeaching(37, "要塞") + "驻在己方辖区时，本辖区己方已建成的要塞和海岸炮防御+1，基础攻击下限+1，最高升至原上限。多名教官的辖区加成只计算一次。",
             (39, "将军被整编时增加商业1级") => Teaching(38, "商业") + "每回合可指导本格或相邻一格的一次本国常规招募，金币和工业各减10%，各最多省10点，实付向下取整。",
             (40, "将军被整编时增加移动1级") => Teaching(39, "移动") + "率领陆军全程在己方控制的陆地移动时，本次路线可多用1点移动力，渡河仍按原移动力计费。",
+            (41, "将军被整编时增加训练1级") => Teaching(NativeSkillComposition.TrainingTeaching, "训练")
+                + "亲自指挥的部队每升1级，升级回血量变为原来的1.5倍，并在原有加成外永久增加1点攻击和1点防御。",
             _ => original
         };
     }

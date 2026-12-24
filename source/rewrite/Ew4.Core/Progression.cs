@@ -42,6 +42,57 @@ public static class Progression
     }
 }
 
+// Only levels actually gained under the instructor count. A unit's starting
+// veterancy and the commander's rank and title have independent progress tracks.
+internal static class UnitPromotion
+{
+    private static bool Taught(UnitState unit)
+    {
+        if (unit.CommanderId == null) return false;
+        var fighter = unit.Combatant;
+        const int skill = NativeSkillComposition.TrainingTeaching;
+        return fighter.TrainedSkill(skill) || fighter.SkillSlots.Any(slot => fighter.Skills.Contains(slot.Id)
+            && slot.NativeEffects?.Any(e => e.Type == Ew4Combat.Skill(skill)) == true);
+    }
+
+    private static long ExtraHealing(int healing) => healing / 2;
+
+    internal static (long Healing, int Bonus) Preview(UnitState unit, TrainingStage stage) =>
+        Taught(unit) ? (stage.HealingOnEntry + ExtraHealing(stage.HealingOnEntry), 1) : (stage.HealingOnEntry, 0);
+
+    internal static UnitState Train(UnitState unit, TrainingStage stage, long experience)
+    {
+        var (healing, bonus) = Preview(unit, stage);
+        return Apply(unit, stage.Id, experience, healing, bonus);
+    }
+
+    internal static UnitState Award(UnitState unit, ProgressionRules track, ProgressionResult result)
+    {
+        if (result.LevelsGained == 0) return unit with { Experience = result.State.Experience };
+        int bonus = Taught(unit) ? result.LevelsGained : 0;
+        long healing = result.Healing;
+        // Round each stage separately, even when a custom track permits several in one award.
+        for (int i = 0; i < bonus; i++)
+            healing = checked(healing + ExtraHealing(track.Levels[result.State.Level - i].HealingOnEntry));
+        return Apply(unit, track.Levels[result.State.Level].Id, result.State.Experience, healing, bonus);
+    }
+
+    private static UnitState Apply(UnitState unit, string level, long experience, long healing, int bonus)
+    {
+        Combatant Improve(Combatant c, int health) => c with {
+            Health = health, AttackBonus = checked(c.AttackBonus + bonus), DefenseBonus = checked(c.DefenseBonus + bonus)
+        };
+        // Equipment refresh and detachment rebuild from this base. Persist the
+        // earned points there too, without copying any commander or item effects.
+        var basis = unit.CommanderBase;
+        if (bonus != 0 && basis != null) basis = basis with { Combatant = Improve(basis.Combatant, basis.Combatant.Health) };
+        var fighter = unit.Combatant;
+        int health = (int)Math.Min(fighter.MaximumHealth, (long)fighter.Health + healing);
+        return unit with { Veterancy = level, Experience = experience, CommanderBase = basis,
+            Combatant = Improve(fighter, health) };
+    }
+}
+
 public static class Ew4Experience
 {
     public static long CommanderGain(long amount, bool nobility, IReadOnlyCollection<string> skills,

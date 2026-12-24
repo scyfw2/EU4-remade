@@ -170,24 +170,22 @@
       }
       return this.sheets.get(name);
     }
-    glyph(char, font) {
+    // Font audits probe this hook. The web renderer always uses canvas text.
+    glyph() {
       return null;
     }
     layout(text, font, width = Infinity, options = {}) {
       var _a2;
       const heights = { font_text_1_cn_hd: 24, font_text_2_cn_hd: 24, font_text_3_cn_hd: 26, font_text_4_cn_hd: 32, font_char_1_hd: 18, font_char_2_hd: 24, font_char_3_hd: 28, font_char_4_hd: 42, font_ascii: 16, font_city: 13, font_city_hd: 26, font_city_labels_hd: 26 };
       let height = options.size ? options.size * 2 : ((_a2 = this.fonts[font]) == null ? void 0 : _a2.height) || heights[font] || 24;
-      const lines = [{ glyphs: [], width: 0 }], limit = Number.isFinite(width) ? Math.max(1, width * 2 - 8) : Infinity, extended = true;
+      const lines = [{ glyphs: [], width: 0 }], limit = Number.isFinite(width) ? Math.max(1, width * 2 - 8) : Infinity;
       let value = displayText(text).replace(/\\n/g, "\n");
       const typeface = options.numeric ? numberFamily : fontFamily;
       const setFont = () => {
         this.measure.font = height + "px " + typeface;
         this.measure.fontKerning = "none";
       };
-      const advance = (char) => {
-        const glyph = this.glyph(char, font);
-        return glyph ? glyph.record[6] * height / glyph.height : this.measure.measureText(availableText(char)).width;
-      };
+      const advance = (char) => this.measure.measureText(availableText(char)).width;
       setFont();
       if (options.singleLine) {
         value = value.replace(/[\r\n]+/g, " ");
@@ -208,11 +206,11 @@
           line = { glyphs: [], width: 0 };
           lines.push(line);
         }
-        line.glyphs.push({ char, x: line.width, glyph: this.glyph(char, font) });
+        line.glyphs.push({ char, x: line.width, glyph: null });
         line.width += step;
       }
       const natural = Math.max(1, ...lines.map((l) => l.width));
-      return { lines, height, extended, width: Number.isFinite(limit) ? options.shrinkWidth ? Math.min(limit, natural) : limit : natural };
+      return { lines, height, extended: true, width: Number.isFinite(limit) ? options.shrinkWidth ? Math.min(limit, natural) : limit : natural };
     }
     element(text, font = "font_text_2_cn_hd", color = "#404040", width, align = "left", options = {}) {
       const span = document.createElement("span");
@@ -226,12 +224,12 @@
       span.dataset.font = font;
       span.dataset.typeface = font;
       span.dataset.color = outlined ? "#ffffff" : color;
+      const preferred = options.numeric ? numberFamilies : families;
       let paintedKey;
       const redraw = () => {
         var _a2;
         const uiScale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1;
         const requested = options.rasterScale || Math.max(1, Math.min(6, Math.ceil(uiScale * (root.devicePixelRatio || 1))));
-        const preferred = options.numeric ? numberFamilies : families;
         const faces = [...new Set([...displayText(text)].map((char) => {
           const point = char.codePointAt(0);
           for (const family of preferred) {
@@ -253,39 +251,29 @@
         canvas.style.height = canvasHeight / 2 + "px";
         canvas.style.setProperty("--ew4-text-height", canvasHeight / 2 + "px");
         const draw = canvas.getContext("2d");
-        draw.clearRect(0, 0, canvas.width, canvas.height);
         draw.scale(rasterScale, rasterScale);
         draw.font = layout.height + "px " + typeface;
         draw.fontKerning = "none";
         const metrics = inkCenter ? layout.lines[0].glyphs.map(({ char }) => draw.measureText(availableText(char))) : [];
         const ascent = Math.max(0, ...metrics.map((m) => m.actualBoundingBoxAscent)), descent = Math.max(0, ...metrics.map((m) => m.actualBoundingBoxDescent));
+        draw.textBaseline = inkCenter ? "alphabetic" : "top";
+        draw.fillStyle = outlined ? "#ffffff" : color || "#404040";
+        if (outlined) {
+          draw.strokeStyle = "#000000";
+          draw.lineWidth = 2;
+          draw.lineJoin = "round";
+        }
         for (const [row, line] of layout.lines.entries()) {
           const offset = align === "center" ? (layout.width - line.width) / 2 : align === "right" ? layout.width - line.width : 0;
-          for (const { char, x, glyph } of line.glyphs) {
-            const y = row * (layout.height + 2) + padding;
-            if (glyph) {
-              const [sx, sy, w, h, dx, dy] = glyph.record, scale = layout.height / glyph.height;
-              draw.drawImage(glyph.sheet, sx, sy, w, h, padding + offset + x - dx * scale, y - dy * scale, w * scale, h * scale);
-              continue;
-            }
-            draw.font = layout.height + "px " + typeface;
-            draw.fontKerning = "none";
-            draw.textBaseline = inkCenter ? "alphabetic" : "top";
-            const baseline = inkCenter ? (canvasHeight - ascent - descent) / 2 + ascent : y;
-            const fallback2 = availableText(char);
-            if (outlined) {
-              draw.strokeStyle = "#000000";
-              draw.lineWidth = 2;
-              draw.lineJoin = "round";
-              draw.strokeText(fallback2, padding + offset + x, baseline);
-            }
-            draw.fillStyle = outlined ? "#ffffff" : color || "#404040";
-            draw.fillText(fallback2, padding + offset + x, baseline);
+          const baseline = inkCenter ? (canvasHeight - ascent - descent) / 2 + ascent : row * (layout.height + 2) + padding;
+          for (const { char, x } of line.glyphs) {
+            const value = availableText(char), left = padding + offset + x;
+            if (outlined) draw.strokeText(value, left, baseline);
+            draw.fillText(value, left, baseline);
           }
         }
         if (!outlined) {
           draw.globalCompositeOperation = "source-in";
-          draw.fillStyle = color || "#404040";
           draw.fillRect(0, 0, canvas.width / rasterScale, canvas.height / rasterScale);
           draw.globalCompositeOperation = "source-over";
         }
@@ -293,9 +281,9 @@
       };
       canvas.ew4Repaint = redraw;
       if (typeof WeakRef === "function") paintTargets.add(new WeakRef(canvas));
-      const fallback = [...String(text)].filter((char) => !this.glyph(char, font)).join("");
+      const fallback = String(text);
       redraw();
-      if (fallback) void prepareText(fallback, options.numeric ? numberFamilies : families).then(() => {
+      if (fallback) void prepareText(fallback, preferred).then(() => {
         if (typeof WeakRef !== "function") redraw();
       });
       return span;
@@ -347,7 +335,7 @@
       const walker = document.createTreeWalker(rootElement, NodeFilter.SHOW_TEXT), nodes = [];
       while (walker.nextNode()) {
         const node = walker.currentNode;
-        if (!node.textContent.trim() || node.parentElement.closest(".ce-dialog,.ce-workbench,.editor-launch,.custom-conquest-name,#portrait-gallery,#item-gallery,#commander-records,#startup-status,#scenario-event-text,#pause-objectives,#story-player,#ui-sizes-panel,.save-manager-message,.save-manager-identity,.save-retention p,.selection-actions-loading,.original-text,script,style,canvas,select,option,textarea,output,[hidden]") || !node.parentElement.getClientRects().length) continue;
+        if (!node.textContent.trim() || node.parentElement.closest(".ce-dialog,.ce-workbench,.editor-launch,.custom-conquest-name,#portrait-gallery,#item-gallery,#commander-records,#startup-status,#scenario-event-text,#pause-objectives,#resource-report,#story-player,#ui-sizes-panel,.save-manager-message,.save-manager-identity,.save-retention p,.selection-actions-loading,.original-text,script,style,canvas,select,option,textarea,output,[hidden]") || !node.parentElement.getClientRects().length) continue;
         nodes.push(node);
       }
       for (const node of nodes) node.replaceWith(this.forElement(node.parentElement, node.textContent));

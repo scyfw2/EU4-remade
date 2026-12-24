@@ -409,9 +409,8 @@ public static class ScenarioRules
                 case "morale":
                     var amount = checked((int)value);
                     if (amount < -3 || amount > 1) throw new RuleViolation("scenario.value", "Morale must be between -3 and 1");
-                    next = next with { Units = next.Units.Select(u => u.Owner != owner ? u : u with {
-                        Morale = MoraleState.Set(amount, u.Combatant.Has(Ew4Combat.Skill(3))),
-                        Combatant = u.Combatant with { Morale = MoraleState.Set(amount, u.Combatant.Has(Ew4Combat.Skill(3))).Effective } }).ToArray() }; break;
+                    next = next with { Units = next.Units.Select(u => u.Owner != owner ? u : CommandOrders.WithTimedMorale(next, u,
+                        MoraleState.Set(amount, u.Combatant.Has(Ew4Combat.Skill(3))))).ToArray() }; break;
                 case "environment":
                     if (value < 0 || value > int.MaxValue) throw new RuleViolation("scenario.value", "Environment must be a nonnegative integer");
                     next = next with { Cells = next.Cells.Select((c, i) => e.Cells.Contains(i) ? c with { Environment = checked((int)value) } : c).ToArray() }; break;

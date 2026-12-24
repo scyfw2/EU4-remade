@@ -33,9 +33,9 @@ public static partial class WorldAi
             var ship = WorldActions.PrepareRecruit(world, faction, port, offer.Id, offer, ai.Movement.Extensions);
             (affordable(port, offer) ? candidates : unaffordable).Add((port, ship));
         }
-        long LocalPrice(int port, UnitState ship) => food.Ledger.Group(port) == food.Network.Home
-            ? Price(port, production.Offers[ship.Id]).Food : 0;
-        var request = dispatch.BuildRequests(candidates, LocalPrice).FirstOrDefault();
+        // Recruitment costs belong to the national treasury. The dispatch plan
+        // reserves only the food that must physically be loaded at the port.
+        var request = dispatch.BuildRequests(candidates).FirstOrDefault();
         if (request == null && unaffordable.Count == 0) return null;
 
         // When a ship competes with infantry for scarce funds or the last army slot, protect
@@ -58,7 +58,7 @@ public static partial class WorldAi
         }
         if (guards.Count > 0)
         {
-            if (request == null && dispatch.BuildRequests(unaffordable, LocalPrice).Count == 0) return null;
+            if (request == null && dispatch.BuildRequests(unaffordable).Count == 0) return null;
             bool scarce = request == null || freeSlots <= guards.Count;
             if (request != null)
             {
@@ -66,7 +66,7 @@ public static partial class WorldAi
                 var funds = faction.Resources;
                 scarce |= funds.Money - price.Money < guards.Sum(g => (decimal)g.Price.Money)
                     || funds.Industry - price.Industry < guards.Sum(g => (decimal)g.Price.Industry)
-                    || funds.Food - price.Food < guards.Sum(g => (decimal)g.Price.Food);
+                    || food.Ledger.National - price.Food < guards.Sum(g => (decimal)g.Price.Food);
                 if (world.Theater is {} theater && theater.Decisions.TryGetValue(faction.Id, out var decision)
                     && decision.Budgets is {} budgets)
                 {
@@ -80,7 +80,6 @@ public static partial class WorldAi
                 decimal remaining = request.PortStockAfterOrder;
                 foreach (var guard in guards)
                 {
-                    if (portGroup == food.Network.Home) remaining -= guard.Price.Food;
                     if (food.Ledger.Group(food.Network.StoreAt(guard.Cell)) == portGroup)
                     {
                         var unit = new UnitState { Combatant = guard.Offer.Template!, Support = guard.Offer.Support,

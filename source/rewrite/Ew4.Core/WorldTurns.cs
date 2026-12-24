@@ -161,7 +161,7 @@ public static class WorldTurns
 
     private static WorldChange Commit(WorldState before, WorldState next, List<WorldNotice> notices)
     {
-        next = next with { Revision = checked(before.Revision + 1) };
+        next = CampaignAiOrders.Observe(next) with { Revision = checked(before.Revision + 1) };
         next.Validate();
         return new(next, notices);
     }
@@ -195,7 +195,10 @@ public static class WorldTurns
         }
         if (state.Phase == TurnPhase.RoundEvents)
         {
-            if (rules.RoundEvents == RoundEventTiming.BeforeFaction)
+            // An edited deadline may leave a later line in the script. Resolve the
+            // timeout below without presenting the first out-of-time round.
+            if (rules.RoundEvents == RoundEventTiming.BeforeFaction
+                && !(state.CampaignDialogues != null && state.Round > rules.Victory.RoundLimit))
             {
                 var events = WorldEvents.Process(state, TriggerKind.Round);
                 state = events.State; notices.AddRange(events.Notices);
@@ -334,7 +337,7 @@ public static class WorldTurns
                 }
                 int effective = TurnEconomy.Morale(unit.Morale.Baseline, unit.Morale.Duration, penalty,
                     state.Factions.Single(f => f.Id == faction).Shortage,
-                    unit.IgnoresShortageMorale, unit.Combatant.Has(Ew4Combat.Skill(3)), unit.HungerPenalty);
+                    unit.IgnoresShortageMorale, unit.Combatant.Has(Ew4Combat.Skill(3)), unit.HungerPenalty, unit.HasFlagBearer);
                 var updated = unit with { Burning = end.Burning, ForceRecovery = end.ForceRecovery,
                     QuietCommandTurns = collectQuietTurns && unit.CommanderId != null
                         && unit.RecruitedRound != state.Round && !unit.MovedThisTurn && !unit.AttackedThisTurn
@@ -395,27 +398,6 @@ public static class WorldTurns
         return WorldArmyCapacity.IsOverLimit(state, factionId) ? checked(upkeep * 2) : upkeep;
     }
 
-    private static WorldState RallyAtStandards(WorldState state, HexMap map)
-    {
-        var bearers = state.Units.Where(u => u.Owner == state.ActiveFaction && u.CommanderId != null && u.Combatant.TrainedSkill(0))
-            .OrderBy(u => u.Id, StringComparer.Ordinal).ToArray();
-        if (bearers.Length == 0) return state;
-        // Natural recovery has already run. Only timed negative morale can be shortened.
-        var candidates = state.Units.Where(u => u.Owner == state.ActiveFaction && u.Morale.Baseline < 0
-            && u.Morale.Duration > 0 && u.Morale.Effective < 0).OrderBy(u => u.Morale.Effective)
-            .ThenBy(u => u.Morale.Baseline).ThenByDescending(u => u.Morale.Duration).ThenBy(u => u.Id, StringComparer.Ordinal).ToArray();
-        var rallied = new Dictionary<string, UnitState>(StringComparer.Ordinal);
-        foreach (var bearer in bearers)
-        {
-            var target = candidates.FirstOrDefault(u => !rallied.ContainsKey(u.Id) && map.Distance(u.Cell, bearer.Cell) == 1);
-            if (target == null) continue;
-            int duration = target.Morale.Duration - 1;
-            var morale = target.Morale with { Duration = duration, Baseline = duration == 0 ? 0 : target.Morale.Baseline };
-            rallied.Add(target.Id, CommandOrders.RefreshOrderMorale(state, target with { Morale = morale }));
-        }
-        return rallied.Count == 0 ? state : state with { Units = state.Units.Select(u => rallied.GetValueOrDefault(u.Id, u)).ToArray() };
-    }
-
     private static WorldState StartFaction(WorldState state, WorldTurnRules rules, List<WorldNotice> notices)
     {
         var faction = state.Factions.Single(f => f.Id == state.ActiveFaction);
@@ -438,6 +420,9 @@ public static class WorldTurns
         {
             state = RegionalFood.Settle(state,faction,rules);
             faction = state.Factions.Single(f => f.Id == state.ActiveFaction);
+            var flow = RegionalFood.NationalTotals(state,faction);
+            income = income with { Food = flow.Levy };
+            upkeep = flow.Relief;
         }
         var economy = TurnEconomy.Start(state.Round, faction.Resources, state.RegionalSupply ? income with { Food = 0 } : income,
             state.RegionalSupply ? 0 : upkeep, rules.ResourceCap, faction.Shortage, openingDebt);
@@ -468,7 +453,7 @@ public static class WorldTurns
                 Health = unit.Combatant.Health, MaximumHealth = unit.Combatant.MaximumHealth, BaseHealth = unit.Combatant.MaximumHealth,
                 BaseMovement = rules.Extensions?.MovementBudget(unit.Combatant) ?? unit.Combatant.Profile.Movement,
                 Morale = unit.Morale, LocalPenalty = local, Shortage = faction.Shortage, HungerPenalty = unit.HungerPenalty,
-                Logistics = unit.IgnoresShortageMorale, Leadership = unit.Combatant.Has(Ew4Combat.Skill(3)),
+                Logistics = unit.IgnoresShortageMorale, Leadership = unit.Combatant.Has(Ew4Combat.Skill(3)), FlagBearer = unit.HasFlagBearer,
                 ConstructionTurns = unit.Combatant.ConstructionTurns, Behavior = unit.Behavior, RestoreBehavior = unit.RestoreBehavior,
                 BehaviorExpiry = unit.BehaviorExpiry, Round = state.Round
             });
@@ -484,7 +469,6 @@ public static class WorldTurns
         }).ToArray();
         notices.Add(new("faction.started", faction.Id));
         state = expanded with { Factions = state.Factions.Select(f => f.Id == faction.Id ? faction : f).ToArray(), Units = units, Phase = TurnPhase.Active };
-        state = RallyAtStandards(state, map);
         if (rules.Extensions != null)
         {
             var before = state;

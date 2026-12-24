@@ -96,8 +96,8 @@ const aiControl=new Ew4AiControl.Panel({state:()=>state,busy:()=>busy,transition
   selectedTask:()=>selected?.aiTask,
   stop:async()=>{await stopAi();while(busy&&!sessionTransition)await new Promise(resolve=>setTimeout(resolve,25));if(!sessionTransition)await act('player_ai_stop');},render:requestRender,
   beginPick:()=>{mapViews.close();closeSingleAction();selectionRequest++;pendingSelection=null;resetSelectionActions();selected=undefined;selection=undefined;$('selection').hidden=true;},endPick:()=>{},
-  pauseSync:()=>pauseObjectives.sync(),fitObjectives:()=>pauseObjectives.fit(),cellAt,unitScreen:unit=>{const p=point(unit.cell);return {x:(p.x-view.x)*view.zoom+viewport.w/2,y:(p.y-view.y)*view.zoom+viewport.h/2};},
-  pan:(dx,dy)=>{view.x-=dx/view.zoom;view.y-=dy/view.zoom;clampView();},zoom:(factor,x,y)=>zoom(factor,x,y)});
+  pauseSync:()=>pauseObjectives.sync(),fitObjectives:()=>pauseObjectives.fit(),cellAt,unitScreen:unit=>{const p=point(unit.cell);if(Glory3D.active())return Glory3D.screen(p);return {x:(p.x-view.x)*view.zoom+viewport.w/2,y:(p.y-view.y)*view.zoom+viewport.h/2};},
+  pan:(dx,dy)=>{if(Glory3D.active())Glory3D.drag(dx,dy);else{view.x-=dx/view.zoom;view.y-=dy/view.zoom;}clampView();},zoom:(factor,x,y)=>zoom(factor,x,y)});
 const autoBattle=new Ew4AutoBattle.Controls({state:()=>state,busy:()=>busy,transitioning:()=>sessionTransition,notice,action:act,
   suspend:async()=>{await stopAi();while(busy&&!sessionTransition)await new Promise(resolve=>setTimeout(resolve,25));},
   resume:()=>runAi().catch(e=>notice(e.message)),setup:()=>{aiControl.openPause();$('pause').classList.add('ai-sidebar-expanded');aiControl.fit();pauseObjectives.fit();},
@@ -262,7 +262,7 @@ async function showMain(immediate=false) {
     closeSingleAction();menus.dismissSkillTip();menus.deployment=null;
     motions.clear();facings.clear();arrivals.clear();deaths.clear();combatMotions.clear();
     effects?.clear();damageNumbers?.clear();finishPresentation?.();
-    battlefield.releaseScene();sceneResources.reset();ctx?.resetScene?.();
+    Glory3D.release();battlefield.releaseScene();sceneResources.reset();ctx?.resetScene?.();
     for(const [path,bitmap] of waterImages){images.delete(path);ctx?.release?.(bitmap);}waterImages.clear();
     $('detail-modal').hidden=true;$('pause').hidden=true;$('selection').hidden=true;
     $('play').hidden = true; $('menu').hidden = false; $('main-menu').hidden = false;
@@ -395,6 +395,9 @@ function button(text, action, parent) {
 }
 function countryImage(id,width,height,definition){
   const country=definition||(catalog?.countries&&Object.prototype.hasOwnProperty.call(catalog.countries,id)?catalog.countries[id]:null),flag=document.createElement('img');flag.alt='';flag.width=width;flag.height=height;
+  if(country?.flag==='others'&&!country.flagImage){
+    flag.src=flagSource({id,flag:country.flag});return flag;
+  }
   flag.src=country?.flagImage?'/content/extensions/'+country.flagImage.slice('rewrite/'.length).split('/').map(encodeURIComponent).join('/'):'/content/ui/image_flag_hd/'+encodeURIComponent(country?.flag||id)+'1.png';return flag;
 }
 function baseConquest(id){return savedConquests.find(map=>map.id===id)?.baseScenario??id;}
@@ -410,7 +413,24 @@ async function refreshConquests(){
   }
   conquestPages={pages};
 }
-async function openConquestEditor(){
+function mountCampaignEditor(){
+  const list=$('scenarios');
+  if(!list.classList.contains('chapter-list')||$('campaign-editor-launch'))return;
+  const marker=button('',()=>{
+    document.querySelector('.chapter-preview')?.remove();
+    return openConquestEditor(true);
+  },list);
+  marker.id='campaign-editor-launch';marker.className='chapter-entry';
+  marker.setAttribute('aria-label','战役编辑器');marker.title='战役编辑器';
+  marker.innerHTML='<svg viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="26" r="23" fill="#342b24" stroke="#e6cc8f" stroke-width="1.5"/><circle cx="27" cy="26" r="20.5" fill="#204651" stroke="#9c763a" stroke-width="2"/><path fill="#edd9a8" stroke="#70512e" d="M12 17l10-3 9 4 10-2v20l-10 2-9-4-10 3z"/><path fill="#bda373" d="M22 14l9 4v20l-9-4z"/><path d="M15 29q5-9 10-3t12-4" stroke="#7d4230" stroke-width="1.4" stroke-dasharray="2 1.5" fill="none"/><path fill="#faf1d7" stroke="#5e3820" d="M24 35l3-8 12-16 4 3-12 16z"/><path fill="#b84831" d="M37 13l3-4 5 4-3 4z"/><path d="M24 35l1-4 3 2z" fill="#443327"/></svg>';
+}
+function campaignBoundsMode(enabled){
+  if(!state)return;
+  mapBounds=enabled?{left:-52,top:-74,width:state.width*64+72,height:(state.height-1)*54+112}
+    :Ew4Battlefield.cameraBounds(state,manifest.maps[state.map]);
+  editorOverview();
+}
+async function openConquestEditor(campaign=false){
   if(busy)return;
   if(!conquestEditor){
     if(!window.Ew4ConquestEditor){
@@ -418,34 +438,38 @@ async function openConquestEditor(){
       await editorScript;
     }
     conquestEditor=new Ew4ConquestEditor.ConquestEditor({
-      rpc, notice, show:presentEditorMap, leave:leaveEditorMap, refresh:refreshConquests,
+      rpc, notice, portrait:name=>menus.portrait(name), show:presentEditorMap, leave:leaveEditorMap, refresh:refreshConquests,
       templates:()=>conquestPages.pages.flatMap(p=>p.slots).filter(s=>s?.scenario).map(s=>({...s,name:s.title??catalog.scenarios.find(c=>c.id===s.scenario)?.name??s.scenario})),
-      language:()=>settings.cityLanguage, render:requestRender, flag:countryImage, zoom:factor=>{zoom(factor);requestRender();}, overview:editorOverview
+      language:()=>settings.cityLanguage, render:requestRender, flag:countryImage, zoom:factor=>{zoom(factor);requestRender();}, overview:editorOverview, boundsMode:campaignBoundsMode, playCampaign:id=>start(id,null,null)
     });
   }
-  await conquestEditor.choose();
+  if(campaign===true)await conquestEditor.chooseCampaign();else await conquestEditor.choose();
 }
 async function presentEditorMap(next,first=false){
   // Editor snapshots are isolated. Do not run turn, tutorial, dialogue, account or autosave handlers.
   const map=manifest.maps[next.map];
-  if(first){sceneResources.begin();battlefield.releaseScene();ctx?.resetScene?.();mapViews.close();cancelBattlePreload();}
+  if(first){Glory3D.release();sceneResources.begin();battlefield.releaseScene();ctx?.resetScene?.();mapViews.close();cancelBattlePreload();}
   state=next;selected=undefined;selection=undefined;pendingSelection=null;
   mapBounds=Ew4Battlefield.cameraBounds(next,map);
   document.body.classList.add('editing-conquest');$('play').hidden=false;$('menu').hidden=true;
-  if(first)editorOverview();
+  if(first){
+    editorOverview();
+    await Glory3D.colours(next);
+  }
   const files=first?[...map.tiles.map(t=>t.file),'images/map_pt@2x.png',manifest.mapDrawing?.borderTexture,'images/tiles.png','images/tiles_hd.png','images/buildings.png','images/buildings_hd.png'].filter(Boolean):[];
   await Promise.all([prepareMapFonts(next),...files.map(loadImage),
     ...[...new Set([...battleLibraries(next,first),'choose','maptext','anim_fire','anim_upgrade','anim_smoke'])].map(loadLibrary)]);
   battlefieldNeedsFrame=true;requestRender();
 }
-function leaveEditorMap(){
+function leaveEditorMap(campaign=false){
   if(document.title===editorPageTitle)document.title=gamePageTitle;
   // The ordinary battle is left by its normal menu action before entering the editor.
   selected=undefined;selection=undefined;state=undefined;pendingSelection=null;mapBounds=null;
-  resetMapGesture();battlefield.releaseScene();sceneResources.reset();ctx?.resetScene?.();
+  Glory3D.release();resetMapGesture();battlefield.releaseScene();sceneResources.reset();ctx?.resetScene?.();
   document.body.classList.remove('editing-conquest');$('play').hidden=true;$('menu').hidden=false;
   $('main-menu').hidden=true;$('countries').hidden=true;$('scenario-menu').hidden=false;
-  scenarioList();requestRender();
+  if(campaign){mode=1;mountCampaignEditor();}else scenarioList();
+  requestRender();
 }
 function scenarioList() {
   const list=$('scenarios'),render=++conquestRender;list.replaceChildren();list.className='scenario-list';
@@ -609,7 +633,7 @@ async function installState(next, center = false, move = null, measurement = nul
   const previous=state;
   const nextUnitIds=new Set(next.units.map(u=>u.id));
   center=center||!!(state&&(state.map!==next.map||state.scenario!==next.scenario||state.width!==next.width||state.height!==next.height||state.playerFaction!==next.playerFaction));
-  if(center){effects?.clear();damageNumbers?.clear();facings.clear();deaths.clear();combatMotions.clear();battlefield.releaseScene();sceneResources.begin();libraryLoads.clear();ctx?.resetScene?.();battlefield.resetMotions();battleDialogues.length=0;unitNavigation.reset();}
+  if(center){Glory3D.release();effects?.clear();damageNumbers?.clear();facings.clear();deaths.clear();combatMotions.clear();battlefield.releaseScene();sceneResources.begin();libraryLoads.clear();ctx?.resetScene?.();battlefield.resetMotions();battleDialogues.length=0;unitNavigation.reset();}
   const keepUnit=center?null:selected?.id,keepCell=center?null:selection?.cell;
   const simpleMove=move&&!center&&next.phase==='Active'&&next.activeFaction===state.activeFaction
     &&!next.combat&&!next.dialogue&&!next.story&&!next.scenarioPopup&&!next.orderReaction
@@ -627,6 +651,7 @@ async function installState(next, center = false, move = null, measurement = nul
   }
   if(center)await performanceLog.stage('map-fonts',()=>prepareMapFonts(next));
   if(measurement)movementDiagnostics.mark(measurement,'presentationAssetsReady');
+  if(center||fastSkipping())Glory3D.scene?.fieldDrill.clear();
   if(!center)focusAiAction(next);
   if(!center&&next.combat&&!(aiRunning&&skipAi)){
     selection=undefined;$('selection').hidden=true;
@@ -638,13 +663,19 @@ async function installState(next, center = false, move = null, measurement = nul
       await playMovements(moves);
       playOccupationSound(next,moves);
     }
-    await playCombat(next.combat,new Set(state.units.filter(u=>!nextUnitIds.has(u.id)).map(u=>u.id)),measurement);
+    try{
+      await playCombat(next.combat,new Set(state.units.filter(u=>!nextUnitIds.has(u.id)).map(u=>u.id)),measurement);
+    }finally{Glory3D.scene?.garrison.finish();}
   }
   if(!center&&!(aiRunning&&skipAi)){
     const destroyed=(next.notices||[]).filter(n=>n.kind==='unit.destroyed').map(n=>n.subject);
     const destroyedIds=new Set(destroyed);
     const victims=state.units.filter(u=>!nextUnitIds.has(u.id)&&(next.combat||destroyedIds.has(u.id)));
-    if(victims.length){for(const unit of victims)beginDeath(unit.id);await presentationDelay(Math.max(0,...victims.map(u=>{const d=deaths.get(u.id);return d.started+d.duration-performance.now();})));}
+    if(victims.length){for(const unit of victims){
+      const c=next.combat;
+      const src=unit.id===c?.attacker?c.defender:unit.id===c?.defender||unit.id===c?.splashTarget?c.attacker:null;
+      beginDeath(unit.id,src&&state.units.find(u=>u.id===src));
+    }await presentationDelay(Math.max(0,...victims.map(u=>{const d=deaths.get(u.id);return d.started+d.duration-performance.now();})));}
   }
   deaths.clear();
   if(!center&&!(aiRunning&&skipAi)&&state&&next.revision>state.revision){
@@ -676,6 +707,16 @@ async function installState(next, center = false, move = null, measurement = nul
       queueBattleDialogue(speaker,choices[Math.floor(Math.random()*choices.length)]);
     }
   }
+  if(center||fastSkipping()||!Glory3D.active()){
+    Glory3D.scene?.clearPresentation();
+    Glory3D.scene?.upgrades.clear();
+  }
+  else if(Glory3D.scene){
+    const board=Glory3D.scene,speed=Math.sqrt(settings.speed);
+    board.upgrades.queue(previous,next,speed,aiRunning);
+    board.fortWork.queue(previous,next,speed,aiRunning);
+    board.wildfire.queue(previous,next,speed);
+  }
   battlefield.observeMorale(previous,next,{animate:!center&&!skipAi,speed:settings.speed});
   state = next; selected = undefined; selection = undefined; pendingSelection=null; selectionRequest++;resetSelectionActions();$('selection').hidden = true;
   if(!center)diplomacyUi.showCapitalNotices(next);
@@ -690,18 +731,16 @@ async function installState(next, center = false, move = null, measurement = nul
   if(resetPause)$('pause').hidden = true;
   if (center) centerPlayer(); else clampView();
   if(center){
-    const map=manifest.maps[state.map],w=canvas.clientWidth/view.zoom,h=canvas.clientHeight/view.zoom;
-    const rect={left:view.x-w/2,top:view.y-h/2,width:w,height:h};
-    // Include the ground chunk margin used by both renderers on the first frame.
-    const tiles=map.tiles;
-    const files=[...tiles.map(t=>t.file),'images/map_pt@2x.png',manifest.mapDrawing?.borderTexture,'images/tiles.png','images/tiles_hd.png','images/buildings.png','images/buildings_hd.png'].filter(Boolean);
+    const map=manifest.maps[state.map];
+    const files=[...map.tiles.map(t=>t.file),'images/map_pt@2x.png',manifest.mapDrawing?.borderTexture,'images/tiles.png','images/tiles_hd.png','images/buildings.png','images/buildings_hd.png'].filter(Boolean);
+    if(Glory3D.isGlory())await Glory3D.colours(state);
     await performanceLog.stage('images',()=>Promise.all(files.map(loadImage)));
-    await performanceLog.stage('templates',()=>battlefield.prewarm(state,map,rect));
+    await performanceLog.stage('templates',()=>battlefield.prewarm(state,map));
   }
   if(!simpleMove)refreshHud();
   motions.clear(); arrivals.clear();
   const navigationSource=next.navigationPending?state:null;
-  const now=performance.now(), stepMs=movementStepMs(), recruitSpeed=Ew4Battlefield.recruitSpeed(settings.speed,aiRunning);
+  const now=performance.now(), stepMs=movementStepMs(next.combat?.movements?.length?next.combat.movements:next.movements), recruitSpeed=Ew4Battlefield.recruitSpeed(settings.speed,aiRunning);
   if (!center && !fastSkipping()) {
     const moves=skipAi&&next.combat?.movements?.length?next.combat.movements:next.movements||[];
     if(!next.combat||skipAi)for(const move of moves)if(!move.instant&&move.path.length>1){combatMotions.delete(move.unit);motions.set(move.unit,{path:move.path,started:now,stepMs,pending:true});const a=point(move.path.at(-2)),b=point(move.path.at(-1));facings.set(move.unit,b.x<a.x?-1:1);if(!skipAi)playMovementSound(move);}
@@ -723,6 +762,10 @@ async function installState(next, center = false, move = null, measurement = nul
     if(!next.combat&&!skipAi)playOccupationSound(next,moves);
   }
   motions.clear();arrivals.clear();
+  if(!center&&!fastSkipping()&&Glory3D.active()){
+    const construction=Glory3D.scene?.fieldDrill.construct(previous,next,Math.sqrt(settings.speed));
+    if(construction){requestRender();await presentationDelay(construction);}
+  }
   if(move?.measurement)movementDiagnostics.mark(move.measurement,'arrived');
   requestRender();
   if(!center&&!selection&&state.activeFaction===state.playerFaction&&!state.dialogue){const unit=state.units.find(u=>u.id===keepUnit);const cell=unit?.cell??(keepUnit?null:keepCell);if(cell!=null)await selectCell(cell,true);}
@@ -739,7 +782,12 @@ function playAttachedEffects(previous,next){
     if(['battle.experience','unit.trained','unit.item_used'].includes(notice.kind)){
       const unit=units.get(notice.subject),old=oldUnits.get(notice.subject);
       if(unit&&old&&unit.veterancy!==old.veterancy&&!upgraded.has(unit.id)){
-        upgraded.add(unit.id);const p=point(unit.cell);effects?.effect('effect_upgrade.xml',p.x,p.y,{speed});
+        upgraded.add(unit.id);
+        const promote=()=>{
+          const p=notice.kind==='unit.trained'&&Glory3D.active()&&Glory3D.scene?Glory3D.combatPoint(unit):point(unit.cell);
+          effects?.effect('effect_upgrade.xml',p.x,p.y,{speed});
+        };
+        if(notice.kind!=='unit.trained'||!Glory3D.active()||!Glory3D.scene?.training.begin(unit,speed,promote))promote();
         if(notice.kind==='battle.experience')effects?.sound('sfx_lvup.wav');
       }
     }
@@ -779,15 +827,21 @@ function presentBattleDialogue(){
   }
 }
 function fastSkipping(){return aiRunning&&skipAi;}
-function movementStepMs(){return aiRunning&&skipAi?65:255/Math.sqrt(settings.speed);}
+function movementStepMs(moves){
+  if(aiRunning&&skipAi)return 65;
+  const step=Glory3D.active()?Glory3D.travelTime(moves):255;
+  return step/Math.sqrt(settings.speed);
+}
 function clearAiPresentation(){
+  Glory3D.scene?.clearPresentation();
+  Glory3D.scene?.fieldDrill.clear();
   motions.clear();arrivals.clear();deaths.clear();combatMotions.clear();battlefield.resetMotions();effects?.clear();damageNumbers?.clear();finishPresentation?.();
 }
 function followingAi(){return aiRunning&&settings.followAi&&!fastSkipping()&&aiFocus&&!state?.factions.find(f=>f.id===state.activeFaction)?.human;}
 function focusAiAction(next){
   if(!aiRunning||!settings.followAi||fastSkipping()||next.factions.find(f=>f.id===next.activeFaction)?.human){aiFocus=null;return;}
   const moves=next.combat?.movements?.length?next.combat.movements:next.movements||[];
-  const move=moves.find(m=>!m.instant&&m.path.length>1),id=move?.unit||next.combat?.attacker||next.recruited?.[0];
+  const move=moves.find(m=>!m.instant&&m.path.length>1),id=move?.unit||next.combat?.attacker||next.recruited?.[0]||(Glory3D.active()&&next.notices?.find(n=>n.kind==='installation.built')?.subject);
   const unit=state.units.find(u=>u.id===id)||next.units.find(u=>u.id===id);
   if(unit){aiFocus={unit:id,cell:move?.path[0]??unit.cell};updateAiCamera(performance.now());}
 }
@@ -802,20 +856,28 @@ function presentationDelay(duration){
     let timer=setTimeout(checkTime,duration);
     function checkTime(){
       const remaining=appVisible&&!document.hidden?Math.max(0,...[...motions.values()].map(m=>m.started+(m.path.length-1)*m.stepMs-performance.now())):0;
-      if(remaining>1){timer=setTimeout(checkTime,remaining);return;}done();
+      if(remaining>1){timer=setTimeout(checkTime,remaining);return;}
+      if(appVisible&&!document.hidden&&Glory3D.active()&&Glory3D.waitForArrival()){
+        requestRender();timer=setTimeout(checkTime,16);return;
+      }
+      done();
     }
     function done(){clearTimeout(timer);presentationWaiters.delete(done);if(!presentationWaiters.size)finishPresentation=null;requestRender();resolve();}
     presentationWaiters.add(done);finishPresentation=()=>{for(const finish of [...presentationWaiters])finish();};
   });
 }
-function beginDeath(id){if(!deaths.has(id))deaths.set(id,{started:performance.now(),duration:500/Math.sqrt(settings.speed)});}
+function beginDeath(id,source,profile){
+  if(deaths.has(id))return;
+  const speed=Math.sqrt(settings.speed),started=performance.now();
+  deaths.set(id,Glory3D.active()?GloryLoss.begin(state,id,source,profile,speed,started):{started,duration:500/speed});
+}
 function playMovementSound(move){const unit=state.units.find(u=>u.id===move.unit);if(unit)effects?.moveSound(visualProfile(unit),unit.category,state.cells[move.path.at(-1)]?.sea);}
 function playOccupationSound(next,moves){
   for(const move of moves)if(!move.instant&&move.path.length>1){const cell=move.path.at(-1),site=next.cells[cell];
     if(site.buildingKind&&site.buildingKind!=='farmland'&&next.notices?.some(n=>n.kind==='cell.owner_changed'&&Number(n.subject)===cell))effects?.sound('sfx_occupy.wav');}
 }
 async function playMovements(moves){
-  const started=performance.now(),stepMs=movementStepMs();
+  const started=performance.now(),stepMs=movementStepMs(moves);
   for(const move of moves)if(!move.instant&&move.path.length>1){combatMotions.delete(move.unit);motions.set(move.unit,{path:move.path,started,stepMs,pending:true});playMovementSound(move);}
   await presentationDelay(Math.max(0,...moves.filter(m=>!m.instant).map(m=>(m.path.length-1)*stepMs)));motions.clear();
 }
@@ -838,16 +900,48 @@ async function playCombat(combat,destroyed=new Set(),measurement=null){
   }
   // Source windups differ (artillery 1.7s, fortress 0s). Align the actual
   // salvo and hit timing. Body clips continue independently without extra input waits.
-  const firstShot=Math.max(0,...plans.map(p=>p.firstShot));
+  const scene3D=Glory3D.active()&&Glory3D.scene;
+  if(scene3D&&!fastSkipping()){
+    const attack=plans.find(p=>p.id===combat.attacker);
+    const wait=scene3D.garrison.begin(state,combat,performance.now(),speed,attack?.profile);
+    if(wait>0){requestRender();await presentationDelay(wait+24);}
+    if(fastSkipping()){scene3D.garrison.clear();return;}
+    // On a slow frame the timer can resolve just before the final step.
+    if(scene3D.garrison.pending)scene3D.sync(state,mapViews.mode,motions,facings,performance.now(),combatMotions,deaths,undefined,false,false);
+  }
+  // Lock the deployment positions after the march out, before aiming.
+  // They remain in map space. Only the renderer projects them to the screen.
+  if(scene3D)for(const plan of plans){
+    plan.origin=Glory3D.combatPoint(plan.unit);
+    plan.aim=Glory3D.combatPoint(plan.target);
+  }
+  const guards=scene3D?scene3D.fieldDrill.incoming(state,combat):[];
+  const alert=scene3D&&(scene3D.garrison.takingCover||plans.some(p=>scene3D.armor.models.has(p.id)));
+  const windup=guards.length?630:alert?460:0;
+  const wheel=scene3D?scene3D.broadside.prepare(plans,state,effects.data.timelines):0;
+  const firstShot=Math.max(windup/speed,wheel/speed,...plans.map(p=>p.firstShot));
   for(const plan of plans)plan.delay=firstShot-plan.firstShot;
+  const charge=Glory3D.active()&&GloryCavalry.plan(plans,combat,Glory3D.scene?.cavalry,speed,state,destroyed);
+  if(scene3D&&!charge)GlorySkirmish.schedule(plans,combat,scene3D.infantry.models,speed);
   const impactAt=Math.max(0,...plans.map(p=>p.delay+p.hitAt));
   const started=performance.now();
+  if(scene3D)scene3D.garrison.brace(started,speed,firstShot,impactAt);
+  if(guards.length)scene3D.fieldDrill.defend(guards,started,speed,impactAt,plans,charge);
   await Promise.all(plans.map(async plan=>{
     const {id,targetId,damage,critical,unit,target,profile,facing,timeline,segments,delay}=plan;
     facings.set(id,facing);
-    const origin=unitPoint(unit),p={x:origin.x+(profile.partX||0),y:origin.y+(profile.partY||0)},q=unitPoint(target);
-    effects?.timeline(timeline,p.x+facing*profile.x,p.y+profile.y,{speed,scale:profile.scale,started:started+delay});
-    combatMotions.set(id,{started,delay,speed,segments,profile,part:profile.part});
+    if(plan.charge?.volleyEnd!=null){
+      const hoofAt=started+(plan.charge.contact-plan.charge.lead+.12)*1000/speed;
+      const ride=plan.charge;
+      presentationDelay(Math.max(0,hoofAt-performance.now())).then(()=>{
+        if(!fastSkipping()&&combatMotions.get(id)?.charge===ride)effects?.moveSound(profile,unit.category,false);
+      });
+    }else if(plan.charge)effects?.moveSound(profile,unit.category,false);
+    const origin=plan.origin??unitPoint(unit),p={x:origin.x+(profile.partX||0),y:origin.y+(profile.partY||0)},q=plan.aim??unitPoint(target);
+    const throwing=Glory3D.active()&&GloryInfantry.isThrow(Glory3D.scene?.infantry.models.get(id),target);
+    if(!throwing)effects?.timeline(timeline,p.x+facing*profile.x,p.y+profile.y,{speed,scale:profile.scale,started:started+delay,single:plan.volley?.axial,skirmish:plan.skirmish,muzzles:Glory3D.salvo(id,q)});
+    combatMotions.set(id,{started,delay,speed,segments,profile,part:profile.part,aim:q,timeline,throwing,impact:impactAt,shot:delay+plan.firstShot,skirmish:plan.skirmish,volley:plan.volley,charge:plan.charge,braced:!!charge&&!plan.charge});
+    if(scene3D)scene3D.garrisonImpact.shot(state,unit,target,combatMotions.get(id));
     if(measurement&&id===combat.attacker){
       measurement.windupMs=plan.firstShot+delay;
       measurement.impactDelayMs=impactAt;
@@ -858,19 +952,32 @@ async function playCombat(combat,destroyed=new Set(),measurement=null){
     if(profile.aircraftFire==='gun')effects?.effect('effect_gunfire.xml',origin.x+facing*28,origin.y-20,{speed,scale:.5,started:started+delay+100/speed});
     await presentationDelay(Math.max(0,started+impactAt-performance.now()));
     if(!(aiRunning&&skipAi)){
-      damageNumbers?.add(damage,critical,q.x,q.y,speed);
+      const contact=charge&&targetId===combat.attacker&&Glory3D.active()?Glory3D.scene?.cavalry.models.get(targetId)?.position:null;
+      const hit=contact?{x:contact.x,y:contact.z}:q;
+      damageNumbers?.add(damage,critical,hit.x,hit.y,speed);
       if(measurement&&id===combat.attacker)movementDiagnostics.mark(measurement,'damageQueued');
-      if(destroyed.has(targetId))beginDeath(targetId);
-      playImpact(profile,target,damage,facing,speed);
-      if(id===combat.attacker&&combat.splashTarget){const splash=state.units.find(u=>u.id===combat.splashTarget);if(splash){const hit=unitPoint(splash);damageNumbers?.add(combat.splashDamage,false,hit.x,hit.y,speed);playImpact(profile,splash,combat.splashDamage,facing,speed);if(destroyed.has(splash.id))beginDeath(splash.id);}}
+      if(destroyed.has(targetId))beginDeath(targetId,unit,profile);
+      playImpact(profile,target,damage,facing,speed,hit);
+      if(scene3D){
+        const now=performance.now();
+        scene3D.infantry.hit(target,unit,damage,now,speed);
+        scene3D.garrisonImpact.hit(state,target,unit,damage,now,speed);
+      }
+      if(id===combat.attacker&&combat.splashTarget){const splash=state.units.find(u=>u.id===combat.splashTarget);if(splash){const hit=scene3D?Glory3D.combatPoint(splash):unitPoint(splash);damageNumbers?.add(combat.splashDamage,false,hit.x,hit.y,speed);playImpact(profile,splash,combat.splashDamage,facing,speed,hit);if(destroyed.has(splash.id))beginDeath(splash.id,unit,profile);}}
     }
     // Commit the resolved hit now; reload/finish clips retire in the renderer
     // while the player can command the next unit.
   }));
+  // Preserve the return leg in the old scene. Skip-AI can interrupt it
+  // through the same presentation waiter as an ordinary move.
+  if(charge&&!charge.lethal&&combatMotions.get(combat.attacker)?.charge===charge&&!(aiRunning&&skipAi)){
+    const remaining=started+charge.duration-performance.now();
+    if(remaining>0)await presentationDelay(remaining);
+  }
 }
-function playImpact(profile,target,damage,facing,speed){
+function playImpact(profile,target,damage,facing,speed,p=unitPoint(target)){
   if(damage<=0)return;
-  const p=unitPoint(target),rocket=profile.kind==='Rocket';
+  const rocket=profile.kind==='Rocket';
   effects?.timeline(profile.aircraftFire==='bomb'?'strike2':rocket?'rocketstrike':Ew4Effects.impact(profile.stats.weapon,target.category,damage,state.cells[target.cell].sea&&!(state.unitLayers&&target.layer==='air'),facing),p.x+(rocket?30*facing:0),p.y,{speed});
 }
 async function start(scenario, country, localPlayers) {
@@ -914,6 +1021,10 @@ async function withLoading(action){
   finally{$('loading-screen').hidden=true;}
 }
 function flagSource(faction){
+  if(faction.flag==='others'&&!faction.flagImage){
+    const path=WatchFoot.flagPath(faction);
+    return path?'/content/'+path:'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E';
+  }
   return faction.flagImage?'/content/extensions/'+faction.flagImage.slice('rewrite/'.length).split('/').map(encodeURIComponent).join('/')
     :'/content/ui/image_flag_hd/'+faction.flag+'1.png';
 }
@@ -977,7 +1088,11 @@ function refreshResources() {
 function openFoodEconomy(){
   const info=state?.foodEconomy;if(!info||busy)return;
   const host=detailWindow('粮食收支',320,330),table=document.createElement('table');table.className='food-economy-table';
-  for(const [label,value] of [['势力基础',info.base],['城镇征粮',info.settlements],['农田产出',info.farmland],
+  const t=info.treasury;
+  for(const [label,value] of t?[
+    ['本回合地方产量',t.produced],['地方供给',-t.spent],['上缴国家粮',t.levy],['国家救济',-t.relief],
+    ['国家粮收支（补给）',t.levy-t.relief],['地方现存',t.stored],['预计下回合产量',info.total]
+  ]:[['势力基础',info.base],['城镇征粮',info.settlements],['农田产出',info.farmland],
     ...(info.other?[['其他产出',info.other]]:[]),...(info.reduction?[['超限减产',-info.reduction]]:[]),
     ['每回合收入',info.total],['军队消耗',-info.consumption],['净结余',info.net]]){
     const row=table.insertRow();row.insertCell().textContent=label;row.insertCell().textContent=String(value);
@@ -1209,14 +1324,20 @@ async function runAiLoop() {
 function aiCanContinue(next){return !aiControl.mode&&!autoBattle.opened&&!diplomacyUi.opened&&!stageIntroOpen&&next&&!turnUi.hasNewTurn(next)&&!next.dialogue&&!next.orderReaction&&!next.scenarioPopup&&next.phase!=='Finished'&&
   (!next.factions.find(f=>f.id===next.activeFaction).human||next.activeFaction===next.playerFaction&&
     (next.playerAi?.autoBattle||(next.playerAi?.enabled||next.theater)&&next.playerAi?.endingTurn));}
-function supplyRows(s){
+function supplyRows(s,district){
   if(!s)return [];
-  const row=text=>({text,geography:true,icon:'marker_food.png'});
+  const row=(text,tone=null)=>({text,tone,geography:true,icon:'marker_food.png'});
   if(s.relayKind){
     const ship=s.relayKind==='ship';
     const rows=[row((ship?'舰上储粮 ':'要塞储粮 ')+s.relayStock+'/'+s.relayMax)];
     if(ship){
-      if(s.need)rows.push(row('自用可维持 '+Math.floor(s.relayStock/s.need)+' 回合'));
+      if(s.need)rows.push(row('每回合耗粮 '+s.need+' · 可用 '+Math.floor(s.relayStock/s.need)+' 回合'));
+      for(const route of s.routes||[]){
+        const cell=route.source,name=route.names[0];
+        const port=state.cells[cell]?.name===name?cityLabelText(name,cell,state.map,settings.cityLanguage):name;
+        rows.push(row(port+' · '+(route.distance===0?'靠港':route.distance+' 格')+' · 预计 +'+route.amount,route.status));
+      }
+      if(s.relief>0)rows.push(row('其中应急粮 '+s.relief,'reserve'));
       if(s.raidPortName||s.fortLoad!=null){
         const destination=s.raidPortName?'夺取 '+cityLabelText(s.raidPortName,s.raidPort,state.map,settings.cityLanguage):'返港';
         const stop=s.fortLoad!=null?' · 要塞计划领粮 '+s.fortLoad:'';
@@ -1228,17 +1349,41 @@ function supplyRows(s){
   }
   if(!s.carried)return [row('本土粮池供给')];
   if(!s.need)return [row('本队无需口粮')];
-  const deliveries=s.routes||[];
-  const link=s.sea?(s.docked?'已靠港 · 可调粮 '+s.available:'海上运输 · 随队载粮'):s.source>=0?'末段 '+(s.path.length-1)+' 格 · 可调粮 '+s.available:s.blocker!=null?'敌军阻断据点粮道':'无据点粮道';
-  const result=[row(link)];
-  for(const route of deliveries)result.push(row(route.names.join(' → ')+' → 本队'));
-  if(s.relayAvailable>0)result.push(row('附近可中转 '+s.relayAvailable+' 粮'));
-  result.push(row('随身粮 '+s.rations+'/'+s.capacity+' · 可用 '+Math.floor(s.rations/s.need)+' 回合'));
-  if(s.hunger)result.push(row('连续缺粮 '+s.hunger+' 回合'));
-  return result;
+  const status={normal:'补给正常',reserve:'国家储备救济 +'+s.relief,short:'粮道畅通，余粮不足',blocked:'补给线被切断',range:'超出补给范围'};
+  const title=s.status==='range'&&s.sea?'海上运输 · 未接入补给':status[s.status];
+  const rows=[row(title+' · 每回合耗粮 '+s.need,s.status)];
+  for(const route of s.routes){
+    const depot=route.depots[0],name=route.names[0];
+    const source=state.cells[depot]?.name===name?cityLabelText(name,depot,state.map,settings.cityLanguage):name;
+    const d=route.distance,how=d===0?'本格':(route.coastal?'近海 ':'')+d+' 格';
+    rows.push(row((route.blocker!=null?'受阻 ':s.docked?'靠港 ':'')+source+' · '+how,route.status));
+  }
+  if(Number.isInteger(s.blocker)){
+    const p=s.blocker,name=state.cells[p]?.name;
+    const where=name?cityLabelText(name,p,state.map,settings.cityLanguage)+' ':'';
+    rows.push(row('断点 '+where+'('+(p%state.width)+', '+Math.floor(p/state.width)+')','blocked'));
+  }
+  if(district?.available!==s.available&&s.routes.length&&!s.routes.every(r=>r.kind==='ship'||r.kind==='fort'))rows.push(row('可调地方粮 '+s.available));
+  if(s.relayAvailable>0)rows.push(row('附近可中转 '+s.relayAvailable+' 粮'));
+  rows.push(row('随身粮 '+s.rations+'/'+s.capacity+' · 可用 '+Math.floor(s.rations/s.need)+' 回合'));
+  if(s.hunger)rows.push(row('连续缺粮 '+s.hunger+' 回合','short'));
+  return rows;
+}
+function districtRows(d){
+  if(!d)return [];
+  const row=text=>({geography:true,text});
+  const link=d.mainland?'连通首都':'未连通首都';
+  if(!d.depot)return [row(link+' · 可调粮 '+d.available)];
+  if(d.guest)return [row('签约中转 · '+link),row('我方库存 '+d.local+' · 可调粮 '+d.available)];
+  return [
+    row(link+' · 本地库存 '+d.local),
+    row('本回合产粮 '+d.produced+' · 支出 '+d.spent),
+    row('上缴 '+d.levy+' · 净增 '+(d.net>0?'+':'')+d.net),
+    row('可调粮 '+d.available+(d.relief>0?' · 救济 '+d.relief:''))
+  ];
 }
 function refreshTerrainInfo(site,supply,district){
-  const host=$('terrain-info'),rows=Ew4Battlefield.terrainRows(site).concat(supplyRows(supply),district?[{geography:true,text:(district.mainland?'本土':'飞地')+'可调粮 '+district.available+' · 本区库存 '+district.local}]:[]),key=JSON.stringify(rows);
+  const host=$('terrain-info'),rows=Ew4Battlefield.terrainRows(site).concat(supplyRows(supply,district),districtRows(district)),key=JSON.stringify(rows);
   host.hidden=!rows.length;
   if(host.ew4TerrainKey===key&&host.ew4TerrainRenderer===originalTextRenderer)return;
   const income=rows.filter(row=>!row.defense),defense=rows.filter(row=>row.defense),columns=[];
@@ -1246,11 +1391,18 @@ function refreshTerrainInfo(site,supply,district){
   for(const group of [income,defense]){
     if(!group.length)continue;
     const column=document.createElement('div');column.className='terrain-column';
+    if(group.length>5)column.style.gridAutoRows='18px';
     for(const row of group){
       const entry=document.createElement('div');entry.className='terrain-row';
       if(row.icon)entry.append(uiImage(row.icon,18));
-      if(row.geography){const label=document.createElement('span');label.textContent=row.text;entry.append(label);}
-      else entry.append(originalTextRenderer.element(row.text,'font_char_2_hd','#eeeeee'));
+      if(row.geography){
+        const label=document.createElement('span');label.textContent=row.text;
+        if(row.tone){
+          label.style.color=Ew4Battlefield.supplyColors[row.tone];label.style.textShadow='0 1px 1px #151918';
+          label.style.maxWidth='178px';label.style.overflow='hidden';label.style.textOverflow='ellipsis';label.title=row.text;
+        }
+        entry.append(label);
+      }else entry.append(originalTextRenderer.element(row.text,'font_char_2_hd','#eeeeee'));
       column.append(entry);
     }
     columns.push(column);
@@ -1740,23 +1892,32 @@ function locateDiplomacyPort(cell,panel,wide) {
   // Center the hex in the part of the map beside the agreement window.
   const offsetX=wide?(panel.width+16)/2*(side==='left'?1:-1):0;
   const offsetY=wide?0:(panel.height+16)/2*(side==='top'?1:-1);
+  if(Glory3D.active()){
+    view.x=port.x;view.y=port.y;
+    Glory3D.drag(offsetX,offsetY);clampView();requestRender();
+    const p=Glory3D.screen(port);
+    return {side,x:map.left+p.x,y:map.top+p.y};
+  }
   view.x=port.x-offsetX/view.zoom;view.y=port.y-offsetY/view.zoom;
   clampView();requestRender();
   return {side,x:map.left+map.width/2+(port.x-view.x)*view.zoom,
     y:map.top+map.height/2+(port.y-view.y)*view.zoom};
 }
 function centerPlayer() {
+  if(Glory3D.active())return Glory3D.reset();
   const unit = state.units.find(u => u.owner === state.playerFaction);
   const cell = state.theater?.focus ?? unit?.cell ?? state.cells.findIndex(c => c.owner === state.playerFaction);
   const p = point(Math.max(0, cell)); view.x = p.x; view.y = p.y; view.zoom = Math.min(innerWidth / 568, innerHeight / 320); clampView();
 }
 function editorOverview(){
+  if(Glory3D.active())return Glory3D.reset();
   const bounds=mapBounds;view={x:(bounds.left||0)+bounds.width/2,y:(bounds.top||0)+bounds.height/2,zoom:0};clampView();requestRender();
 }
 function clampView() {
   if (!state || !manifest) return;
   const bounds = mapBounds || manifest.maps[state.map];
   const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;
+  if(Glory3D.active())return Glory3D.constrain(w,h);
   if(conquestEditor?.active){
     const minimum=Math.min(w/bounds.width,h/bounds.height)*.94;
     view.zoom=Math.max(minimum,Math.min(3,view.zoom));
@@ -1779,8 +1940,9 @@ function mapPick(x,y){
   }
   return {cell:cellAt(x,y)};
 }
-function screenToWorld(x, y) { return {x:(x - viewport.w/2)/view.zoom + view.x, y:(y - viewport.h/2)/view.zoom + view.y}; }
+function screenToWorld(x, y) { if(Glory3D.active())return Glory3D.inverse(x,y);return {x:(x - viewport.w/2)/view.zoom + view.x, y:(y - viewport.h/2)/view.zoom + view.y}; }
 function cellAt(x, y) {
+  if(Glory3D.active()&&Glory3D.scene)return Glory3D.cell(x,y);
   const p = screenToWorld(x, y); const approximateRow = Math.round((p.y+18) / 54); let best = -1, distance = Infinity;
   for (let r = approximateRow - 1; r <= approximateRow + 1; r++) {
     if (r < 0 || r >= state.height) continue;
@@ -1921,7 +2083,7 @@ function render(time,forceBattlefield=false) {
   // Waiting for an AI plan does not animate the battlefield. Keep the existing
   // idle cadence until a delivered movement/combat or camera input needs frames.
   const active=pointers.size||time<cameraInputUntil||motions.size||arrivals.size||deaths.size||combatMotions.size||effects?.instances.length||damageNumbers?.instances.length;
-  const interval=touch&&!active?1000/30:0;
+  const interval=Glory3D.active()&&!active?1000/24:touch&&!active?1000/30:0;
   if(!forceBattlefield&&!renderDirty&&time-lastRenderTime<interval-.75){renderRequest=requestAnimationFrame(render);return;}
   // Retain the fractional budget: resetting to each accepted RAF timestamp
   // turns 60 Hz into 45 Hz on 90 Hz screens (48 Hz on 144 Hz screens).
@@ -1946,6 +2108,11 @@ function render(time,forceBattlefield=false) {
   const w=canvas.clientWidth,h=canvas.clientHeight;
   const dpr=Ew4RenderBudget.ratio(w,h,settings.hd);
   // Covered battlefields still need a fresh frame after resize or surface restoration.
+  if(Glory3D.active()){
+    if(covered&&!stageIntroOpen&&viewport.w===w&&viewport.h===h&&!forceBattlefield&&!battlefieldNeedsFrame)return;
+    if(Glory3D.frame(w,h,dpr,time))return;
+  }
+  Glory3D.visibility(false);
   const resized=canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)||viewport.w!==w||viewport.h!==h||viewport.dpr!==dpr;
   if(covered&&!stageIntroOpen&&!resized&&!forceBattlefield&&!battlefieldNeedsFrame)return;
   if(!ctx){try{ctx=Ew4Pixi.createContext(canvas,()=>{battlefield.invalidateGround();battlefieldNeedsFrame=true;requestRender();});if(canvas!==ctx.canvas){canvas=ctx.canvas;bindMapInput();}}catch(error){notice('绘图初始化失败：'+error.message);suspendRendering();return;}}
@@ -1963,6 +2130,7 @@ function render(time,forceBattlefield=false) {
   battlefield.frame({draw:ctx,state,map:manifest.maps[state.map],visibleRect:{left:min.x,top:min.y,width:max.x-min.x,height:max.y-min.y},
     zoom:view.zoom,detailScale:detail,showGrid:showGrid||!!conquestEditor?.active,selection:conquestEditor?.active&&conquestEditor.cell!=null?{cell:conquestEditor.cell}:pending?null:selection,pendingSelection:pending,selected,selectedAt,motions,facings,arrivals,arrivalSpeed:Math.sqrt(settings.speed),recruitSpeed:Ew4Battlefield.recruitSpeed(settings.speed,aiRunning),deaths,combatMotions,
     tutorialCell:!aiControl.mode&&tutorial?.wait?.name==='wait area'?Number(tutorial.wait.id):null,aiOverlay:aiControl.overlay()},time);
+  if(conquestEditor?.campaign)conquestEditor.paintSelection(ctx,view.zoom);
   effects?.frame(ctx,time,'foreground',battlefield.visibleRect);
   damageNumbers?.frame(ctx,time,battlefield.visibleRect);
   ctx.end();
@@ -2001,7 +2169,8 @@ function positionTutorial(){
   const command=tutorialRect;let rect,target,scale=Number(getComputedStyle(document.documentElement).getPropertyValue('--battle-scale'))||1;
   if(command.name==='draw rect'){
     if($('play').hidden||!$('detail-modal').hidden){focus.hidden=true;return;}
-    const p=point(Number(command.id)),bounds=canvas.getBoundingClientRect();
+    const world=point(Number(command.id)),bounds=canvas.getBoundingClientRect();
+    const p=Glory3D.active()?Glory3D.project(world):world;
     rect=Ew4Tutorial.frame({left:bounds.left+(p.x-view.x+Number(command.x||0))*view.zoom+viewport.w/2,
       top:bounds.top+(p.y-view.y+Number(command.y||0))*view.zoom+viewport.h/2,
       width:Number(command.w)*view.zoom,height:Number(command.h)*view.zoom},{},scale);
@@ -2054,19 +2223,19 @@ for(const event of ['pointerdown','pointerup','click','wheel'])document.addEvent
 window.addEventListener('blur',resetMapGesture);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)resetMapGesture();});
 function bindMapInput(){
-canvas.addEventListener('pointerdown',e=>{if(mapInputBlocked()){resetMapGesture();return;}canvas.setPointerCapture(e.pointerId);if(aiControl.input('down',e))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY});if(pointers.size===1)dragged=false;else{dragged=true;lastDistance=0;}});
+canvas.addEventListener('pointerdown',e=>{if(mapInputBlocked()){resetMapGesture();return;}canvas.setPointerCapture(e.pointerId);if(conquestEditor?.campaign&&conquestEditor.brushInput('down',e,()=>cellAt(e.clientX,e.clientY)))return;if(aiControl.input('down',e))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY});if(pointers.size===1)dragged=false;else{dragged=true;lastDistance=0;}});
 canvas.addEventListener('pointermove',e=>{
   if(mapInputBlocked()){resetMapGesture();return;}
-  if(aiControl.input('move',e))return;
+  if(conquestEditor?.campaign&&conquestEditor.brushInput('move',e,()=>cellAt(e.clientX,e.clientY)))return;if(aiControl.input('move',e))return;
   const last=pointers.get(e.pointerId);if(!last)return;
   cameraInputUntil=performance.now()+120;
   const dx=e.clientX-last.x,dy=e.clientY-last.y;pointers.set(e.pointerId,{...last,x:e.clientX,y:e.clientY});
-  if(pointers.size===1){view.x-=dx/view.zoom;view.y-=dy/view.zoom;clampView();if(Math.hypot(e.clientX-last.startX,e.clientY-last.startY)>4)dragged=true;}
+  if(pointers.size===1){if(Glory3D.active())Glory3D.drag(dx,dy);else{view.x-=dx/view.zoom;view.y-=dy/view.zoom;}clampView();if(Math.hypot(e.clientX-last.startX,e.clientY-last.startY)>4)dragged=true;}
   else{const[a,b]=[...pointers.values()],distance=Math.hypot(a.x-b.x,a.y-b.y);if(lastDistance)zoom(distance/lastDistance,(a.x+b.x)/2,(a.y+b.y)/2);lastDistance=distance;}
 });
 canvas.addEventListener('pointerup',e=>{
   if(mapInputBlocked()){resetMapGesture();return;}
-  if(aiControl.input('up',e))return;
+  if(conquestEditor?.campaign&&conquestEditor.brushInput('up',e,()=>cellAt(e.clientX,e.clientY)))return;if(aiControl.input('up',e))return;
   const pressed=pointers.has(e.pointerId);
   pointers.delete(e.pointerId);
   if(!pressed||dragged||pointers.size)return;
@@ -2076,7 +2245,7 @@ canvas.addEventListener('pointerup',e=>{
   if(conquestEditor?.active){conquestEditor.select(hit.cell,hit.unit);requestRender();return;}
   selectCell(hit.cell,false,false,hit.unit,null,touchStarted).catch(error=>notice(error.message));
 });
-canvas.addEventListener('pointercancel',e=>{aiControl.input('cancel',e);pointers.delete(e.pointerId);dragged=true;});
+canvas.addEventListener('pointercancel',e=>{conquestEditor?.cancelBrush?.();aiControl.input('cancel',e);pointers.delete(e.pointerId);dragged=true;});
 canvas.addEventListener('lostpointercapture',e=>{pointers.delete(e.pointerId);dragged=true;lastDistance=0;});
 canvas.addEventListener('contextmenu',e=>{if(aiControl.mode)e.preventDefault();});
 canvas.addEventListener('wheel',e=>{e.preventDefault();if(!mapInputBlocked())zoom(Math.exp(-e.deltaY*.001),e.clientX,e.clientY);},{passive:false});
@@ -2096,6 +2265,7 @@ async function openMenuMode(button,editorPage=false){
     $('conquest-pagination').hidden=mode!==2;$('scenario-menu').classList.toggle('campaign-mode',mode===1);
     menuArt.apply(mode);$('mode-title').replaceChildren(labelImage(button.dataset.label,button.getAttribute('aria-label'),$('mode-title')));
     if(!await menus.open(mode))scenarioList();
+    else if(mode===1)mountCampaignEditor();
   });
 }
 document.querySelectorAll('[data-mode]').forEach(button=>button.onclick=()=>openMenuMode(button));
@@ -2260,10 +2430,16 @@ async function initializeClient(){
     document.querySelectorAll('.main-entry').forEach(button=>button.disabled=false);$('continue').disabled=false;
     // Read-only links let authors review a commander without changing academy offers or recruiting them.
     const launchParams=new URLSearchParams(location.search),commanderPreview=launchParams.get('commander');
+    Glory3D.ready();
     if(/^\d+$/.test(commanderPreview||'')){
       await menus.headquarters();
       const definition=menus.data.definitions.find(d=>d.legacyId===Number(commanderPreview)&&d.recruitable);
       if(definition)menus.commanderInfo(definition,menus.data.roster.find(c=>c.definitionId===definition.id));
+    }else if(launchParams.get('editor')==='campaign'){
+      try{
+        await openMenuMode(document.querySelector('[data-mode="1"]'));
+        await openConquestEditor(true);
+      }catch(error){notice(error.message);}
     }else if(launchParams.get('editor')==='1'){
       try{
         await openMenuMode(document.querySelector('[data-mode="2"]'),true);

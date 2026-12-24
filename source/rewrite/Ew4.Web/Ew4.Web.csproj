@@ -13,7 +13,7 @@
     <Content Include="$(GameDirectory)/docs/**/*" Link="docs/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(GameDirectory)/examples/**/*" Link="examples/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(GameDirectory)/licenses/**/*" Link="licenses/%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(GameDirectory)/release-info.json;$(GameDirectory)/THIRD_PARTY_NOTICES.md;$(GameDirectory)/README.md;$(GameDirectory)/Start-Web.cmd;$(GameDirectory)/Open-Web-When-Ready.cmd;$(GameDirectory)/EW4.html;$(GameDirectory)/Map-Editor.html" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(GameDirectory)/战役编辑器.md;$(GameDirectory)/RELEASE_NOTES.md;$(GameDirectory)/release-info.json;$(GameDirectory)/THIRD_PARTY_NOTICES.md;$(GameDirectory)/README.md;$(GameDirectory)/Start-Web.cmd;$(GameDirectory)/Open-Web-When-Ready.cmd;$(GameDirectory)/EW4.html;$(GameDirectory)/Map-Editor.html" Link="%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(GameDirectory)/ew4_theater.dll;$(GameDirectory)/libc++.dll;$(GameDirectory)/libunwind.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../Frontend.Build.targets" />

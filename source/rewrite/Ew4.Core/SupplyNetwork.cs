@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 namespace Ew4.Core;
 
 // One faction's land connections and field supply routes in a world snapshot.
-public sealed class SupplyNetwork
+public sealed partial class SupplyNetwork
 {
     private static readonly ConditionalWeakTable<WorldState, ConcurrentDictionary<string, SupplyNetwork>> cache = new();
     private readonly WorldState world;
@@ -16,7 +16,7 @@ public sealed class SupplyNetwork
     private readonly int[] district, region;
     internal sealed record Route(int Source, int Group, int[] Path, bool Coastal = false);
     private const int FieldRange = 6, RelayRange = 9;
-    private const int SeaRange = 6, ShoreRange = 2;
+    private const int SeaRange = 9, ShoreRange = 2;
     private readonly Lazy<Distribution> distribution;
     private readonly Lazy<int[]>? storeGroups;
     private readonly int capitalCell;
@@ -95,7 +95,8 @@ public sealed class SupplyNetwork
             if (u.Combatant.TrainedSkill(22)) logistics.Add(d);
             economics[d] = Math.Max(economics.GetValueOrDefault(d,1f), EconomicFactor(u));
         }
-        distribution = new Lazy<Distribution>(BuildDistribution);
+        distribution = new Lazy<Distribution>(() => BuildDistribution(false));
+        unobstructed = new Lazy<Distribution>(() => BuildDistribution(true));
         // Simulated moves reconcile stock in many candidate worlds. Most only ask
         // which depots share food and never request a delivery path for a unit.
         if (WorldExecutionContext.ObservingAllCountries && w.Cells is FrozenWorldCells frozen)
@@ -174,7 +175,7 @@ public sealed class SupplyNetwork
         return groups;
     }
 
-    private Distribution BuildDistribution()
+    private Distribution BuildDistribution(bool ignoreBlockers)
     {
         var net = new Distribution(map.Count);
         var borders = DistrictBorders();
@@ -189,7 +190,7 @@ public sealed class SupplyNetwork
         }
         for (int source=0; source<map.Count; source++)
         {
-            if (!Depot(source) || blocked.Contains(source)) continue;
+            if (!Depot(source) || !ignoreBlockers && blocked.Contains(source)) continue;
             var links = net.Links[source] = new();
             var parent = new Dictionary<int,int> { [source] = -1 };
             var queue = new Queue<(int Cell,int Steps)>();
@@ -216,12 +217,12 @@ public sealed class SupplyNetwork
                 for (int direction=0; direction<6; direction++)
                 {
                     int n = map.Neighbor(cell,direction);
-                    if (n < 0 || blocked.Contains(n) || !(Passable(n) || Depot(n)) || !parent.TryAdd(n,cell)) continue;
+                    if (n < 0 || !ignoreBlockers && blocked.Contains(n) || !(Passable(n) || Depot(n)) || !parent.TryAdd(n,cell)) continue;
                     queue.Enqueue((n,steps+1));
                 }
             }
             if (world.Cells[source].BuildingKind == "port")
-                foreach (var delivery in CoastalDeliveries(source, false))
+                foreach (var delivery in CoastalDeliveries(source, ignoreBlockers))
                 {
                     int cell = delivery.Path[0];
                     var routes = net.Routes[cell] ??= new();

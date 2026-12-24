@@ -249,6 +249,7 @@ public static class WorldActions
         next = TheaterCampaign.Buy(next,faction.Id,cell,offer.Cost);
         next = RegionalFood.EquipRecruit(next,unitId);
         if(extensions?.OrdersEnabled==true)next=CommandOrders.AfterRecruitment(next,cell,offer);
+        next = CampaignAiOrders.Observe(next,unitId);
         next.Validate();
         return new(next, new[] { new WorldNotice("unit.recruited", unitId) });
     }
@@ -408,9 +409,12 @@ public static class WorldActions
         }
         bool scenarioChecked = scenarioEvents.Notices.Count == 0 && ReferenceEquals(next, scenarioEvents.State);
         string? previous = state.Cells[destination].Owner, current = next.Cells[destination].Owner;
-        if (next.Phase != TurnPhase.Finished && previous != null && current != null && previous != current)
+        // Authored captures also cover unclaimed ground and the winning objective.
+        // Keep legacy post-victory effects and neutral-territory effects disabled.
+        bool authoredOnly = next.Phase == TurnPhase.Finished || previous == null;
+        if (current != null && previous != current && (!authoredOnly || next.CampaignDialogues?.Count > 0))
         {
-            var events = WorldEvents.DuringAction(next, new(TriggerKind.CellCaptured, Cell: destination, PreviousOwner: previous, NewOwner: current));
+            var events = WorldEvents.DuringAction(next, new(TriggerKind.CellCaptured, Cell: destination, PreviousOwner: previous, NewOwner: current), authoredOnly);
             scenarioChecked = scenarioChecked && events.Notices.Count == 0
                 && events.State.TriggeredEvents.SequenceEqual(next.TriggeredEvents);
             next = events.State; notices.AddRange(events.Notices);
@@ -418,6 +422,7 @@ public static class WorldActions
         var provocation = WorldProvocations.Captured(state, next, destination);
         scenarioChecked = scenarioChecked && ReferenceEquals(provocation.State, next);
         next = RegionalFood.ReconcileChanges(state,provocation.State); notices.AddRange(provocation.Notices);
+        if (!projection) next = CampaignAiOrders.Observe(next,unitId,reachable.Path);
         next = PlanningScope.WithRevision(next, checked(state.Revision + 1));
         next.Validate();
         return new(next, notices)

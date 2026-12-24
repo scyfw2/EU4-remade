@@ -339,7 +339,7 @@ public static class JurisdictionClaims
                 if (cell == farm || policy.CanClaim(cell, requireFrontier: true)) result[cell] = result[cell] with { Owner = owner };
         foreach (int center in path.Skip(1).Distinct().Where(i => TerritorialJurisdictions.IsCenter(state.Cells[i])
             && state.Cells[i].Owner != owner && result[i].Owner == owner))
-            TransferDistrict(state, result, center, owner, new Policy(state, owner, true));
+            TransferDistrict(result, center, owner, new Policy(state, owner, true));
         return result;
     }
 
@@ -380,7 +380,7 @@ public static class JurisdictionClaims
         }
     }
 
-    private static void TransferDistrict(WorldState state, CellState[] result, int center, string owner, Policy policy)
+    private static void TransferDistrict(CellState[] result, int center, string owner, Policy policy)
     {
         policy.OccupiedCenter(center);
         foreach (int i in policy.DistrictCells(center))
@@ -399,7 +399,7 @@ public static class JurisdictionClaims
             // Reconstruct the frontier before this old-save capture, without granting a deep/sea shortcut.
             var before = state with { Cells = state.Cells.Select((c, i) => i == center ? c with { Owner = original.Cells[i].Owner } : c).ToArray() };
             var policy = new Policy(before, owner, true);
-            if (AlliedTerritory(before, center, owner) || policy.CanClaim(center, occupiedSite: true)) TransferDistrict(before, result, center, owner, policy);
+            if (AlliedTerritory(before, center, owner) || policy.CanClaim(center, occupiedSite: true)) TransferDistrict(result, center, owner, policy);
         }
         return state with { Cells = result, Jurisdictions = state.Jurisdictions with { CenterCaptureVersion = 2 } };
     }

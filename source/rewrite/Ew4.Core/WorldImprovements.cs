@@ -112,12 +112,8 @@ public static class WorldImprovements
         var faction = WorldActions.Ready(state, expectedRevision);
         var (unit, level, cost) = PrepareTraining(state, faction, unitId, rules);
         if (!Affordable(faction.Resources, cost)) throw new RuleViolation("training.resources", "Insufficient training resources");
-        var trained = unit with
-        {
-            Veterancy = rules.Stages[level + 1].Id, RemainingMovement = 0, Acted = true,
-            Combatant = unit.Combatant with { Health = (int)Math.Min(unit.Combatant.MaximumHealth,
-                (long)unit.Combatant.Health + rules.Stages[level + 1].HealingOnEntry) }
-        };
+        var trained = UnitPromotion.Train(unit, rules.Stages[level + 1], unit.Experience) with
+            { RemainingMovement = 0, Acted = true };
         var next = (state with
         {
             Units = state.Units.Select(u => u.Id == unitId ? trained : u).ToArray(),

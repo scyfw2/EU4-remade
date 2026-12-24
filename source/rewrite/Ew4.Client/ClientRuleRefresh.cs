@@ -28,6 +28,9 @@ public sealed partial class ClientGame
         }
         var roster = account.Roster.Select(owned =>
         {
+            if (owned.DefinitionId == "ew4.commander.82" && content.Catalogs.Runtime.Commanders.GetValueOrDefault(82) is { } instructor
+                && instructor.Definition.DisplayName == "Clausewitz" && owned.Training < instructor.Training)
+                owned = owned with { Training = instructor.Training };
             if (RegionalAcademyDefinition(owned.DefinitionId) is { } entry && owned.Training < entry.Training)
                 owned = owned with { Training = entry.Training };
             if (account.CommanderBases == null || !account.CommanderBases.TryGetValue(owned.DefinitionId, out var old)
@@ -50,6 +53,37 @@ public sealed partial class ClientGame
             .Where(definitions.ContainsKey).ToDictionary(id => id,
                 id => new CommanderAbilityBase(definitions[id].Movement, BaseStars(definitions[id])), StringComparer.Ordinal) };
     }
+    // Only the old, unmodified Clausewitz loadout needs a migration. Leave equipment,
+    // earned bonuses and existing experience levels alone, including on repeat loads.
+    private static GameSession RefreshClausewitz(GameSession state, Ew4.Legacy.LegacyScenarioRules rules)
+    {
+        string[] prior = [Ew4Combat.Skill(20), Ew4Combat.Skill(23), Ew4Combat.Skill(28)];
+        string[] updated = [Ew4Combat.Skill(21), prior[1], Ew4Combat.Skill(NativeSkillComposition.TrainingTeaching)];
+        bool Matches(Commander c) => c.DisplayName == "Clausewitz" && c.Skills.SequenceEqual(updated)
+            && !c.LegacySkillOverrides.Intersect(updated).Any();
+        bool IsInstructor(string id) => rules.Roster.Account.Definitions.TryGetValue(id, out var definition) && Matches(definition);
+        var teachers = state.Account.Roster.Where(c => IsInstructor(c.DefinitionId)).Select(c => c.Id)
+            .Concat(state.World.Commanders.Where(c => c.DefinitionId != null && IsInstructor(c.DefinitionId)).Select(c => c.Id))
+            .Concat(rules.Commanders.Definitions.Values.Where(Matches).Select(c => c.Id))
+            .ToHashSet(StringComparer.Ordinal);
+        if (teachers.Count == 0) return state;
+        var units = state.World.Units.Select(unit =>
+        {
+            var fighter = unit.Combatant;
+            if (unit.CommanderId == null || !teachers.Contains(unit.CommanderId)
+                || !fighter.Skills.SequenceEqual(prior) || fighter.Profile.LegacySkillOverrides.Intersect(updated).Any()) return unit;
+            var slots = fighter.SkillSlots.Select(slot => slot.InstanceId switch {
+                "legacy.0" when slot.Id == prior[0] => slot with { Id = updated[0] },
+                "legacy.2" when slot.Id == prior[2] => slot with { Id = updated[2] },
+                _ => slot
+            }).ToArray();
+            return unit with { Combatant = fighter with { Skills = updated, SkillSlots = slots } };
+        }).ToArray();
+        var commanders = state.World.Commanders.Select(c => teachers.Contains(c.Id)
+            ? c with { MaximumTrainingLevel = Math.Max(3, c.MaximumTrainingLevel) } : c).ToArray();
+        return state with { World = state.World with { Units = units, Commanders = commanders } };
+    }
+
     // Older battles store a deployed commander's innate skills on the unit itself.
     private static GameSession RefreshInnateSkill(GameSession state, Ew4.Legacy.LegacyScenarioRules rules,
         string definitionId, int skillNumber, bool extraNavalStar = false)

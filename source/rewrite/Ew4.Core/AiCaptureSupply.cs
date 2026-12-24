@@ -161,7 +161,7 @@ internal sealed partial class AiSupplyRoute
         decimal chance=friendly/(friendly+defenders);
         long support = wave!=null && reserve>=1 && chance>=.5m ? (long)(60*chance) : 0;
         if (reserve<0 || !economic || !hostile) return captures[cell]=new(support-(embarked ? pressure : 0),0);
-        decimal harvest=reserve>=1 && depotAccessible ? NearbyHarvest(center,cell,reserve) : 0;
+        decimal harvest=need>0 && reserve>=1 && depotAccessible ? NearbyHarvest(center,cell,reserve) : 0;
         decimal captured=cell==center ? site.StoredFood : 0;
         decimal foodDays=need==0 ? 0 : Math.Min(2,(captured+harvest)*chance/demand);
         bool major=site.BuildingKind=="city" && site.BuildingLevel>=3;

@@ -29,15 +29,16 @@ public static class WorldEvents
 
     public static WorldChange Process(WorldState state, EventContext context) => ProcessCore(state, context, false);
 
-    internal static WorldChange DuringAction(WorldState state, EventContext context) => ProcessCore(state, context, true);
+    internal static WorldChange DuringAction(WorldState state, EventContext context, bool authoredOnly = false) =>
+        ProcessCore(state, context, true, authoredOnly);
 
-    private static WorldChange ProcessCore(WorldState state, EventContext context, bool queueDialogues)
+    private static WorldChange ProcessCore(WorldState state, EventContext context, bool queueDialogues, bool authoredOnly = false)
     {
         state.Validate();
         if (!Enum.IsDefined(typeof(TriggerKind), context.Trigger)
             || (context.Trigger == TriggerKind.UnitDestroyed && string.IsNullOrWhiteSpace(context.UnitId))
             || (context.Trigger == TriggerKind.CellCaptured && (!context.Cell.HasValue || context.Cell < 0 || context.Cell >= state.Cells.Count
-                || context.PreviousOwner == null || context.NewOwner == null || context.PreviousOwner == context.NewOwner))
+                || (!authoredOnly && context.PreviousOwner == null) || context.NewOwner == null || context.PreviousOwner == context.NewOwner))
             || new[] { context.PreviousOwner, context.NewOwner }.Any(id => id != null && !state.Factions.Any(f => f.Id == id)))
             throw new RuleViolation("event.trigger", "Invalid event trigger");
         if (state.PendingDialogue != null && !queueDialogues) throw new RuleViolation("event.dialogue_pending", "Acknowledge dialogue before continuing");
@@ -52,10 +53,13 @@ public static class WorldEvents
         foreach (var ev in state.Events)
         {
             if (fired.Contains(ev.Id)) continue;
+            if (authoredOnly && (ev.DialogueId == null || state.CampaignDialogues?.ContainsKey(ev.DialogueId) != true)) continue;
             var rule = ev.Rules.FirstOrDefault(r => r.Trigger == context.Trigger && (!r.RequireCommander || context.HasCommander)
                 && (!r.RequireDifferentCamps || differentCamps)
                 && (context.Trigger == TriggerKind.Round ? r.Round == state.Round
-                    : context.Trigger == TriggerKind.UnitDestroyed ? r.UnitId == context.UnitId : r.TriggerCell == context.Cell));
+                    : context.Trigger == TriggerKind.UnitDestroyed ? r.UnitId == context.UnitId
+                    : context.Trigger == TriggerKind.Victory ? state.Outcome == BattleOutcome.Victory
+                    : r.TriggerCell == context.Cell));
             if (rule == null) continue;
             if (deferredCopy) { next = state.Copy(); deferredCopy = false; }
             string? faction = rule.Target == EventFactionTarget.PreviousOwner ? context.PreviousOwner
@@ -65,7 +69,7 @@ public static class WorldEvents
                 {
                     if (u.Owner != faction) return u;
                     var morale = MoraleState.Set(rule.Value, u.Combatant.Has(Ew4Combat.Skill(3)));
-                    return u with { Morale = morale, Combatant = u.Combatant with { Morale = morale.Effective } };
+                    return CommandOrders.WithTimedMorale(next, u, morale);
                 }).ToArray() };
             else if (rule.Effect == EventEffectKind.EnvironmentSpread)
                 next = Spread(next, rule.Cell);

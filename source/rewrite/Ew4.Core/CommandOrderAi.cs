@@ -20,14 +20,15 @@ public static partial class CommandOrders
                 || !CanActivate(w,source,skill,bus)) continue;
             if (!pending && r.Mode is not ("heal" or "income" or "summon") && r.Income==0 && r.Plan!="payload_action"
                 && !w.Units.Any(e=>!WorldDiplomacy.Allied(w,source.Owner,e.Owner) && Distance(w,source.Cell,e.Cell)<=6)) continue;
+            bool Available(string id) => CampaignAiOrders.Get(w,id)?.Locked(w.Round) != true;
             if(LegalSelections(w,source,skill) is {} legal)
             {
-                foreach(var choice in legal)
+                foreach(var choice in legal.Where(c=>w.CampaignOrders==null || c.Targets.All(Available)))
                     try { RuleMetrics.Count("ai.orderAttempts"); return WorldSkillActions.Execute(w,w.Revision,source.Id,slot.InstanceId,choice.Enemy,bus,move,targets:choice.Targets,battle:battle); }
                     catch(RuleViolation) { RuleMetrics.Count("ai.orderRejected"); }
                 continue;
             }
-            var recipients=Candidates(w,source,skill,bus).Take(10).ToArray();
+            var recipients=Candidates(w,source,skill,bus).Where(Available).Take(10).ToArray();
             var enemies=EnemyTargets(w,source,skill).Take(10).Cast<string?>().ToList();
             if(r.Enemy==null || r.EnemyOptional || pending) enemies.Insert(0,null);
             var secondary=r.SecondaryEnemy==null?null:w.Units.Where(t=>Matches(w,source,t,r.SecondaryEnemy)

@@ -27,6 +27,7 @@ public static partial class WorldAi
         private readonly bool delegated;
         private readonly bool regionalInitiative;
         private readonly UnitState unit;
+        private readonly CampaignAiOrder? campaignOrder;
         private readonly Lazy<AiSupplyRoute?> supply;
         private readonly AiCandidateKind[] kinds;
         private readonly bool eligible;
@@ -51,6 +52,7 @@ public static partial class WorldAi
             unit = (PlanningScope.Queries(state) is { } queries ? queries.Units.GetValueOrDefault(unitId)
                 : state.Units.SingleOrDefault(u => u.Id == unitId))!;
             if (unit == null || unit.Owner != faction.Id) throw new RuleViolation("ai.unit", "Unknown active faction unit");
+            campaignOrder = CampaignAiOrders.Get(state, unit.Id);
             supply = new(() => AiSupplyRoute.For(state,unit,rules,turns));
             finalRandom = state.AiRandomState;
             if (WorldDiplomacy.Dormant(state, faction.Id, rules.NeutralCamps))
@@ -73,6 +75,17 @@ public static partial class WorldAi
         private bool AdvanceCore()
         {
             using var planning = PlanningScope.Begin(rules);
+            // A designer's lock precedes every automatic mission, including naval
+            // relief and immediate captures. Counterattacks belong to WorldBattle.
+            if (eligible && campaignOrder?.Locked(state.Round) == true)
+            {
+                if (campaignOrder.Mode == "guard" && kinds.Contains(AiCandidateKind.Strike))
+                    foreach (var strike in StrikeCandidates(state, unitId, rules))
+                        if (strike.Score > 0) result.Add(new(strike.Action, strike.Score));
+                if (result.Count == 0) result.Add(new(new AiHoldCommand(state.Revision, unitId), 0));
+                Result = new(state.Revision, unitId, state.AiRandomState, finalRandom, result.ToArray());
+                return true;
+            }
             if (!checkedFleet && eligible)
             {
                 checkedFleet=true;
@@ -142,7 +155,7 @@ public static partial class WorldAi
                         return true;
                     }
                 }
-                if (regionalInitiative && kinds.Contains(AiCandidateKind.StrategicAdvance)
+                if (regionalInitiative && campaignOrder?.Task != "advance" && kinds.Contains(AiCandidateKind.StrategicAdvance)
                     && !rules.DefendOrders.ContainsKey(unitId) && !rules.LandingOrders.ContainsKey(unitId)
                     && PlanIslandExpedition(state, unit, rules, supply) is {} expedition)
                 {

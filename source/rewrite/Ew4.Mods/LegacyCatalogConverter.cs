@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
+using Ew4.Core;
 
 namespace Ew4.Mods;
 
@@ -65,7 +66,7 @@ internal static class LegacyCatalogConverter
         }
         foreach (string id in variants.Keys) Resolve(id, []);
         var skills = new JsonArray();
-        for (int i = 0; i < 40; i++) skills.Add(new JsonObject { ["id"] = "ew4.skill." + i, ["legacy_id"] = i,
+        for (int i = 0; i < NativeSkillComposition.LegacySkillCount; i++) skills.Add(new JsonObject { ["id"] = "ew4.skill." + i, ["legacy_id"] = i,
             ["names"] = new JsonObject { ["zh_CN"] = strings.GetValueOrDefault($"name_skill_{i + 1:00}", $"技能{i}") },
             ["legacy_description"] = strings.GetValueOrDefault($"desc_skill_{i + 1:00}", "") });
         var commanders = new JsonArray();
@@ -75,7 +76,7 @@ internal static class LegacyCatalogConverter
             for (int i = 1; i <= 4; i++)
             {
                 int skill = (int?)e.Attribute("skill" + i) ?? -1;
-                if (skill >= 40) throw new InvalidDataException("尚未实现的原生技能ID: " + skill);
+                if (skill >= NativeSkillComposition.LegacySkillCount) throw new InvalidDataException("尚未实现的原生技能ID: " + skill);
                 if (skill >= 0) list.Add("ew4.skill." + skill);
             }
             commanders.Add(new JsonObject { ["id"] = "ew4.commander." + (int)e.Attribute("id")!, ["legacy_attributes"] = Attr(e), ["skills"] = list });

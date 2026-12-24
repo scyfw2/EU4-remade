@@ -150,5 +150,11 @@
     "Name": "行军教学",
     "Gain": 1,
     "Maximum": 5
+  },
+  {
+    "Id": 40,
+    "Name": "训练教学",
+    "Gain": 1,
+    "Maximum": 5
   }
 ]

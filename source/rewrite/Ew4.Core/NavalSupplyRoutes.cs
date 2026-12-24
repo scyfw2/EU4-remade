@@ -9,6 +9,8 @@ namespace Ew4.Core;
 // Keep the four-step land/sea delivery route separate from the ship's water-only voyage home.
 internal sealed partial class NavalSupplyRoutes
 {
+    private const int PortLoadingRange = 9;
+    private const int RelayRange = 4;
     private static readonly ConditionalWeakTable<WorldState,ConcurrentDictionary<string,NavalSupplyRoutes>> cache = new();
     private readonly WorldState world;
     private readonly HexMap map;
@@ -42,7 +44,7 @@ internal sealed partial class NavalSupplyRoutes
         while (queue.TryDequeue(out int cell))
         {
             int steps=seen[cell].Steps;
-            if (steps==(seaOnly ? 6 : 4)) continue;
+            if (steps==(seaOnly ? PortLoadingRange : RelayRange)) continue;
             for (int d=0;d<6;d++)
             {
                 int next=map.Neighbor(cell,d);
@@ -57,11 +59,11 @@ internal sealed partial class NavalSupplyRoutes
         return seen;
     }
 
-    internal bool Reaches(int source,int target) => map.Distance(source,target)<=4
+    internal bool Reaches(int source,int target) => map.Distance(source,target)<=RelayRange
         && relays.GetOrAdd(source,i=>Delivery(i,false)).ContainsKey(target);
 
-    internal bool ReachesAtSea(int source,int target) => world.Cells[source].Terrain.Sea && map.Distance(source,target)<=4 &&
-        waters.GetOrAdd(source,i=>Delivery(i,true)).TryGetValue(target,out var path) && path.Steps<=4;
+    internal bool ReachesAtSea(int source,int target) => world.Cells[source].Terrain.Sea && map.Distance(source,target)<=RelayRange &&
+        waters.GetOrAdd(source,i=>Delivery(i,true)).TryGetValue(target,out var path) && path.Steps<=RelayRange;
 
     internal IEnumerable<int> RelayCoverage(int source) => relays.GetOrAdd(source,i=>Delivery(i,false)).Keys;
 
@@ -75,7 +77,7 @@ internal sealed partial class NavalSupplyRoutes
         return path;
     }
 
-    internal IEnumerable<int> NearbyPorts(int cell) => ports.Where(p=>map.Distance(p,cell)<=6)
+    internal IEnumerable<int> NearbyPorts(int cell) => ports.Where(p=>map.Distance(p,cell)<=PortLoadingRange)
         .Select(p=>(Port:p,Route:waters.GetOrAdd(p,i=>Delivery(i,true))))
         .Where(r=>r.Route.ContainsKey(cell)).OrderBy(r=>r.Route[cell].Steps).ThenBy(r=>r.Port).Select(r=>r.Port);
 
@@ -218,7 +220,7 @@ internal sealed partial class NavalSupplyRoutes
                 stock>=daily ? 1 : stock>0 ? 2 : 3;
             if (best.HasValue && bestScore.danger==0 && bestScore.stock<stockClass) continue;
             if (best.HasValue && bestScore.danger==0 && bestScore.stock==stockClass &&
-                map.Distance(ship.Cell,port)-6>bestScore.contact) continue;
+                map.Distance(ship.Cell,port)-PortLoadingRange>bestScore.contact) continue;
             var key=(port,speed,rules);
             var area=loadAreas.GetOrAdd(key,k=>new(this,waters.GetOrAdd(k.Port,i=>Delivery(i,true)).Keys,k.Speed,k.Rules));
             long contact=area.Cost(ship.Cell);

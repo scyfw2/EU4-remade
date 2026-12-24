@@ -1,0 +1,51 @@
+#play .glory-layer{position:fixed;inset:0;width:100%;height:calc(100% - var(--startup-reserve,0px));pointer-events:none}
+#play .glory-layer[hidden],#glory-controls[hidden]{display:none!important}
+#glory-controls,#glory-launch,#glory-europe{
+  background:linear-gradient(180deg,#30444aef,#182830ef);
+  color:#ffdfa2;border:1px solid #cfaa6a;border-radius:6px;
+  box-shadow:0 3px 8px #19202070,0 0 0 2px #151e20c9,inset 0 0 0 2px #ffffff0c;
+  font-family:"Microsoft YaHei",sans-serif;
+}
+#glory-launch,#glory-europe{position:absolute;left:16px;bottom:16px;min-width:122px;padding:7px 10px;font-weight:bold;font-size:13px;letter-spacing:.05em;cursor:pointer}
+#glory-controls{position:fixed;bottom:calc(13px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;padding:2px;gap:1px}
+#glory-controls button{display:grid;place-items:center;font:600 13px/1 "Microsoft YaHei",sans-serif;letter-spacing:.02em;color:inherit;min-width:35px;height:32px;padding:0 7px;border:0;border-radius:3px;background:none;white-space:nowrap;cursor:pointer}
+#glory-controls button[data-g=left],#glory-controls button[data-g=right]{font:24px Georgia,serif;padding-bottom:3px}
+#glory-controls [data-g=reset]{padding:0}
+#glory-controls button[data-g=tilt]{border-left:1px solid #e0b87260;min-width:46px}
+#glory-controls button[data-g=mode]{background:#856438;color:#fff3d1;font:bold 14px Georgia,serif}
+#glory-controls button:hover,#glory-controls button:focus-visible,#glory-launch:hover,#glory-europe:hover{background-color:#f8db922d;color:#fff}
+#glory-controls [aria-pressed=true]{background:#101517;color:#c7b998}
+#glory-controls[data-flat=true] button:not([data-g=mode]){display:none}
+#play:has(#dialogue:not([hidden]),#pause:not([hidden]),#selection:not([hidden])) #glory-controls{bottom:auto;top:calc(23px * var(--battle-scale,1) + 8px)}
+@media(max-width:760px),(max-height:470px){
+ #glory-controls{bottom:7px;transform:translateX(-50%) scale(.86);transform-origin:center bottom}
+ #play:has(#selection:not([hidden])) #glory-controls{transform-origin:center top}
+ #glory-controls button{padding:0 5px;min-width:31px}
+}
+
+#glory-controls button[data-text]::before{content:attr(data-text)}
+#glory-controls button{font-family:"Microsoft YaHei",sans-serif!important;font-size:14px}
+#glory-controls button[data-g=left],#glory-controls button[data-g=right]{font-family:Georgia,serif!important}
+
+#glory-controls button:is([data-g=left],[data-g=right]){
+  touch-action:none;user-select:none;-webkit-touch-callout:none;-webkit-user-select:none;
+}
+#glory-controls button.turning{background:#a8763a;color:white;box-shadow:inset 0 2px 3px #33271390}
+
+#glory-europe{bottom:57px}
+
+#glory-controls [hidden]{display:none}
+#glory-controls .g-city{font:600 14px/1 "Microsoft YaHei",sans-serif;min-width:6em;text-align:center;letter-spacing:.05em;color:#fff6df}
+#glory-controls button:is([data-g=prev],[data-g=next]){font:600 25px/1 Georgia,serif!important;padding:0 7px 4px;color:#ffda8c}
+@media(max-width:460px){
+ #glory-controls .g-city{min-width:5em}
+ #glory-controls:has(.g-city:not([hidden])){transform:translateX(-50%) scale(.77)}
+}
+
+#glory-controls .g-city::before{content:attr(data-text)}
+#play:has(#glory-controls:not([hidden]) .g-city:not([hidden])) > :is(.battle-resources,#army-capacity,.corner-button,.diplomacy-entry,#map-view-controls,#selection,#status){visibility:hidden}
+#play:has(#selection:not([hidden])) #glory-controls:has(.g-city:not([hidden])){top:auto;bottom:calc(13px + env(safe-area-inset-bottom));transform-origin:center bottom}
+
+/* Separate view choice for map editing. Keep the tools above the preview. */
+body.editing-conquest #play > #glory-controls:not([hidden]){display:flex!important}
+body.editing-conquest #glory-controls{bottom:12px;top:auto}

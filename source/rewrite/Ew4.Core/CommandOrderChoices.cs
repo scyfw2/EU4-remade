@@ -46,8 +46,11 @@ public static partial class CommandOrders
         }
         if (r.Plan is "choose" or "choose_morale_city" or "choose_morale_chain")
         {
+            // Store the penalty before the flag offsets it. Using the displayed
+            // value as an order would count the same flag on both sides.
+            int prior = target.HasFlagBearer ? ResolveOrderMorale(w, target, false) : target.Morale.Effective;
             var bonus = r.Plan == "choose" ? new OrderBonus { MoraleFloor = 0 }
-                : new() { Morale = Math.Max(r.Plan == "choose_morale_city" ? -2 : -3, target.Morale.Effective - 1) };
+                : new() { Morale = Math.Max(r.Plan == "choose_morale_city" ? -2 : -3, prior - 1) };
             w = Morale(w, source, target, bonus, skill.Id + ".chain", bus);
         }
         if (r.Plan == "choose_reactivate_intel_kill")

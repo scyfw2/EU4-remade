@@ -159,9 +159,11 @@ public sealed partial class ClientContent
         string ScenarioName(string id) => id.StartsWith("conquest", StringComparison.Ordinal) ? Label("text_conquest_age_" + id[8..])
             : id == "tutorials1" ? Label("btn_basic") : id == "tutorials2" ? Label("btn_classic")
             : battleNames.TryGetValue(id, out string? key) ? Label("title_" + key) : id;
-        Scenarios = battleFiles.Select(Path.GetFileNameWithoutExtension).Where(n => n != null)
+        Scenarios = battleFiles.Select(Path.GetFileNameWithoutExtension).Where(n => n != null && !n.StartsWith(BlankPrefix, StringComparison.Ordinal))
             .Select(n => new ScenarioChoice(n!, ScenarioName(n!), n!.StartsWith("conquest", StringComparison.Ordinal) ? 2
-                : n.StartsWith("tutorial", StringComparison.Ordinal) ? 4 : n.StartsWith("multiplay", StringComparison.Ordinal) ? 3 : 1)).OrderBy(s => s.Mode).ThenBy(s => s.Id, StringComparer.Ordinal).ToArray();
+                : n.StartsWith("tutorial", StringComparison.Ordinal) ? 4 : n.StartsWith("multiplay", StringComparison.Ordinal) ? 3 : 1))
+            .Concat(CampaignBoards.Where(t => MapNames.Values.Contains(t.Map)).Select(t => new ScenarioChoice(BlankPrefix+t.Map,t.Name,1)))
+            .OrderBy(s => s.Mode).ThenBy(s => s.Id, StringComparer.Ordinal).ToArray();
         if (Extensions.Victories.Keys.Any(id => !Scenarios.Any(s => s.Id == id)))
             throw new RuleViolation("extension.victory_scenario", "Victory rules reference an unknown scenario");
         if (Extensions.VictoryPresentations.Keys.Any(id => id != "*" && !Scenarios.Any(s => s.Id == id)))
@@ -248,6 +250,7 @@ public sealed partial class ClientContent
     public LegacyBattle Battle(string id)
     {
         if (!Scenarios.Any(s => s.Id == id)) throw new RuleViolation("client.scenario", "Unknown scenario");
+        if (id.StartsWith(BlankPrefix, StringComparison.Ordinal)) return editorBoards.GetOrAdd(id, BlankBoard);
         var battle = LegacyBattle.Read(read("original/" + id + ".btl"));
         if (battle.CountryIds != null && battle.Factions.Any(f => Country(f.CountryId) == null))
             throw new RuleViolation("country.reference", "CNTR references an unregistered global country in " + id);

@@ -9,73 +9,6 @@ public static partial class RegionalFood
     internal const int LegacyNavalEndurance = 20;
     private static bool Warship(UnitState unit) => unit.Combatant.Profile.Category == "naval";
     public static bool Carries(WorldState w, UnitState u) => u.Combatant.Profile.Category is not ("naval" or "fort") && !WorldUnitLayers.Air(w,u);
-    public static object? DistrictView(WorldState w,string owner,int cell)
-    {
-        if (!w.RegionalSupply) return null;
-        var net=SupplyNetwork.For(w,owner);
-        if (w.Cells[cell].Owner!=owner && !net.GuestSite(cell)) return null;
-        var ledger = new Ledger(w,w.Factions.Single(f => f.Id == owner));
-        int store = ledger.Net.StoreAt(cell), group = ledger.Group(store);
-        return new { mainland = group == ledger.Net.Home, local = ledger.Stock(store), available = ledger.Total(group) };
-    }
-
-    public static object View(WorldState w,UnitState u) => View(w,u,null);
-
-    public static object View(WorldState w,UnitState u,WorldTurnRules? turns)
-    {
-        var network = SupplyNetwork.For(w,u.Owner);
-        bool sea = w.Cells[u.Cell].Terrain.Sea;
-        bool carried = Carries(w,u);
-        var ledger = new Ledger(w,w.Factions.Single(f => f.Id == u.Owner));
-        var routes = !carried ? Array.Empty<SupplyNetwork.Route>() : network.Routes(u.Cell)
-            .GroupBy(r => r.Group).Select(g => g.First()).OrderByDescending(r => ledger.Total(r.Group) > 0).ToArray();
-        long need = Daily(w,u), capacity = Capacity(u,need,sea);
-        long wanted = checked(need + Math.Min(need,Math.Max(0,capacity-u.Rations)));
-        var deliveries = new List<(int Source,int[] Path,int[] Depots)>();
-        foreach (var route in routes)
-        {
-            foreach (int store in ledger.FundedStores(route.Group))
-            {
-                if (wanted <= 0) break;
-                var trace = network.Trace(route,store < 0 ? network.Capital : store);
-                deliveries.Add((route.Source,trace.Path,trace.Depots));
-                wanted -= Math.Min(wanted,ledger.Stock(store));
-            }
-            if (wanted <= 0) break;
-        }
-        if (deliveries.Count == 0 && routes.Length > 0)
-            deliveries.Add((routes[0].Source,routes[0].Path,new[] {routes[0].Source}));
-        string Name(int cell) => w.Cells[cell].Name ?? (w.Cells[cell].BuildingKind switch {
-            "port" => "港口", "industry" => "工厂", "stable" => "马厩", _ => "城市" });
-        int source = deliveries.Count > 0 ? deliveries[0].Source : -1;
-        bool ship = Warship(u);
-        long relayMax = ship ? ShipCapacity(u) : FortCapacity(u);
-        string? relayKind = ship ? "ship" : relayMax > 0 ? "fort" : null;
-        long? returnReserve = null;
-        int? returnTurns = null;
-        long transferable = u.Combatant.ConstructionTurns > 0 ? 0 : u.Rations;
-        var relays = new FieldRelays(w,u.Owner,ledger,w.Units.ToArray(),turns,mealsPaid:false);
-        long relayAvailable = carried ? relays.AvailableAt(u.Cell,u.Id) : 0;
-        if (ship)
-        {
-            returnTurns = relays.ReturnTurns(u);
-            returnReserve = relays.ReturnReserve(u);
-            transferable = relays.Available(u,returnReserve);
-        }
-        string? raidPortName = u.ReliefRoute?.RaidPort is int raid && (uint)raid < (uint)w.Cells.Count
-            ? Name(raid) : null;
-        var fortCall = u.ReliefRoute?.Forts.FirstOrDefault();
-        long standard = u.Support.FoodConsumption;
-        return new { carried, sea, relayKind, relayStock = u.Rations, relayMax, returnTurns, returnReserve, raidPort = u.ReliefRoute?.RaidPort, raidPortName, fortLoad = fortCall?.Rations, transferable, relayAvailable,
-            loading = ship && u.SupplyLoadingRound == w.Round,
-            navalReserveDays = ship && standard > 0 ? (decimal)u.Rations/standard : (decimal?)null,
-            navalReserveMax = standard > 0 ? relayMax/standard : 0, docked=sea && network.OpenPort(u.Cell),
-            need, rations = u.Rations, capacity = relayKind != null ? relayMax : capacity, hunger = u.HungryTurns,
-            path = routes.FirstOrDefault()?.Path ?? Array.Empty<int>(), source, sourceName = source < 0 ? null : Name(source),
-            routes = deliveries.Select(d => new { path = d.Path, depots = d.Depots, names = d.Depots.Select(Name) }).ToArray(),
-            blocker = !sea && carried && source < 0 ? network.Obstruction(u.Cell) : null,
-            available = routes.Sum(r => ledger.Total(r.Group)), mainland = source >= 0 && network.RegionOfStore(source) == network.Home };
-    }
     internal static bool Officer(UnitState u) => u.CommanderId != null && u.Combatant.TrainedSkill(22);
     internal static long BaseNeed(UnitState u)
     {
@@ -95,8 +28,8 @@ public static partial class RegionalFood
         if (w.Jurisdictions == null) return w;
         if (w.RegionalSupply)
         {
-            w = MigrateUnitStores(w);
-            if (w.FoodRelayRules) return NormalizePacks(w);
+            w = SplitLegacyStocks(MigrateUnitStores(w));
+            if (w.FoodRelayRules) return Reconcile(w);
             var map = new HexMap(w.Width,w.Height);
             var protection = WorldUnitLayers.Surface(w).Where(Officer).ToLookup(u => u.Owner);
             var updated = w.Units.Select(u => {
@@ -111,12 +44,11 @@ public static partial class RegionalFood
         var defaults = CapitalTreasury.Initialize(initial).Factions.ToDictionary(f => f.Id, f => f.Capital?.Cell ?? f.SupplyCapital);
         var factions = w.Factions.Select(f => f with { SupplyCapital = f.Capital?.Cell ?? defaults.GetValueOrDefault(f.Id) }).ToArray();
         w = w with { RegionalSupply = true, FoodRelayRules = true, Factions = factions };
-        return opening == null ? AllocateOpeningFood(w) : Reconcile(MigrateUnitStores(w));
+        return opening == null ? AllocateOpeningFood(w) : WithEmptyAccounts(Reconcile(MigrateUnitStores(w)));
     }
 
-    // StoredFood is physical stock. Resources.Food is its mainland subtotal exposed to legacy purchases.
-    // FoodMirror accounts for purchases, event grants and treasury captures exactly once.
-    internal sealed class Ledger
+    // The treasury survives movement and ownership changes independently of local stores.
+    internal sealed partial class Ledger
     {
         internal readonly SupplyNetwork Net;
         private readonly FactionState faction;
@@ -138,13 +70,11 @@ public static partial class RegionalFood
                 openCargo.Add(pair.Key); Credit(pair.Key,pair.Value);
             }
             Credit(-1,f.ReserveFood);
-            long delta = checked(f.Resources.Food-f.FoodMirror);
-            if (delta >= 0) Credit(Net.DepositStore,delta);
-            else Take(Net.Home,-delta);
+            National = f.Resources.Food;
         }
         internal Ledger(Ledger source)
         {
-            Net = source.Net;
+            Net = source.Net; National = source.National;
             faction = source.faction;
             stock = new(source.stock);
             cargo = new(source.cargo);
@@ -171,14 +101,26 @@ public static partial class RegionalFood
             Credit(port,amount);
         }
         internal long Stock(int store) => stock.GetValueOrDefault(store);
-        internal IEnumerable<int> FundedStores(int group) => stores.TryGetValue(group,out var list)
-            ? list.Where(s => stock[s] > 0) : Enumerable.Empty<int>();
         internal IEnumerable<int> FundedGroups => stores.Keys;
         internal long Total(int group) => stores.TryGetValue(group,out var list) ? list.Sum(c => stock[c]) : 0;
         internal long Take(int group,long wanted)
         {
             if (wanted <= 0 || !stores.TryGetValue(group,out var list)) return 0;
             long remaining = wanted;
+            // A connected network uses this turn's harvest first. Otherwise an
+            // old, low-index warehouse could pay for meals while fresh food is taxed.
+            if (opening != null && produced != null)
+            {
+                foreach (int s in list)
+                {
+                    if (!produced.ContainsKey(s)) continue;
+                    long fresh = Math.Max(0,DistrictStock(s)-opening.GetValueOrDefault(s));
+                    long amount = Math.Min(fresh,remaining);
+                    stock[s] -= amount;
+                    remaining -= amount;
+                    if (remaining == 0) return wanted;
+                }
+            }
             foreach (int s in list)
             {
                 long used = Math.Min(remaining,stock[s]); stock[s] -= used; remaining -= used;
@@ -191,18 +133,22 @@ public static partial class RegionalFood
             }
             return wanted-remaining;
         }
+        // Cargo unloaded at a port is private expedition stock. It can feed local
+        // units, but never becomes district grain just because a treaty is active.
+        private long DistrictStock(int store) => stock[store] - (openCargo.Contains(store) ? cargo.GetValueOrDefault(store) : 0);
+
         internal WorldState Apply(WorldState w)
         {
-            long home = Total(Net.Home);
             var f = w.Factions.Single(p => p.Id == faction.Id);
-            var updated = f with { Resources = f.Resources with { Food = home }, FoodMirror = home, ReserveFood = stock.GetValueOrDefault(-1) };
+            long balance = checked(f.Resources.Food + (National - faction.Resources.Food));
+            var updated = f with { Resources = f.Resources with { Food = balance }, ReserveFood = stock.GetValueOrDefault(-1) };
             if (cargo.Count!=f.PortCargo.Count || cargo.Any(p=>f.PortCargo.GetValueOrDefault(p.Key)!=p.Value))
                 updated=updated with { PortCargo=cargo };
             CellState[]? cells = null;
-            foreach (var (s,total) in stock)
+            foreach (int s in stock.Keys)
             {
                 if (s<0 || Net.GuestSite(s)) continue;
-                long n=total-(openCargo.Contains(s)?cargo.GetValueOrDefault(s):0);
+                long n=DistrictStock(s);
                 if (w.Cells[s].StoredFood==n) continue;
                 cells ??= w.Cells.ToArray(); cells[s]=cells[s] with { StoredFood=n };
             }
@@ -215,61 +161,7 @@ public static partial class RegionalFood
     {
         if (!w.RegionalSupply) return w;
         w=TransitDiplomacy.CancelInvalid(w);
-        bool SiteChanged(int i) {
-            var a=before.Cells[i]; var b=w.Cells[i];
-            return a.BuildingKind != b.BuildingKind || a.BuildingConstructionTurns != b.BuildingConstructionTurns ||
-                a.Terrain != b.Terrain || a.Owner != b.Owner && (a.StoredFood != 0 || b.StoredFood != 0 ||
-                TerritorialJurisdictions.IsCenter(b) || b.BuildingKind == "port");
-        }
-        bool sites = !ReferenceEquals(before.Cells,w.Cells) &&
-            (before.Cells is FrozenWorldCells old && w.Cells is FrozenWorldCells next && next.TryChangesFrom(old, out var changed)
-                ? changed.Any(SiteChanged) : Enumerable.Range(0, w.Cells.Count).Any(SiteChanged));
-        bool roads = sites || !ReferenceEquals(before.DiplomaticRelations,w.DiplomaticRelations)
-            || !ReferenceEquals(before.DiplomacyNeutralCamps,w.DiplomacyNeutralCamps)
-            || !ReferenceEquals(before.Units,w.Units) && !WorldUnitLayers.Surface(before).Select(u => (u.Cell,u.Owner))
-                .SequenceEqual(WorldUnitLayers.Surface(w).Select(u => (u.Cell,u.Owner)));
-        var cells = w.Cells;
-        var stocked = cells is FrozenWorldCells frozen ? frozen.StockedCells : Enumerable.Range(0, cells.Count);
-        var stores = new Lazy<ILookup<string?,int>>(() => stocked
-            .Where(i => cells[i].Owner != null && cells[i].StoredFood > 0).ToLookup(i => cells[i].Owner));
-        foreach (var f in w.Factions)
-        {
-            int? capital = f.Capital?.Cell ?? f.SupplyCapital;
-            var previous = before.Factions.FirstOrDefault(p => p.Id == f.Id);
-            if (sites || previous==null || !f.Transit.SequenceEqual(previous.Transit)
-                || roads && f.PortCargo.Count>0 || f.Resources.Food != f.FoodMirror || capital != (previous?.Capital?.Cell ?? previous?.SupplyCapital)
-                || roads && stores.Value[f.Id].Any(i => i != capital))
-                w = f.PortCargo.Count != 0 || f.Resources.Food != f.FoodMirror
-                    ? new Ledger(w,f).Apply(w) : RefreshHomeFood(w, f, capital, stores.Value[f.Id]);
-        }
         return NormalizePacks(w);
-    }
-
-    // With no port cargo or external grant/purchase, reconciliation only updates the
-    // treasury's mainland subtotal. Every physical store already contains its final amount.
-    private static WorldState RefreshHomeFood(WorldState w, FactionState f, int? capital, IEnumerable<int> stores)
-    {
-        long home = f.ReserveFood;
-        if (capital is int cell)
-        {
-            if (w.Cells[cell].Owner != f.Id) home = 0;
-            else
-            {
-                SupplyNetwork? network = null;
-                foreach (int store in stores)
-                {
-                    if (store != cell || w.Cells[cell].BuildingKind is not ("city" or "industry" or "stable" or "port"))
-                    {
-                        network ??= SupplyNetwork.For(w, f.Id);
-                        if (network.RegionOfStore(store) != network.Home) continue;
-                    }
-                    home = checked(home + w.Cells[store].StoredFood);
-                }
-            }
-        }
-        if (home == f.FoodMirror) return w;
-        var updated = f with { FoodMirror = home, Resources = f.Resources with { Food = home } };
-        return w with { Factions = w.Factions.Select(p => p.Id == f.Id ? updated : p).ToArray() };
     }
 
     private static WorldState NormalizePacks(WorldState w)
@@ -322,19 +214,7 @@ public static partial class RegionalFood
     public static WorldState Reconcile(WorldState w)
     {
         if (!w.RegionalSupply) return w;
-        foreach (var f in w.Factions) w = new Ledger(w,f).Apply(w);
         return NormalizePacks(w);
-    }
-
-    internal static WorldState TransferCapitalFood(WorldState before, WorldState after, string victim, string winner, long amount)
-    {
-        // Debit the pre-capture district stocks before the new owner can use the captured stores.
-        var old = new Ledger(before,before.Factions.Single(f => f.Id == victim));
-        long paid = old.Take(old.Net.Home,amount);
-        after = old.Apply(after);
-        var receiving = new Ledger(after,after.Factions.Single(f => f.Id == winner));
-        receiving.Credit(receiving.Net.DepositStore,paid);
-        return receiving.Apply(after);
     }
 
     internal static WorldState EquipRecruit(WorldState w, string id)
@@ -445,7 +325,7 @@ public static partial class RegionalFood
         void Produce(int store,long value)
         {
             long before = accumulated; accumulated = checked(accumulated+value);
-            ledger.Credit(store,over ? accumulated/2-before/2 : value);
+            ledger.Harvest(store,over ? accumulated/2-before/2 : value);
         }
         Produce(ledger.Net.DepositStore,f.IncomeBonus.Food);
         // An override can produce income on an empty cell. Keep it in the ascending
@@ -457,19 +337,28 @@ public static partial class RegionalFood
             ledger.Take(ledger.Net.Home,Math.Max(0,ledger.Total(ledger.Net.Home)-cap));
     }
 
-    internal static int[] PayGroundMeals(WorldState w,Ledger ledger,UnitState[] units,IEnumerable<int> army,
+    // Forecast and settlement must use the same pack priority, including ties.
+    internal static IEnumerable<(int Index,long Need)> GroundMealQueue(WorldState w,UnitState[] units,IEnumerable<int> army) =>
+        army.Where(i => Carries(w,units[i]))
+            .Select(i => (Index:i,Need:BaseNeed(units[i])))
+            .OrderBy(t => t.Need == 0 ? decimal.MaxValue : (decimal)units[t.Index].Rations/t.Need);
+
+    internal static long GroundBill(Ledger ledger,int cell,long need) =>
+        need - TakeFromGroups(ledger,ledger.Net.Routes(cell).Select(r=>r.Group),need,emergency:true);
+
+    internal static IReadOnlyList<int> PayGroundMeals(WorldState w,Ledger ledger,UnitState[] units,IEnumerable<int> army,
         int factor,Dictionary<int,long>? unpaidMeals = null)
     {
-        var troops = army.Where(i => Carries(w,units[i])).OrderBy(i => BaseNeed(units[i]) == 0
-            ? decimal.MaxValue : (decimal)units[i].Rations/BaseNeed(units[i])).ToArray();
-        foreach (int i in troops)
+        var troops = new List<int>();
+        foreach (var (i,baseNeed) in GroundMealQueue(w,units,army))
         {
+            troops.Add(i);
             var u = units[i];
-            long need = checked(BaseNeed(u)*factor);
+            long need = checked(baseNeed*factor);
             bool sea = w.Cells[u.Cell].Terrain.Sea;
             if (sea && ledger.Net.OpenPort(u.Cell))
                 u = u with { VoyageDays = Math.Max(u.VoyageDays,VoyageCapacityDays(w,u,u.Cell)) };
-            long bill = need - TakeFromGroups(ledger,ledger.Net.Routes(u.Cell).Select(r=>r.Group),need);
+            long bill = GroundBill(ledger,u.Cell,need);
             long fromPack = Math.Min(u.Rations,bill);
             if (unpaidMeals != null) unpaidMeals[i] = bill - fromPack;
             units[i] = u with { Rations = u.Rations-fromPack };
@@ -484,6 +373,7 @@ public static partial class RegionalFood
         f=w.Factions.Single(p => p.Id==f.Id);
         var ledger = new Ledger(w,f);
         bool over = WorldArmyCapacity.IsOverLimit(w,f.Id);
+        ledger.BeginSettlement();
         CreditTurnIncome(w,f,rules,ledger,over);
         var units = w.Units.ToArray();
         var army = Enumerable.Range(0,units.Length).Where(i => units[i].Owner == f.Id)
@@ -524,6 +414,7 @@ public static partial class RegionalFood
         }
         relays.ReceiveFromForts();
         relays.FillForts(army);
+        w = ledger.CloseSettlement(w,rules.ResourceCap);
         return TransitDiplomacy.AfterSettlement(ledger.Apply(w with { Units = units, Factions = w.Factions.Select(x =>
             x.Id == f.Id ? x with { Shortage = shortage } : x).ToArray() }),f.Id);
     }

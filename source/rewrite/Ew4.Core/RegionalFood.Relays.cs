@@ -9,9 +9,26 @@ public static partial class RegionalFood
     internal static bool HungerConfused(UnitState u) => u.Morale.Effective == -3 && u.HungryTurns > 0 &&
         (u.HungerPenalty ?? u.HungryTurns) > 0 &&
         TurnEconomy.Morale(u.Morale.Baseline,u.Morale.Duration,u.LocalPenalty,0,u.IgnoresShortageMorale,
-            u.Combatant.Has(Ew4Combat.Skill(3)),0) > -3;
+            u.Combatant.Has(Ew4Combat.Skill(3)),0,u.HasFlagBearer) > -3;
 
     internal static long NavalDistressCargo(UnitState u,long daily) => Math.Max(0,checked(3*daily)-u.Rations);
+
+    // A reachable national reserve can keep a ship alive, but cannot fund ordinary cargo.
+    internal static long EmergencyStock(Ledger ledger,int group) =>
+        ledger.Net.Capital >= 0 && group == ledger.Net.Home ? ledger.National : 0;
+
+    internal static IEnumerable<int> FleetQueue(WorldState world,IReadOnlyList<UnitState> units,IEnumerable<int> slots)
+    {
+        var titles = world.Commanders.ToDictionary(c => c.Id,c => c.Title.Level);
+        return slots.Where(i => Warship(units[i]))
+            .OrderByDescending(i => units[i].HungryTurns)
+            .ThenByDescending(i => units[i].CommanderId != null)
+            .ThenByDescending(i => titles.GetValueOrDefault(units[i].CommanderId ?? ""))
+            .ThenByDescending(i => int.TryParse(units[i].Veterancy,out int grade) ? grade : 0)
+            .ThenByDescending(i => units[i].Experience)
+            .ThenByDescending(i => units[i].Combatant.Profile.MaxHealth)
+            .ThenBy(i => units[i].Id,StringComparer.Ordinal);
+    }
 
     internal static UnitState CompleteDelivery(UnitState ship) => ship with
     {
@@ -56,7 +73,11 @@ public static partial class RegionalFood
                 .ThenBy(i => units[i].Id,StringComparer.Ordinal).ToArray();
         }
 
-        internal bool Funded(int port) => ledger.Total(ledger.Group(port)) > 0;
+        internal bool Funded(int port)
+        {
+            int group = ledger.Group(port);
+            return ledger.Total(group) > 0 || EmergencyStock(ledger,group) > 0;
+        }
         private bool OpenOnArrival(UnitState ship,int port,int days) => world.Cells[port].Owner==ship.Owner ||
             returnPorts.Value.CanReplenishAt(ship,port,checked(Math.Max(0,days-1)+settlementOffset));
         internal int? ReturnTurns(UnitState ship) => routes.NearestRefuge(ship,p=>returnPorts.Value.CanReplenish(ship,p),
@@ -129,17 +150,9 @@ public static partial class RegionalFood
 
         internal void FeedShips(IEnumerable<int> slots, Action? refillPacks, int forecastShip = -1, int forecastPort = -1)
         {
-            var titles = world.Commanders.ToDictionary(c => c.Id,c => c.Title.Level);
             var loads = new List<(int Slot,long Daily,long Target,int[] Groups)>();
             var distress = new List<(int Slot,long Unpaid,long Daily)>();
-            foreach (int i in slots.Where(i => Warship(units[i]))
-                .OrderByDescending(i => units[i].HungryTurns)
-                .ThenByDescending(i => units[i].CommanderId != null)
-                .ThenByDescending(i => titles.GetValueOrDefault(units[i].CommanderId ?? ""))
-                .ThenByDescending(i => int.TryParse(units[i].Veterancy,out int grade) ? grade : 0)
-                .ThenByDescending(i => units[i].Experience)
-                .ThenByDescending(i => units[i].Combatant.Profile.MaxHealth)
-                .ThenBy(i => units[i].Id,StringComparer.Ordinal))
+            foreach (int i in FleetQueue(world,units,slots))
             {
                 var ship = units[i];
                 long capacity = ShipCapacity(ship);
@@ -161,13 +174,15 @@ public static partial class RegionalFood
                 {
                     var ports = i == forecastShip ? (Funded(forecastPort) ? [forecastPort] : Array.Empty<int>())
                         : routes.NearbyPorts(ship.Cell).Where(Funded).ToArray();
-                    bool atCenter = ports.Contains(ship.Cell);
+                    // A dry berth eligible for emergency rations does not accelerate
+                    // bulk loading from a different, offshore source.
+                    bool atCenter = ports.Contains(ship.Cell) && ledger.Total(ledger.Group(ship.Cell)) > 0;
                     if (ports.Length > 0)
                     {
                         long duration = atCenter ? 2 : 5;
                         long target = Math.Min(capacity,ship.Rations + (capacity + duration - 1)/duration);
                         int[] groups = ports.Select(ledger.Group).Distinct().ToArray();
-                        paid = TakeFromGroups(ledger,groups,unpaid);
+                        paid = TakeFromGroups(ledger,groups,unpaid,emergency:true);
                         loads.Add((i,daily,target,groups));
                     }
                 }
@@ -213,7 +228,7 @@ public static partial class RegionalFood
                     var ship=units[slot];
                     long goal = days.HasValue ? Math.Min(target,checked(days.Value*daily)) : target;
                     if (goal <= ship.Rations) continue;
-                    long added = TakeFromGroups(ledger,groups,goal - ship.Rations);
+                    long added = TakeFromGroups(ledger,groups,goal - ship.Rations,emergency:days.HasValue);
                     if (added > 0) units[slot] = ship with { Rations = ship.Rations+added, SupplyLoadingRound = world.Round };
                 }
             }
@@ -296,7 +311,7 @@ public static partial class RegionalFood
         }
     }
 
-    private static long TakeFromGroups(Ledger ledger,IEnumerable<int> groups,long wanted)
+    private static long TakeFromGroups(Ledger ledger,IEnumerable<int> groups,long wanted,bool emergency = false)
     {
         long added = 0;
         foreach (int group in groups.Distinct())
@@ -304,6 +319,8 @@ public static partial class RegionalFood
             if (added >= wanted) break;
             added += ledger.Take(group,wanted-added);
         }
+        // All accessible local stores share priority over the one national payment.
+        if (emergency && added < wanted) added += ledger.TakeEmergency(groups,wanted-added);
         return added;
     }
 }

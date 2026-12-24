@@ -94,6 +94,10 @@
     "ew4.skill.39": {
       "gain": 1,
       "maximum": 5
+    },
+    "ew4.skill.40": {
+      "gain": 1,
+      "maximum": 5
     }
   }
 }

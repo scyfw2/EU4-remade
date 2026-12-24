@@ -112,6 +112,7 @@ public static partial class WorldAi
         rules.Validate();
         var unit = state.Units.SingleOrDefault(u => u.Id == unitId);
         if (unit == null || unit.Owner != active.Id) throw new RuleViolation("ai.unit", "Unknown active faction unit");
+        if (CampaignAiOrders.Get(state, unitId) is { Mode: "wait" } wait && wait.Locked(state.Round)) return [];
         var map = new HexMap(state.Width, state.Height);
         var factions = PlanningScope.Queries(state)?.Factions ?? state.Factions.ToDictionary(f => f.Id, StringComparer.Ordinal);
         var result = new List<AiCandidate<AiStrikeCommand>>();
@@ -158,7 +159,9 @@ public static partial class WorldAi
         var unit = state.Units.SingleOrDefault(u => u.Id == unitId);
         if (unit == null || unit.Owner != faction.Id) throw new RuleViolation("ai.unit", "Unknown active faction unit");
         if (WorldDiplomacy.Dormant(state, faction.Id, rules.NeutralCamps)) yield break;
+        if (CampaignAiOrders.IsLocked(state, unit)) yield break;
         if (unit.RemainingMovement < 1 || unit.Morale.Effective == -3) yield break;
+        var heading = CampaignDirection.For(state, unit);
         supply ??= AiSupplyRoute.For(state,unit,rules);
         var originalFacts = Facts(state, unit, rules);
         long sourceValue = AiTactics.Location(Site(state, unit.Cell, rules), originalFacts, rules.Tactics);
@@ -191,7 +194,13 @@ public static partial class WorldAi
             if (food > 0 && site.BuildingKind == "port" && relation == AiTerritoryRelation.Allied
                 && SupplyNetwork.For(state,unit.Owner).OpenPort(cellId)) score = Math.Max(0,score);
             score = checked(score+food);
-            if (score > 0 && (move == null || score > move.Score)) move = new(new(state.Revision, unit.Id, cellId), score);
+            // Influence which legal move wins, before the alternatives are
+            // discarded. Never revive a bad supply route or reward a hazard.
+            long bias = food >= 0 && site.Environment == 0 ? heading?.Bias(cellId) ?? 0 : 0;
+            if (score > 0) score = checked(score + bias);
+            if (score > 0 && (move == null || score > move.Score ||
+                score == move.Score && bias > 0 && heading!.Closer(cellId,move.Action.Destination)))
+                move = new(new(state.Revision, unit.Id, cellId), score);
             if (projected.Phase == TurnPhase.Finished || projected.PendingDialogue != null) { yield return null; continue; }
             foreach (var target in StrikeCandidates(projected, unit.Id, rules))
             {
@@ -203,6 +212,7 @@ public static partial class WorldAi
                 long combined = AiMovement.MoveAttackScore(facts, attackScore, unit.Combatant.Health, unit.Combatant.MaximumHealth, rules.MoveScoring);
                 combined = SkillPresets.TargetScore(targetUnit.Combatant, combined, rules.Movement.Extensions);
                 combined = checked(combined + food + (supply?.RecoveryAttack(targetUnit.Cell) ?? 0));
+                if (combined > 0) combined = checked(combined + bias / 2);
                 if (combined > 0 && (combo == null || combined > combo.Score)) combo = new(new(state.Revision, unit.Id, cellId, targetUnit.Id), combined);
             }
             yield return null;

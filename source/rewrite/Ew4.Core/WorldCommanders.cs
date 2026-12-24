@@ -108,7 +108,7 @@ public static class WorldCommanders
                 Logistics = support.Logistics || effects.FoodExempt, IncomeMultiplier = support.IncomeMultiplier * effects.EconomicMultiplier
             }
         };
-        updated = RefreshMorale(state, updated);
+        updated = CommandOrders.RefreshOrderMorale(state, updated);
         state = CommanderRecords.Observe(state, unit);
         var next = (state with { Units = state.Units.Select(u => u.Id == unitId ? updated : u).ToArray(), Revision = checked(state.Revision + 1) }).Copy();
         next.Validate();
@@ -144,18 +144,11 @@ public static class WorldCommanders
             RemainingMovement = CommanderAttachment.RebaseMovement(unit.RemainingMovement, oldBudget, budget, rules.RefillAvailableMovement),
             ExtensionMovementLimit = unit.ExtensionMovementLimit.HasValue || rules.Extensions != null ? budget : null
         };
-        detached = RefreshMorale(state, detached);
+        detached = CommandOrders.RefreshOrderMorale(state, detached);
         state = CommanderRecords.Observe(state, unit);
         var next = (state with { Units = state.Units.Select(u => u.Id == unitId ? detached : u).ToArray(), Revision = checked(state.Revision + 1) }).Copy();
         next.Validate();
         return new(TacticalSkills.Prune(next, rules.Extensions), new[] { new WorldNotice("commander.detached", unit.CommanderId, unit.Cell) });
-    }
-
-    private static UnitState RefreshMorale(WorldState state, UnitState unit)
-    {
-        int morale = TurnEconomy.Morale(unit.Morale.Baseline, unit.Morale.Duration, unit.LocalPenalty,
-            state.Factions.Single(f => f.Id == unit.Owner).Shortage, unit.IgnoresShortageMorale, unit.Combatant.Has(Ew4Combat.Skill(3)), unit.HungerPenalty);
-        return unit with { Morale = unit.Morale with { Effective = morale }, Combatant = unit.Combatant with { Morale = morale } };
     }
 
     public static bool CanDeploy(WorldState state, string unitId, string offerId, WorldCommanderRules rules)

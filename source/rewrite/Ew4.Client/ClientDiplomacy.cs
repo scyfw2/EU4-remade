@@ -15,7 +15,7 @@ public sealed partial class ClientGame
 {
     private bool ConquestDiplomacy() => content.Scenarios.Single(s => s.Id == Require().Session.World.ScenarioId).Mode == 2;
 
-    private object DiplomacyView(ClientCommand command)
+    private object DiplomacyView(ClientCommand _)
     {
         var current = Require();
         if (!ConquestDiplomacy()) throw new RuleViolation("diplomacy.mode", "外交仅在征服模式开放");

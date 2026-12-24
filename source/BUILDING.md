@@ -14,6 +14,10 @@ dotnet publish source/rewrite/Ew4.Web/Ew4.Web.csproj -c Release -r win-x64 --sel
 
 第一条命令按锁文件安装前端工具。发布时会编译 C# 项目、从浏览器源文件生成兼容版本，并把资源和启动器复制到 `source/build/windows/`。可把这个目录整体复制到另一台 Windows x64 电脑运行。
 
+## 修改 3D 画面
+
+可直接编辑 `rewrite/Ew4.Web/wwwroot/` 下的前端源文件。`glory.js` 控制视角和绘制，`terrain.js` 组织地形和部队，`infantry.js` 和 `skirmish.js` 控制步兵动作。兼容脚本由发布命令重新生成。启动后可以打开 `/cities.html`、`/infantry.html`、`/garrison.html` 和 `/flags.html` 查看效果。
+
 ## 验证
 
 在仓库根目录运行补给、生产和回合结算的回归检查。

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Ew4.Core;
 
 namespace Ew4.Legacy;
@@ -34,7 +33,7 @@ public sealed class SkillSettings
     public Dictionary<int, string> Names { get; } = [];
     public SkillSettings(SkillSetting[] rows)
     {
-        if (rows.Length > 40) throw new RuleViolation("legacy.skill_parameters", "Too many skill rows");
+        if (rows.Length > NativeSkillComposition.LegacySkillCount) throw new RuleViolation("legacy.skill_parameters", "Too many skill rows");
         var ids = new HashSet<int>();
         foreach (var row in rows)
         {

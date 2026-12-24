@@ -157,7 +157,7 @@ public static partial class WorldAi
         WorldProductionRules production, WorldTurnRules turns, bool delegated = false)
     {
         bool DelegatedSite(int cell) => !delegated || state.Theater is {} t && t.SectorAt(cell)!=t.Map.Nations[t.PlayerSeat].Home;
-        bool Unit(UnitState u) => !delegated || state.Theater?.Delegated(u)==true;
+        bool Unit(UnitState u) => (!delegated || state.Theater?.Delegated(u)==true) && !CampaignAiOrders.IsLocked(state,u);
         using var validationDiagnostic = RuleMetrics.Measure("ai.production.validate");
         var faction = WorldActions.Ready(state, state.Revision);
         ai.Validate(); production.Validate(); turns.Validate();
@@ -380,7 +380,8 @@ public static partial class WorldAi
                         if (!WorldUnitLayers.Enabled(state) && At(cell).Length >= state.Limits.UnitsPerCell)
                         {
                             foreach (var unit in At(cell).Where(u => u.Owner == faction.Id && u.RemainingMovement > 0 && u.Morale.Effective != -3
-                                && !production.HoldBehaviors.Contains(u.Behavior)))
+                                && !production.HoldBehaviors.Contains(u.Behavior) && !CampaignAiOrders.IsLocked(state,u)
+                                && CampaignAiOrders.Get(state,u.Id)?.Task != "defend"))
                             {
                                 var range = WorldActions.MovementRange(state, unit, ai.Movement);
                                 int? target = Neighbors(cell).Where(i => At(i).Length < state.Limits.UnitsPerCell && range.ContainsKey(i)

@@ -11,72 +11,69 @@ internal sealed class AiFoodBudget
     internal SupplyNetwork Network => Ledger.Net;
     internal readonly int ConsumptionFactor;
     private readonly Dictionary<int,long> available = new();
-    private readonly RegionalFood.Ledger? opening;
-    private readonly Dictionary<int,long> beforeMeals = new();
+    private readonly Dictionary<int,long>? opening, beforeMeals;
     internal AiFoodBudget(WorldState world, FactionState faction, WorldTurnRules? turns, UnitState? moving = null,
         IDictionary<string,long>? unpaidMeals = null, bool reserveFleetRelief = false)
     {
         Ledger = new(world,faction);
         bool over = WorldArmyCapacity.IsOverLimit(world,faction.Id);
         ConsumptionFactor = over ? 2 : 1;
+        // Recruitment only reads group totals, before income and before meals.
+        Dictionary<int,long> Totals() => Ledger.FundedGroups.ToDictionary(group => group, Ledger.Total);
+        if (moving == null && unpaidMeals == null) opening = Totals();
         if (turns != null) RegionalFood.CreditTurnIncome(world,faction,turns,Ledger,over);
-        if (moving == null && unpaidMeals == null)
-        {
-            opening = new(world,faction);
-            foreach (int group in Ledger.FundedGroups) beforeMeals[group] = Ledger.Total(group);
-        }
+        if (opening != null) beforeMeals = turns == null ? opening : Totals();
         var army = world.Units.Where(u => u.Owner == faction.Id && u.Id != moving?.Id)
             .OrderBy(u => u.Id,StringComparer.Ordinal).ToArray();
         foreach (var aircraft in army.Where(u => WorldUnitLayers.Air(world,u)))
             Ledger.Take(Network.Home,checked(RegionalFood.BaseNeed(aircraft)*ConsumptionFactor));
-        foreach (var unit in army.Where(u => RegionalFood.Carries(world,u)).OrderBy(u =>
-            RegionalFood.BaseNeed(u) == 0 ? decimal.MaxValue : (decimal)u.Rations/RegionalFood.BaseNeed(u)))
+        foreach (var (i,baseNeed) in RegionalFood.GroundMealQueue(world,army,Enumerable.Range(0,army.Length)))
         {
-            long unpaid = checked(RegionalFood.BaseNeed(unit)*ConsumptionFactor);
-            foreach (var route in Network.Routes(unit.Cell))
-            {
-                unpaid -= Ledger.Take(route.Group,unpaid);
-                if (unpaid == 0) break;
-            }
+            var unit = army[i];
+            long unpaid = RegionalFood.GroundBill(Ledger,unit.Cell,checked(baseNeed*ConsumptionFactor));
             if (unpaid > 0 && unpaidMeals != null) unpaidMeals[unit.Id] = unpaid;
         }
         if (reserveFleetRelief) RegionalFood.ReserveFleetRelief(world,faction.Id,Ledger,ConsumptionFactor);
     }
 
-    // Air and ground meals have already been reserved. Emergency ship meals draw next.
+    // A mission needs real cargo. National emergency payments never provision a voyage.
     internal long FleetLoadingStock(int port) => Ledger.Total(Ledger.Group(port));
+
+    internal decimal MealStock(int group) => (decimal)Ledger.Total(group) + RegionalFood.EmergencyStock(Ledger,group);
 
     internal long Available(int cell)
     {
         if (!available.TryGetValue(cell,out long food))
-            available[cell] = food = Network.Routes(cell).Select(r => r.Group).Distinct().Sum(Ledger.Total);
+            available[cell] = food = (long)Math.Min(long.MaxValue,
+                Network.Routes(cell).Select(r => r.Group).Distinct().Sum(MealStock));
         return food;
     }
 
     internal bool AttemptRecruit(int cell,long draw,AiRecruitRules rules)
     {
         int group = Ledger.Group(Network.StoreAt(cell));
-        long stock = opening!.Total(group);
-        long gross = beforeMeals.GetValueOrDefault(group);
+        long stock = opening!.GetValueOrDefault(group);
+        long gross = beforeMeals!.GetValueOrDefault(group);
         return AiProduction.AttemptRecruit(stock,Math.Max(0,gross-stock),gross-Ledger.Total(group),draw,rules);
     }
 
     internal bool CanRecruit(WorldState world, FactionState faction, RecruitmentOffer offer, int cell, long foodPrice, bool exempt)
     {
         long need = exempt ? 0 : checked(offer.Support.FoodConsumption * ConsumptionFactor);
-        var home = Ledger.Total(Network.Home);
-        if (foodPrice > home) return false;
+        // Recruitment prices are paid once from the national account. The initial
+        // packs and the two-meal sustainability check still use actual local stores.
+        if (foodPrice > faction.Resources.Food || foodPrice > Ledger.National) return false;
         if (need == 0) return true;
         if (WorldUnitLayers.Air(world,offer.Template!.Profile))
-            return faction.Shortage == 0 && (decimal)home - foodPrice >= 2m*need;
+            return faction.Shortage == 0 && Ledger.Total(Network.Home) >= 2m*need;
         int group = Ledger.Group(Network.StoreAt(cell));
-        long free = Ledger.Total(group) - (group == Network.Home ? foodPrice : 0);
+        long free = Ledger.Total(group);
         // A newly commissioned ship loads on subsequent port turns. The immediate budget
         // only needs the initial meals, as for a staggered land recruitment.
         if (offer.Template.Profile.Category == "naval") return Network.OpenPort(cell) && free>=2m*need;
 
         // Land recruitment draws its initial pack immediately from the recruiting store's own group.
-        long immediate = Math.Max(0,opening!.Total(group) - (group == Network.Home ? foodPrice : 0));
+        long immediate = opening!.GetValueOrDefault(group);
         var recruit=new UnitState {Combatant=offer.Template,Support=offer.Support,Veterancy=faction.Recruitment.GetValueOrDefault(offer.Id)?.Veterancy??"0"};
         long capacity=RegionalFood.Capacity(recruit,need,world.Cells[cell].Terrain.Sea);
         long pack = Math.Min(immediate,capacity);
@@ -125,7 +122,7 @@ internal sealed partial class AiSupplyRoute
             var sailor = Movement.AtOrigin(context.Actor,context.Cells[unit.Cell]) with {Category="naval",Transport=false};
             return Movement.DistancesFrom(map,context.Cells,unit.Cell,sailor,movement.Search);
         });
-        blocker = new(() => budget.Network.Obstruction(unit.Cell,group => budget.Ledger.Total(group) >= need));
+        blocker = new(() => budget.Network.Obstruction(unit.Cell,group => budget.MealStock(group) >= need));
         foreach (var f in world.Factions)
             if (f.Capital is {} cap && WorldDiplomacy.Hostile(world,unit.Owner,f.Id,rules.NeutralCamps)) urgent.Add(cap.Cell);
         if (faction.Capital is {} home && world.Units.Any(u => map.Distance(u.Cell,home.Cell) <= 2

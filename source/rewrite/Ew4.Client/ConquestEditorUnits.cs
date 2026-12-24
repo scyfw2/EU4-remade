@@ -104,6 +104,7 @@ public static partial class ConquestEditorEdits
             Objective = old?.Objective ?? false,
             Behavior = old?.Behavior ?? "default",
             RestoreBehavior = old?.RestoreBehavior ?? "default",
+            BehaviorExpiry = old?.BehaviorExpiry,
             Veterancy = old?.Veterancy ?? "0",
             Experience = old?.Experience ?? 0,
             Landing = old?.Landing, Morale = old?.Morale ?? new(),

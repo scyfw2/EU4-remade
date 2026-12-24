@@ -92,7 +92,8 @@
       this.portMarker = node("span", "diplomacy-port-marker");
       this.portMarker.setAttribute("aria-hidden", "true");
       this.modal.append(this.dialog, this.portMarker);
-      document.getElementById("play").append(this.entry, this.modal);
+      this.report = new ResourceReport(this);
+      document.getElementById("play").append(this.entry, this.report.entry, this.modal);
       this.modal.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -135,7 +136,8 @@
       }
       const presentation = this.api.presentation();
       if (!this.snapshot && presentation) this.style(presentation);
-      if (this.opened && (!enabled || s.dialogue || s.scenarioPopup)) {
+      this.report.sync(s);
+      if (this.opened && ((this.report.active ? this.report.entry.hidden : !enabled) || s.dialogue || s.scenarioPopup)) {
         this.close(false);
         return;
       }
@@ -153,6 +155,7 @@
       this.confirm.hidden = true;
       this.list.hidden = false;
       this.result.hidden = true;
+      this.report.reset();
     }
     async open() {
       if (this.opened || this.entry.disabled || this.entry.hidden) return;
@@ -176,8 +179,9 @@
     }
     close(resume = true) {
       if (this.submitting) return;
+      const entry = this.report.active ? this.report.entry : this.entry;
       this.reset();
-      if (!this.entry.hidden) this.entry.focus();
+      if (!entry.hidden) entry.focus();
       if (resume) this.api.resume();
     }
     back() {
@@ -214,7 +218,7 @@
       this.entryFace.style.setProperty("--diplomacy-entry-background", 'url("' + this.path(p.entryBackground) + '")');
       this.entryFace.firstElementChild.src = this.path(p.entryIcon);
       this.entry.title = this.entry.ariaLabel = p.title;
-      this.title.textContent = p.title;
+      if (!this.report.active) this.title.textContent = p.title;
       this.cancel.textContent = p.cancelText;
       this.submit.textContent = p.confirmText;
     }
@@ -496,6 +500,7 @@
       this.entryFace.style.width = this.entryFace.style.height = size + "px";
       this.entry.style.left = left + "px";
       this.entry.style.bottom = (rect ? innerHeight - rect.top + Math.max(4, ((p == null ? void 0 : p.entryGap) || 8) - (hit - size) / 2) : size + 12) + "px";
+      this.report.fit(size, hit, left, (p == null ? void 0 : p.entryGap) || 8);
       if (!this.opened || !p) return;
       const safeWidth = Number.parseFloat(rootStyle.getPropertyValue("--screen-safe-width")) || innerWidth, safeHeight = Number.parseFloat(rootStyle.getPropertyValue("--screen-safe-height")) || innerHeight;
       const preview = ((_a = this.pending) == null ? void 0 : _a.op) === "sign_transit" && this.pending.cell >= 0 && !this.confirm.hidden;
@@ -503,7 +508,7 @@
       if (preview) this.modal.dataset.portDock = wide ? "right" : "bottom";
       else delete this.modal.dataset.portDock;
       const width = preview && wide ? Math.floor(safeWidth / 2) - 12 : safeWidth - 16;
-      this.dialog.style.width = Math.min(p.width, Math.max(240, width)) + "px";
+      this.dialog.style.width = Math.min(this.report.active ? 820 : p.width, Math.max(240, width)) + "px";
       this.dialog.style.maxHeight = (preview && !wide ? Math.floor(safeHeight / 2) : safeHeight - 16) + "px";
       if (preview) {
         const target = this.api.locatePort(this.pending.cell, this.dialog.getBoundingClientRect(), wide);
@@ -511,6 +516,244 @@
         this.portMarker.style.left = target.x + "px";
         this.portMarker.style.top = target.y + "px";
       }
+    }
+  }
+  class ResourceReport {
+    constructor(panel) {
+      this.panel = panel;
+      this.entry = node("button", "diplomacy-entry resource-report-entry");
+      this.entry.type = "button";
+      this.entry.id = "open-resource-report";
+      this.entry.hidden = true;
+      this.entry.setAttribute("aria-haspopup", "dialog");
+      this.entry.setAttribute("aria-controls", "diplomacy-modal");
+      this.entry.title = this.entry.ariaLabel = "资源来源";
+      this.face = node("span", "diplomacy-entry-face");
+      const bars = node("span", "report-bars");
+      bars.setAttribute("aria-hidden", "true");
+      bars.append(node("i"), node("i"), node("i"));
+      this.face.append(bars);
+      this.entry.append(this.face);
+      this.entry.onclick = () => this.open();
+      this.body = node("section", "resource-report");
+      this.body.id = "resource-report";
+      this.body.hidden = true;
+      panel.dialog.append(this.body);
+      this.active = false;
+    }
+    sync(s) {
+      this.entry.hidden = !s || s.phase === "Finished" || !s.playerFaction || !!s.tutorialCheckpoint;
+      this.entry.disabled = this.panel.entry.disabled || !!(s == null ? void 0 : s.story) || !!(s == null ? void 0 : s.orderReaction);
+    }
+    fit(size, hit, left, gap) {
+      if (this.entry.hidden) return;
+      const base = this.panel.entry.style;
+      const above = parseFloat(base.bottom) + (this.panel.entry.hidden ? 0 : hit + Math.max(3, gap - (hit - size) / 2));
+      this.entry.style.width = this.entry.style.height = hit + "px";
+      this.entry.style.left = left + "px";
+      this.entry.style.bottom = above + "px";
+      this.face.style.width = this.face.style.height = size + "px";
+      this.face.style.setProperty("--diplomacy-entry-background", this.panel.entryFace.style.getPropertyValue("--diplomacy-entry-background"));
+    }
+    reset() {
+      var _a;
+      if (!this.active) return;
+      this.active = false;
+      this.data = null;
+      this.panel.dialog.removeAttribute("aria-busy");
+      this.panel.dialog.classList.remove("show-resource-report");
+      this.panel.title.textContent = ((_a = this.panel.presentation) == null ? void 0 : _a.title) || "外交";
+      this.body.hidden = true;
+      this.body.replaceChildren();
+    }
+    async open() {
+      const p = this.panel;
+      if (p.opened || this.entry.hidden || this.entry.disabled) return;
+      const serial = ++p.serial;
+      this.active = p.opened = true;
+      p.modal.hidden = this.body.hidden = false;
+      p.dialog.classList.add("show-resource-report");
+      p.title.textContent = "资源来源";
+      this.body.replaceChildren(node("div", "report-status", "正在统计…"));
+      p.dialog.setAttribute("aria-busy", "true");
+      p.fit();
+      p.closeButton.focus();
+      try {
+        await p.api.pause();
+        if (p.serial !== serial) return;
+        const data = await p.api.rpc("resource-sources", {});
+        if (p.serial !== serial) return;
+        if (!p.state || data.round !== p.state.round || data.revision != null && data.revision !== p.state.revision) throw new Error("战局已变化，请重新打开资源来源");
+        this.data = data;
+        this.render();
+      } catch (e) {
+        if (p.serial === serial) {
+          p.api.notice(e.message);
+          p.close();
+        }
+      } finally {
+        if (p.serial === serial) p.dialog.removeAttribute("aria-busy");
+      }
+    }
+    render() {
+      const p = this.panel, player = p.state.factions.find((f) => f.id === p.state.playerFaction);
+      const strip = node("div", "report-stock"), country = node("div", "report-owner");
+      country.append(p.icon(p.api.flag(player)), node("span", "", player.name), node("small", "", "第 " + this.data.round + " 回合"));
+      strip.append(country);
+      const main = node("div", "report-main");
+      main.tabIndex = 0;
+      const choose = (key) => {
+        for (const button of strip.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.dataset.stat === key));
+        this.show(main, key, "value");
+        main.scrollTop = 0;
+      };
+      for (const [key, label] of [["money", "现有金钱"], ["industry", "现有工业"], ["food", "国家粮储"]]) {
+        const tab = this.button(void 0, "report-stock-tab", () => choose(key));
+        tab.dataset.stat = key;
+        tab.append(p.icon("client/ui/image_ui_hd/marker_" + key + ".png"), node("span", "", label), node("b", "", this.format(this.data.resources[key].stock)));
+        strip.append(tab);
+      }
+      this.body.replaceChildren(strip, main);
+      choose("money");
+    }
+    site(row) {
+      const type = { city: "城市", industry: "工厂", stable: "马厩", farmland: "农田", port: "港口" }[row.kind] || row.kind || "其他";
+      const pos = row.cell >= 0 ? "(" + row.cell % this.panel.state.width + ", " + Math.floor(row.cell / this.panel.state.width) + ")" : "";
+      return { type, position: pos, label: row.name || [type, pos].join(" ").trim() };
+    }
+    show(main, key, metric) {
+      const data = this.data.resources[key], districts = key === "food" && this.data.regionalSupply !== false, rows = data.rows || [];
+      const summary = node("div", "report-summary");
+      const metrics = [["value", "上缴国库"], ["relief", "国家救济"], ["local", "地方产量"], ["delivered", "地方支出"], ["stored", "地方存粮"]];
+      if (districts) {
+        for (const [field, label] of metrics) {
+          const total = field === "value" ? data.income : field === "relief" ? data.spent : rows.reduce((acc, r) => acc + (r[field] || 0), 0);
+          const pick = this.button(void 0, "report-metric", () => {
+            this.show(main, key, field);
+            main.querySelector('[data-field="' + field + '"]').focus();
+          });
+          pick.dataset.field = field;
+          pick.setAttribute("aria-pressed", String(field === metric));
+          pick.append(node("span", "", label), node("b", "", this.format(total)));
+          summary.append(pick);
+        }
+      }
+      const caption = districts ? metrics.find(([key2]) => metric === key2)[1] : "预计收入";
+      const note = districts ? this.data.round === 1 ? "第 1 回合尚未结算产粮。国家粮、地方存粮和部队口粮分别计算。" : "上缴、救济、产量和支出为本回合实绩，存粮为当前余量。" : key === "food" ? "下回合预计产粮 " + this.format(data.income) + "，部队预计消耗 " + this.format(data.spent) + "。" : "按现有据点与加成估算下回合收入。";
+      const list = rows.map((r) => ({ ...r, ...this.site(r), amount: r[metric] || 0 })).filter((r) => r.amount > 0 || districts).sort((a, b) => b.amount - a.amount || a.cell - b.cell);
+      const sum = list.reduce((n, row) => n + row.amount, 0);
+      const groups = [];
+      for (const r of list) {
+        if (!r.amount) continue;
+        const i = Math.min(groups.length, 5);
+        if (!groups[i]) groups.push({ name: i === 5 ? "其余据点" : r.label, value: 0 });
+        groups[i].value += r.amount;
+        r.group = i;
+      }
+      const grid = node("div", "report-columns"), details = node("section", "report-details");
+      const tools = node("div", "report-tools"), filter = node("input", "report-filter");
+      filter.type = "search";
+      filter.placeholder = "搜索地名或建筑";
+      filter.setAttribute("aria-label", "搜索地名或建筑");
+      const count = node("span", "report-count");
+      tools.append(count, filter);
+      const ledger = node("div", "report-list");
+      ledger.tabIndex = 0;
+      ledger.setAttribute("aria-label", caption + "明细");
+      let group = null;
+      const draw = () => {
+        const query = filter.value.trim().toLowerCase();
+        const shown = list.filter((r) => (group === null || r.group === group) && (!query || (r.label + " " + r.type + " " + r.position).toLowerCase().includes(query)));
+        count.textContent = "明细 · " + shown.length + " 项";
+        ledger.replaceChildren();
+        ledger.scrollTop = 0;
+        if (!shown.length) {
+          ledger.append(node("p", "report-status", list.length ? "没有匹配的据点" : "暂无来源"));
+          return;
+        }
+        for (const r of shown) {
+          const line = node("div", "report-line"), place = node("div", "report-place");
+          const hint = [r.name ? r.type : "", r.level > 0 ? r.level + "级" : "", r.name ? r.position : "", districts && r.cell >= 0 && r.connected != null ? r.connected ? "通往首都" : "与首都隔离" : ""].filter(Boolean);
+          place.append(node("b", "", r.label), node("small", "", hint.join(" · ")));
+          const share = sum ? r.amount / sum : 0;
+          const bar = node("span", "report-bar"), fill = node("i");
+          fill.style.width = 100 * share + "%";
+          if (groups[r.group]) fill.style.backgroundColor = groups[r.group].color;
+          bar.append(fill);
+          line.append(place, bar, node("b", "report-value", this.format(r.amount)), node("span", "report-share", this.percent(share)));
+          ledger.append(line);
+        }
+      };
+      filter.oninput = draw;
+      const chart = this.breakdown(groups, caption, (id) => {
+        group = id;
+        filter.value = "";
+        draw();
+      });
+      details.append(tools, ledger);
+      grid.append(chart, details);
+      draw();
+      main.replaceChildren();
+      if (districts) main.append(summary);
+      main.append(grid, node("p", "report-footnote", note));
+    }
+    button(text, cls, activate) {
+      const b = node("button", cls, text);
+      b.type = "button";
+      b.onclick = activate;
+      return b;
+    }
+    breakdown(groups, caption, detail) {
+      const sum = groups.reduce((s, g) => s + g.value, 0);
+      const chart = node("div", "report-chart"), legend = node("div", "report-legend");
+      const colors = ["#b47526", "#3f7579", "#a14b38", "#627e43", "#58628a", "#875476", "#7e7462"];
+      const pie = node("div", "report-ring"), center = node("div", "report-total");
+      center.append(node("span", "", caption), node("b", "", this.format(sum)));
+      pie.append(center);
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 120 120");
+      svg.setAttribute("aria-hidden", "true");
+      let offset = 0;
+      groups.forEach(({ name, value }, i) => {
+        const share = sum ? value / sum : 0, color = colors[i % colors.length];
+        groups[i].color = color;
+        if (share) {
+          const c = document.createElementNS(svg.namespaceURI, "circle"), length = 2 * Math.PI * 50;
+          for (const [attr, val] of Object.entries({
+            cx: 60,
+            cy: 60,
+            r: 50,
+            fill: "none",
+            stroke: color,
+            "stroke-width": 16,
+            "stroke-dasharray": share * length + " " + length,
+            "stroke-dashoffset": -length * offset,
+            transform: "rotate(-90 60 60)"
+          })) c.setAttribute(attr, val);
+          svg.append(c);
+          offset += share;
+        }
+        const row = this.button(void 0, "report-slice", () => {
+          const shown = row.getAttribute("aria-pressed") === "true";
+          for (const other of legend.children) other.setAttribute("aria-pressed", String(!shown && other === row));
+          detail(shown ? null : i);
+        });
+        row.setAttribute("aria-pressed", "false");
+        row.style.setProperty("--ink", color);
+        row.title = "筛选" + name + "明细";
+        row.append(node("span", "", name), node("b", "", this.format(value)), node("small", "", this.percent(share)));
+        legend.append(row);
+      });
+      if (!groups.length) legend.append(node("span", "report-no-source", "暂无来源"));
+      pie.prepend(svg);
+      chart.append(pie, legend);
+      return chart;
+    }
+    format(n) {
+      return Number(n).toLocaleString("zh-CN");
+    }
+    percent(share) {
+      return share > 0 && share < 1e-3 ? "<0.1%" : Number((share * 100).toFixed(1)) + "%";
     }
   }
   root.Ew4Diplomacy = { Panel };

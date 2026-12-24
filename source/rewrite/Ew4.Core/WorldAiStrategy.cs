@@ -49,6 +49,15 @@ public static partial class WorldAi
         var unit = PlanningScope.Queries(state) is { } prepared ? prepared.Units.GetValueOrDefault(unitId)
             : state.Units.SingleOrDefault(u => u.Id == unitId);
         if (unit == null || unit.Owner != faction.Id) throw new RuleViolation("ai.unit", "Unknown active faction unit");
+        var campaignOrder = CampaignAiOrders.Get(state,unit.Id);
+        if (campaignOrder?.Locked(state.Round) == true)
+            return new(state.Revision,unitId,state.AiRandomState,state.AiRandomState,[]);
+        if (campaignOrder?.Task == "defend")
+        {
+            supply ??= AiSupplyRoute.For(state,unit,rules);
+            var approach = CampaignDirection.Approach(state,unit,rules,supply,campaignOrder,null);
+            return new(state.Revision,unitId,state.AiRandomState,state.AiRandomState,approach == null ? [] : [approach]);
+        }
         if (rules.DefendOrders.TryGetValue(unit.Id, out var defend)) return DefendCandidates(state, unit, defend, rules);
         if (!rules.Strategy.Behaviors.TryGetValue(unit.Behavior, out var behavior))
             throw new RuleViolation("ai.strategy_behavior", "Unmapped strategic behavior");
@@ -57,6 +66,7 @@ public static partial class WorldAi
         if (unit.RemainingMovement < 1 || unit.Combatant.Profile.Movement < 1 || unit.Morale.Effective == -3 || behavior.Weight == AiStrategyBehavior.Zero)
             return new(state.Revision, unitId, state.AiRandomState, random.State, result);
         supply ??= AiSupplyRoute.For(state,unit,rules);
+        var heading = CampaignDirection.For(state,unit);
         var map = new HexMap(state.Width, state.Height);
         bool layered = WorldUnitLayers.Enabled(state), air = WorldUnitLayers.Air(state, unit);
         var queries = PlanningScope.Queries(state);
@@ -145,7 +155,8 @@ public static partial class WorldAi
                 {
                     var forecast=supply?.Capture(goal.Cell) ?? default;
                     return AiStrategy.Weight(strategyUnit,goal.Facts,map.Distance(unit.Cell,goal.Cell),rules.Strategy.Scoring)
-                        + forecast.Priority + forecast.StepFood(supply?.VoyageGoal(goal.Cell) ?? 0) + (goal.Cell==lostCapital ? recovery : 0);
+                        + forecast.Priority + forecast.StepFood(supply?.VoyageGoal(goal.Cell) ?? 0) + (goal.Cell==lostCapital ? recovery : 0)
+                        + (heading?.Bias(goal.Cell) ?? 0);
                 }
                 foreach (var goal in goals.OrderByDescending(GoalValue)
                     .ThenBy(g => map.Distance(unit.Cell, g.Cell)).ThenBy(g => g.Cell))
@@ -233,6 +244,28 @@ public static partial class WorldAi
                     weight = Math.Max(0, weight);
                     weight = AiStrategy.ApplyBehavior(weight, behavior.Weight, random.Next(AiStrategy.RandomBound(weight, behavior.Weight)));
                     weight = checked(weight + priority + capture.StepFood(FoodAdjustment(destination)) - (supply?.ReembarkPenalty(destination) ?? 0));
+                    if (heading != null && weight > 0 && FoodAdjustment(destination) >= 0)
+                    {
+                        long bias = heading.Bias(goal.Cell);
+                        // Discourage walking back towards a distant objective on the opposite
+                        // side. Leave direct captures and detours towards the heading intact.
+                        if (bias < 0 && map.Distance(destination, goal.Cell) > 1)
+                        {
+                            long stepBias = Math.Min(0, heading.Bias(destination));
+                            // A distant, recently lost objective can outweigh the entire march
+                            // even at full supply. A strong heading discounts that detour,
+                            // leaving capital recovery, local combat and relief untouched.
+                            if (campaignOrder?.Strength == 3 && stepBias < 0 && goal.Cell != lostCapital
+                                && FoodAdjustment(destination) == 0 && !unit.Transport && !strategyUnit.Naval
+                                && (!state.RegionalSupply || unit.Rations >= 3L * RegionalFood.Daily(state,unit)))
+                            {
+                                weight /= 2;
+                                bias += stepBias;
+                            }
+                            else if (priority <= 0) bias += stepBias;
+                        }
+                        weight = checked(weight + bias);
+                    }
                     if (weight > 0)
                     {
                         result.Add(new(new(state.Revision, unitId, destination, goal.Cell, purchase), weight));
@@ -242,6 +275,8 @@ public static partial class WorldAi
                 }
             }
         }
+        if (heading != null && CampaignDirection.Approach(state,unit,rules,supply,campaignOrder!,heading) is { } march)
+            result.Add(march);
         return new(state.Revision, unitId, state.AiRandomState, random.State, result.ToArray());
     }
 

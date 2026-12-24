@@ -28,6 +28,7 @@ public sealed record UnitRefreshInput
     public int Shortage { get; init; }
     public bool Logistics { get; init; }
     public bool Leadership { get; init; }
+    public bool FlagBearer { get; init; }
     public int ConstructionTurns { get; init; }
     public string Behavior { get; init; } = "default";
     public string RestoreBehavior { get; init; } = "default";
@@ -53,7 +54,7 @@ public static class UnitLifecycle
         int health = Math.Min(maximum, Math.Max(rules.MinimumLivingHealth, (int)((long)input.Health * maximum / input.MaximumHealth)));
         int duration = Math.Max(0, input.Morale.Duration - 1);
         int baseline = input.Morale.Duration == 1 ? 0 : input.Morale.Baseline;
-        int morale = TurnEconomy.Morale(baseline, duration, input.LocalPenalty, input.Shortage, input.Logistics, input.Leadership, input.HungerPenalty);
+        int morale = TurnEconomy.Morale(baseline, duration, input.LocalPenalty, input.Shortage, input.Logistics, input.Leadership, input.HungerPenalty, input.FlagBearer);
         bool restore = input.BehaviorExpiry.HasValue && (rules.RestoreBehaviorAfterMissedRound
             ? input.Round >= input.BehaviorExpiry.Value : input.Round == input.BehaviorExpiry.Value);
         return new(health, maximum, checked(input.BaseMovement + (input.BaseMovement > 0 ? input.MovementBonus : 0)),

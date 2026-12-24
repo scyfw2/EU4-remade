@@ -129,7 +129,7 @@ public sealed partial class RuleEventBus
             int effective = TurnEconomy.Morale(morale.Baseline, morale.Duration, target.LocalPenalty,
                 world.Factions.Single(f => f.Id == target.Owner).Shortage,
                 target.IgnoresShortageMorale,
-                target.Combatant.Has(Ew4Combat.Skill(3)), target.HungerPenalty);
+                target.Combatant.Has(Ew4Combat.Skill(3)), target.HungerPenalty, target.HasFlagBearer);
             return world with { Units = world.Units.Select(u => u.Id != target.Id ? u : u with {
                 Morale = morale with { Effective = effective }, Combatant = u.Combatant with { Morale = effective } }).ToArray() };
         }

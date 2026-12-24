@@ -44,7 +44,12 @@
       layout.get('text_roundnum').style.height='32px';layout.text('text_roundnum',summary.round,{size:21});
       const intro=state.stageIntro,campaign=this.api.campaign(state.scenario);
       for(const id of ['image_star','text_roundmin','text_roundmax'])layout.hide(id,!campaign);
-      if(campaign){layout.text('text_roundmin',intro?.highestRatingRound??'');layout.text('text_roundmax',intro?.minimumRatingRound??'');}
+      if(campaign){
+        // Custom openings store the round limit first and the five-star cutoff second.
+        const custom=/^campaign7_/.test(state.scenario)||state.customScenario?.startsWith('custom-campaign-');
+        layout.text('text_roundmin',(custom?intro?.minimumRatingRound:intro?.highestRatingRound)??'');
+        layout.text('text_roundmax',(custom?intro?.highestRatingRound:intro?.minimumRatingRound)??'');
+      }
       else{
         for(const id of ['text_round','text_roundnum'])layout.get(id).style.width='97px';
         layout.text('text_round',this.api.manifest.strings.text_round);

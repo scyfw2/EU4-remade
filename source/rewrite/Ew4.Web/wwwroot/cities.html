@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%225%22%20fill%3D%22%23183137%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%2210%22%20fill%3D%22none%22%20stroke%3D%22%23c09759%22%20stroke-width%3D%221.6%22%2F%3E%3Cpath%20fill%3D%22%23f2d497%22%20d%3D%22M16%201l3%2012%2012%203-12%203-3%2012-3-12-12-3%2012-3z%22%2F%3E%3C%2Fsvg%3E">
+<title>名城图鉴 · 荣耀之战</title>
+<style>
+*{box-sizing:border-box}
+:root{--gold:#ecd49a;--ink:#192e35;--paper:#f2e9d6;--serif:Georgia,"Songti SC","Noto Serif CJK SC",SimSun,serif}
+body{margin:0;color:var(--ink);background:var(--paper);display:flex;height:100vh;height:100dvh;overflow:hidden;font:14px "Microsoft YaHei",sans-serif}
+aside{width:clamp(226px,20vw,324px);color:#f3eee1;background:linear-gradient(145deg,#233b41,#11252b);display:flex;flex-direction:column;padding:clamp(20px,4vh,52px) 22px 18px;z-index:2;box-shadow:0 4px 24px #36230a26}
+header{display:flex;align-items:center;gap:14px;margin:0 0 22px 6px}
+header svg{width:44px;stroke:#e9c77a;fill:none}
+h1,h2{font:600 26px var(--serif);margin:0;letter-spacing:.12em}
+small{font:11px Georgia,serif;color:#b58f52;letter-spacing:.18em}
+header small{color:#d2b37c;display:block;margin-top:6px}
+nav{border-block:1px solid #dfce9a47;padding:12px 0;display:flex;flex-direction:column;overflow:auto;flex:auto;scrollbar-width:thin}
+button{cursor:pointer;color:inherit;background:none;border:0;font:inherit}
+nav button{flex:1 0 35px;display:flex;align-items:center;gap:16px;font-size:15px;letter-spacing:.1em;border-left:2px solid transparent;padding-left:12px;max-height:65px;text-align:left;color:#e1e5df}
+nav span{font:italic 16px Georgia;color:#a2aca9}
+nav button:hover{background:#f1e2b513}
+nav button[aria-pressed=true]{color:var(--gold);border-color:#deb86d;background:linear-gradient(90deg,#cdae6d36,#cdae6d0c)}
+nav button[aria-pressed=true] span{color:inherit}
+nav button[aria-pressed=true]:after{content:"◆";margin-left:auto;font-size:9px;margin-right:8px}
+aside footer a{color:inherit;text-decoration:none}aside footer a:hover{color:var(--gold)}
+aside footer{color:#a6b6b5;font:14px var(--serif);padding:19px 8px 4px;letter-spacing:.22em}
+main{position:relative;flex:1;min-width:0;background:radial-gradient(ellipse at 46% 40%,#fcf8eb,#f0e9d9 66%,#e3d8be)}
+main:after{content:"";position:absolute;inset:12px;border:1px solid #a9905d5c;pointer-events:none}
+section{position:absolute;top:clamp(27px,5vh,64px);left:5%;pointer-events:none}
+h2{font-size:clamp(29px,3.3vw,50px);letter-spacing:.07em}
+#roman{font:italic 23px var(--serif);letter-spacing:0;margin-left:16px;color:#9b743a;white-space:nowrap;display:inline-block}
+#landmarks{color:#60563f;letter-spacing:.06em;margin:9px 0}
+canvas{cursor:grab;display:block;width:100%;height:100%;touch-action:none;outline-offset:-15px}
+canvas:active{cursor:grabbing}
+.tools{display:flex;position:absolute;align-items:center;gap:4px;right:4%;bottom:30px;padding:5px;background:#fcf8eee6;border:1px solid #ab89546e;box-shadow:0 4px 12px #7c591619;border-radius:6px}
+.tools button{height:38px;min-width:38px;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:6px}
+.tools button:hover{background:#d6cbb258}
+.tools button[aria-pressed=true]{background:var(--ink);color:#eee3c2}
+.tools svg{width:19px;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.6}
+.tools i{height:18px;width:1px;background:#b9ab8d;margin:0 5px}
+.hint{position:absolute;left:5%;bottom:44px;font-size:13px;letter-spacing:.05em;color:#6b604d;pointer-events:none}
+@media(max-width:930px){.hint{display:none}}
+@media(max-width:760px){
+ body{flex-direction:column}aside{width:100%;padding:8px 10px;flex:none}header{margin:2px 0 9px 8px;gap:6px}header svg{width:25px}h1{font-size:19px}header small{display:inline-block;margin:0 0 0 12px}header div{display:flex;align-items:center}nav{flex-direction:row;padding:4px 0;border-bottom:none}nav button{flex:none;padding:0 12px;font-size:14px;border-left:none;border-bottom:2px solid transparent}nav span,aside footer,nav button[aria-pressed=true]:after{display:none}#roman{font-size:17px;margin-left:7px}section{left:7%;top:28px}#landmarks{font-size:13px}.tools{right:50%;transform:translateX(50%);white-space:nowrap}
+}
+@media(max-height:540px){.hint,aside footer{display:none}section{top:18px}h2{font-size:22px}#landmarks{font-size:12px;margin-top:3px}.tools{bottom:14px}}
+</style>
+<aside>
+<header>
+<svg viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="18"/><circle cx="25" cy="25" r="16" stroke-dasharray="1 3"/><path d="M25 2l4 19 19 4-19 4-4 19-4-19-19-4 19-4z"/><path d="M25 2v23l4-4zm-4 19L2 25h23zm4 4v23l-4-19zm0 0h23l-19 4z" fill="#dec187"/></svg>
+<div><h1>名城图鉴</h1><small>ATLAS OF CITIES</small></div>
+</header>
+<nav aria-label="城市"></nav>
+<footer><a href="infantry.html">步兵图鉴 ↗</a></footer>
+</aside>
+<main>
+<canvas aria-label="城市模型，拖动旋转，滚轮缩放" tabindex="0"></canvas>
+<section aria-live="polite"><h2><span id="city"></span><span id="roman"></span></h2><p id="landmarks"></p></section>
+<div class="hint">拖动旋转　·　右键平移　·　滚轮缩放　·　← → 切换城市</div>
+<div class="tools">
+<button id="orbit" aria-pressed="false" title="自动旋转"><svg viewBox="0 0 24 24"><path d="M8 9l1 4-5-1M9 13C-1 6 16 3 21 11c3 5-5 10-13 7"/></svg>环视</button><i></i>
+<button id="minus" aria-label="缩小" title="缩小"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button>
+<button id="plus" aria-label="放大" title="放大"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
+<button id="reset" aria-label="重置视角" title="重置视角"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg></button>
+</div>
+</main>
+<script src="three.min.js?v=51"></script>
+<script src="atlas.js?v=51"></script>
+<script src="asian-cities.js?v=51"></script>
+<script src="asian-flags.js?v=51"></script>
+<script src="capitals-orient.js?v=51"></script>
+<script src="capitals-indies.js?v=51"></script>
+<script src="capitals-rivers.js?v=51"></script>
+<script src="capitals-central.js?v=51"></script>
+<script src="capitals-east.js?v=51"></script>
+<script src="capitals-north.js?v=51"></script>
+<script src="capitals-south.js?v=51"></script>
+<script src="architecture.js?v=51"></script>
+<script src="watch-foot.js?v=51"></script>
+<script src="roof-post.js?v=51"></script>
+<script>
+'use strict';
+const cities=[
+ ['fr',2158,'巴黎','Paris','凯旋门 · 荣军院'],
+ ['gb',1601,'伦敦','London','威斯敏斯特宫 · 圣保罗大教堂'],
+ ['common',1609,'阿姆斯特丹','Amsterdam','运河吊桥 · 风车 · 城堡'],
+ ['pu',1620,'柏林','Berlin','勃兰登堡门 · 法兰西大教堂'],
+ ['au',2491,'维也纳','Vienna','美泉宫 · 圣斯蒂芬大教堂'],
+ ['ru',778,'莫斯科','Moscow','圣瓦西里大教堂 · 斯帕斯基塔'],
+ ['es',3409,'马德里','Madrid','阿尔卡拉门 · 马德里王宫'],
+ ['it',3434,'罗马','Rome','斗兽场 · 圣彼得大教堂'],
+ ['tk',3457,'伊斯坦布尔','Istanbul','蓝色清真寺 · 加拉塔塔'],
+ ['eg',934,'开罗','Cairo','金字塔群 · 马穆鲁克式清真寺'],
+ ['us',2231,'华盛顿','Washington','国会大厦 · 白宫'],
+ ['ca',621,'渥太华','Ottawa','国会山 · 丽都运河']
+];
+for(const {id,seed,zh,en,detail} of GloryAsia.list)cities.push([id,seed,zh,en,detail]);
+const $=s=>document.querySelector(s),canvas=$('canvas'),nav=$('nav'),T=THREE;
+const scene=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.1,400);
+const r=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
+r.shadowMap.enabled=true;
+r.shadowMap.type=T.PCFSoftShadowMap;
+r.shadowMap.autoUpdate=false;
+const sun=new T.DirectionalLight(0xffedcf,2.73);
+sun.position.set(-82,96,38);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.normalBias=.048;
+Object.assign(sun.shadow.camera,{left:-47,right:47,top:47,bottom:-47,near:3,far:245});
+sun.shadow.camera.updateProjectionMatrix();
+scene.add(sun,new T.HemisphereLight(0xd8eaff,0xf8dec9,1.35));
+function plinth(y,h,rad,color){
+ const mesh=new T.Mesh(new T.CylinderGeometry(rad,rad+.12,h,140),new T.MeshLambertMaterial({color}));
+ mesh.position.y=y-h/2;mesh.receiveShadow=true;mesh.castShadow=true;scene.add(mesh);
+}
+plinth(-.05,1.02,32.8,0x989160);
+plinth(-1.07,.39,33.06,0xcbaa6a);
+plinth(-1.46,1.67,33.05,0x49372e);
+plinth(-3.13,.32,33.28,0xb28a51);
+const floor=new T.Mesh(new T.PlaneGeometry(500,500),new T.ShadowMaterial({opacity:.135}));
+floor.rotation.x=-Math.PI/2;floor.position.y=-3.48;floor.receiveShadow=true;scene.add(floor);
+let model,idx=0,yaw,pitch,zoom,panX,panY,auto=false,frame=0,previous=0;
+function refresh(){if(!frame)frame=requestAnimationFrame(render)}
+function render(now){
+ frame=0;
+ if(auto){yaw+=Math.min(45,now-previous)*.00021;refresh()}
+ previous=now;
+ const w=canvas.clientWidth,h=canvas.clientHeight,span=Math.max(74,68*w/h)/zoom;
+ cam.left=panX-span/2;cam.right=panX+span/2;cam.top=panY+span*h/w/2;cam.bottom=panY-span*h/w/2;
+ const a=150*Math.cos(pitch);
+ cam.position.set(a*Math.sin(yaw),5.4+150*Math.sin(pitch),a*Math.cos(yaw));
+ cam.lookAt(0,5.4,0);cam.updateProjectionMatrix();r.render(scene,cam);
+}
+function reset(){yaw=-.26;pitch=.685;zoom=1;panX=panY=0;refresh()}
+function show(i){
+ idx=(i+cities.length)%cities.length;
+ const [code,seed,name,latin,sites]=cities[idx];
+ if(/^https?:$/.test(location.protocol)&&location.hash!=='#'+code)history.replaceState(null,'','#'+code);
+ if(model){
+   scene.remove(model);
+   model.traverse(m=>{if(m.isMesh){m.geometry.dispose();m.material.dispose()}});
+ }
+ model=GloryArchitecture.build(T,'city',7,seed,code,'capital_'+code+'.png');
+ model.traverse(m=>{if(m.isMesh)m.material.side=T.DoubleSide});
+ GloryRoofPost.display(T,model,code);
+ scene.add(model);r.shadowMap.needsUpdate=true;
+ $('#city').textContent=name;$('#roman').textContent=latin;$('#landmarks').textContent=sites;
+ Array.from(nav.children).forEach((b,j)=>b.setAttribute('aria-pressed',idx===j));
+ nav.children[idx].scrollIntoView({block:'nearest',inline:'nearest'});
+ reset();
+}
+cities.forEach((c,i)=>{
+ const b=document.createElement('button');b.innerHTML='<span>'+String(i+1).padStart(2,'0')+'</span>'+c[2];
+ b.onclick=()=>show(i);nav.append(b);
+});
+function resize(){
+ r.setPixelRatio(Math.min(devicePixelRatio,2));r.setSize(canvas.clientWidth,canvas.clientHeight,false);refresh();
+}
+function spin(v){auto=v;$('#orbit').setAttribute('aria-pressed',v);refresh()}
+function scale(k){zoom=Math.min(4,Math.max(.66,zoom*k));refresh()}
+$('#orbit').onclick=()=>spin(!auto);
+$('#minus').onclick=()=>scale(1/1.18);
+$('#plus').onclick=()=>scale(1.18);
+$('#reset').onclick=()=>{spin(false);reset()};
+document.addEventListener('keydown',e=>{
+ if(e.key==='ArrowLeft')show(idx-1);
+ if(e.key==='ArrowRight')show(idx+1);
+ if(e.key==='Home')$('#reset').click();
+});
+canvas.addEventListener('wheel',e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.0012))},{passive:false});
+const pointers=new Map();
+function distance(){const [a,b]=pointers.values();return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)}
+canvas.oncontextmenu=e=>e.preventDefault();
+canvas.onpointerdown=e=>{spin(false);canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e)};
+canvas.onlostpointercapture=canvas.onpointercancel=e=>pointers.delete(e.pointerId);
+canvas.onpointermove=e=>{
+ const last=pointers.get(e.pointerId);if(!last)return;
+ const d=pointers.size===2?distance():0;
+ pointers.set(e.pointerId,e);
+ if(d)scale(distance()/d);
+ if(d||e.buttons===2||e.shiftKey){
+   const step=(cam.right-cam.left)/canvas.clientWidth/(d?2:1);
+   panX=Math.max(-27,Math.min(27,panX-(e.clientX-last.clientX)*step));
+   panY=Math.max(-27,Math.min(27,panY+(e.clientY-last.clientY)*step));
+   refresh();return;
+ }
+ yaw-=(e.clientX-last.clientX)*.009;
+ pitch=Math.max(.13,Math.min(1.5,pitch+(e.clientY-last.clientY)*.008));
+ refresh();
+};
+new ResizeObserver(resize).observe(canvas);
+window.addEventListener('standardready',refresh);
+resize();
+function openCity(){
+ const requested=cities.findIndex(c=>c[0]===location.hash.slice(1));
+ show(requested<0?0:requested);
+}
+window.addEventListener('hashchange',openCity);
+openCity();
+</script>
+</html>

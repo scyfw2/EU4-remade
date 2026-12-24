@@ -95,4 +95,11 @@
 	<battle name="multiplay 4" file="multiplay4.btl" map="1" hide="0" centerx="460" centery="212" age="" agex="544" agey="470" countries="fra,gbr"/>
 	<battle name="multiplay 5" file="multiplay5.btl" map="1" hide="0" centerx="140" centery="252" age="" agex="544" agey="470" countries="gbr,usa"/>
 	<battle name="multiplay 6" file="multiplay6.btl" map="1" hide="0" centerx="640" centery="320" age="" agex="544" agey="470" countries="aus,tur"/>
+	<battle name="7 zone 1" file="campaign7_01.btl" map="1" hide="0" commander="RegionalLouisFerdinand" centerx="473" centery="235" age="1792" agex="507" agey="254" />
+	<battle name="7 zone 2" file="campaign7_02.btl" map="1" hide="0" commander="Bulow" centerx="504" centery="231" age="1793" agex="538" agey="250" />
+	<battle name="7 zone 3" file="campaign7_03.btl" map="1" hide="0" commander="RegionalLouisFerdinand" centerx="509" centery="229" age="1793" agex="543" agey="248" />
+	<battle name="7 zone 4" file="campaign7_04.btl" map="1" hide="0" commander="Blucher" centerx="505" centery="245" age="1794" agex="539" agey="264" />
+	<battle name="7 zone 5" file="campaign7_05.btl" map="1" hide="0" commander="RegionalLouisFerdinand" centerx="513" centery="238" age="1794" agex="547" agey="257" />
+	<battle name="7 zone 6" file="campaign7_06.btl" map="1" hide="0" commander="RegionalLouisFerdinand" centerx="541" centery="225" age="1806" agex="575" agey="244" />
+	<battle name="7 zone 7" file="campaign7_07.btl" map="1" hide="0" commander="RegionalPrinceAugust" centerx="552" centery="218" age="1806" agex="586" agey="237" />
 </battlelist>

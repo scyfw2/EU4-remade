@@ -396,12 +396,6 @@ public static partial class PlayerAi
         return change with { State = next };
     }
 
-    private static WorldAiCommand? GoalMove(WorldState world, UnitState unit, int goal, WorldAiRules ai, HashSet<int>? allowed = null)
-    {
-        WorldAiCommand? result = null;
-        foreach (var command in GoalMoveSequence(world, unit, goal, ai, allowed)) result = command;
-        return result;
-    }
     internal static IEnumerable<WorldAiCommand?> GoalMoveSequence(WorldState world, UnitState unit, int goal, WorldAiRules ai, HashSet<int>? allowed = null)
     {
         if (unit.RemainingMovement < 1 || unit.Combatant.Profile.Category == "fort" || !world.Cells[goal].Terrain.Active) yield break;

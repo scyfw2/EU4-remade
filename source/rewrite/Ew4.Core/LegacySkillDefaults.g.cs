@@ -39,6 +39,7 @@ public sealed partial class LegacySkillParameters
         skills.Add("ew4.skill.37", Values(("gain", 1), ("maximum", 5)));
         skills.Add("ew4.skill.38", Values(("gain", 1), ("maximum", 5)));
         skills.Add("ew4.skill.39", Values(("gain", 1), ("maximum", 5)));
+        skills.Add("ew4.skill.40", Values(("gain", 1), ("maximum", 5)));
         return new(skills);
     }
 }

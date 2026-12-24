@@ -136,6 +136,7 @@ public sealed record UnitState
     public int? HungerPenalty { get; init; }
     public bool SupervisedFort { get; init; }
     public bool SuppliedAtTurnStart { get; init; }
+    internal bool HasFlagBearer => CommanderId != null && Combatant.TrainedSkill(0);
     internal bool IgnoresShortageMorale => SuppliedAtTurnStart || !HungerPenalty.HasValue && (Support.Logistics || Combatant.FoodExempt || Combatant.Has(Ew4Combat.Skill(22)));
     public bool ForceRecovery { get; init; }
     public int LocalPenalty { get; init; }
@@ -176,7 +177,7 @@ public sealed record CommanderRuntime
     public int MaximumTrainingLevel { get; init; }
 }
 
-public enum TriggerKind { Round, UnitDestroyed, CellCaptured }
+public enum TriggerKind { Round, UnitDestroyed, CellCaptured, Victory }
 public enum EventEffectKind { None, SetMorale, EnvironmentSpread }
 public enum EventFactionTarget { Explicit, PreviousOwner, NewOwner }
 public sealed record ScenarioEventRule
@@ -200,6 +201,11 @@ public sealed record ScenarioEvent
     public IReadOnlyList<ScenarioEventRule> Rules { get; init; } = Array.Empty<ScenarioEventRule>();
     public string? DialogueId { get; init; }
 }
+
+// Only edited campaigns carry their own dialogue catalogue. Lines are immutable,
+// while the event rules and fired/queued IDs use the normal scenario timeline.
+public sealed record CampaignBriefing(int? Commander, string Text);
+public sealed record CampaignDialogueText(int Commander, string Text, bool Left, string? Source);
 
 public sealed record WorldState
 {
@@ -255,6 +261,11 @@ public sealed record WorldState
     public IReadOnlyList<string> RetiredScenarioUnits { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> SpawnedScenarioUnits { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> TriggeredEvents { get; init; } = Array.Empty<string>();
+    public CampaignBriefing? CampaignBriefing { get; init; }
+    public IReadOnlyDictionary<string, CampaignDialogueText>? CampaignDialogues { get; init; }
+    public IReadOnlyDictionary<string, CampaignAiOrder>? CampaignOrders { get; init; }
+    public IReadOnlyList<CampaignAiEvent>? CampaignAiEvents { get; init; }
+    public IReadOnlyDictionary<string, CampaignEventProgress>? CampaignEventProgress { get; init; }
     public string? PendingDialogue { get; init; }
     public IReadOnlyList<string> QueuedDialogues { get; init; } = Array.Empty<string>();
     public TurnPhase Phase { get; init; } = TurnPhase.Active;
@@ -282,6 +293,25 @@ public sealed record WorldState
             || Width <= 0 || Height <= 0 || (long)Width * Height > int.MaxValue
             || (long)Width * Height != Cells.Count || Cells.Count > Limits.MaximumCells)
             throw new RuleViolation("world.header", "Invalid scenario, revision or dimensions");
+        if (CampaignBriefing is { } intro && (intro.Text == null || intro.Text.Length > 1000
+            || intro.Text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))))
+            throw new RuleViolation("editor.briefing", "战报最多 1000 字，不能包含非法字符");
+        if (CampaignAiEvents != null)
+        {
+            if (CampaignAiEvents.Count > 256 || CampaignAiEvents.Any(e => e == null))
+                throw new RuleViolation("campaign.ai_event", "每关最多设置 256 个策略事件");
+            foreach (var ev in CampaignAiEvents) ev.Validate(this);
+        }
+        if (CampaignEventProgress != null && (CampaignAiEvents == null || CampaignEventProgress.Any(p =>
+            p.Value == null || p.Value.Occurrences < 1 || p.Value.LastRound < 1 || p.Value.LastRound > Round)))
+            throw new RuleViolation("campaign.ai_event", "策略事件进度无效");
+        if (CampaignOrders != null)
+            foreach (var pair in CampaignOrders)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value == null)
+                    throw new RuleViolation("campaign.order", "缺少有效的部队指令");
+                pair.Value.Validate(this);
+            }
         static HashSet<string> Ids(IEnumerable<string> source)
         {
             var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -476,6 +506,7 @@ public sealed record WorldState
             foreach (var rule in ev.Rules)
                 if (!Enum.IsDefined(typeof(TriggerKind), rule.Trigger) || !Enum.IsDefined(typeof(EventEffectKind), rule.Effect)
                     || !Enum.IsDefined(typeof(EventFactionTarget), rule.Target)
+                    || (rule.Trigger == TriggerKind.Victory && (ev.DialogueId == null || rule.Effect != EventEffectKind.None))
                     || (rule.Trigger == TriggerKind.Round && rule.Round < 0)
                     || (rule.Trigger == TriggerKind.UnitDestroyed && string.IsNullOrWhiteSpace(rule.UnitId))
                     || (rule.Trigger == TriggerKind.CellCaptured && (!rule.TriggerCell.HasValue || rule.TriggerCell < 0 || rule.TriggerCell >= Cells.Count))
@@ -577,6 +608,10 @@ public sealed record WorldState
         CommanderBattleRecords = CommanderBattleRecords.Count == 0 ? NoCommanderRecords
             : new Dictionary<string, CommanderBattleRecord>(CommanderBattleRecords, StringComparer.Ordinal),
         Events = Events.Select(e => e with { Rules = e.Rules.ToArray() }).ToArray(),
+        CampaignDialogues = CampaignDialogues?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
+        CampaignOrders = CampaignOrders?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
+        CampaignAiEvents = CampaignAiEvents?.Select(e => e.Snapshot()).ToArray(),
+        CampaignEventProgress = CampaignEventProgress?.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
         LocalMultiplayer = LocalMultiplayer == null ? null : LocalMultiplayer with { HumanFactions = LocalMultiplayer.HumanFactions.ToArray() },
         ScenarioVictory = ScenarioVictory == null ? null : ExtensionVictory.Copy(ScenarioVictory),
         ScenarioEvents = PlanningScope.FrozenSnapshots ? ScenarioEventCatalog.Copy(ScenarioEvents) : ScenarioEvents.Select(ScenarioRules.Copy).ToArray(),

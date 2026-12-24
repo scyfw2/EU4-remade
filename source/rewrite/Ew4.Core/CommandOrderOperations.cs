@@ -128,7 +128,7 @@ public static partial class CommandOrders
         };
         if(!valid)throw new RuleViolation("orders.operation","No legal ordinary action or operation target");
     }
-    private static WorldState ActivateOperation(WorldState w,UnitState s,ExtensionSkill skill,SkillSlot slot,IReadOnlyList<UnitState> targets,string? enemy,string? secondary)
+    private static WorldState ActivateOperation(WorldState w,UnitState s,ExtensionSkill skill,IReadOnlyList<UnitState> targets,string? enemy,string? secondary)
     {
         var r=skill.Order!;
         foreach(var old in targets)
@@ -218,7 +218,7 @@ public static partial class CommandOrders
         var change=WorldBattle.Attack(w,w.Revision,old.Id,enemy!,battle);
         return change.State with{Revision=w.Revision};
     }
-    private static WorldState OperationMovement(WorldState before,WorldState w,UnitState old)
+    private static WorldState OperationMovement(WorldState w,UnitState old)
     {
         if(Unit(w,old.Id) is not {} u)return w;
         w=Set(w,u,"any_move",Epoch(w,u.Owner)+1);
@@ -250,7 +250,7 @@ public static partial class CommandOrders
         w=Set(w,u,"normal_net",Get(before,old,"normal_net"));
         return Replace(w,u with{Orders=u.Orders.Select(g=>g.Plan=="op_contact" && old.Orders.FirstOrDefault(x=>x.Skill==g.Skill && x.Source==g.Source) is {} prior?g with{Uses=prior.Uses}:g).ToArray()});
     }
-    private static WorldState OperationBattle(WorldState before,WorldState w,UnitState a,UnitState d,RuleEventBus bus)
+    private static WorldState OperationBattle(WorldState before,WorldState w,UnitState a,RuleEventBus bus)
     {
         foreach(var g in a.Orders.Where(g=>g.Plan=="op_retreat" && g.Uses==0 && Live(before,a,g,bus)).ToArray())
         {

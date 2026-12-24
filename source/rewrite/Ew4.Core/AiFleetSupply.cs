@@ -23,38 +23,47 @@ internal static class AiFleetSupply
                 return action with { ReliefRecipient=mission.Recipient, ReliefPort=mission.Port, ReliefRoute=mission.Route };
         }
         var faction=world.Factions.First(f=>f.Id==ship.Owner);
-        var budget=new Lazy<AiFoodBudget>(()=>new(world,faction,turns));
         if (docked && !SupplyNetwork.For(world,ship.Owner).OpenPort(ship.Cell)) docked=false;
         int factor=WorldArmyCapacity.IsOverLimit(world,ship.Owner) ? 2 : 1;
-        var portMeals=new Lazy<(Dictionary<int,long> Total,Dictionary<(string,int),long> Own)>(()=>
+        var portMeals=new Lazy<(RegionalFood.Ledger Bank,Dictionary<(string,int),long> Own)>(()=>
         {
-            var forecast=budget.Value;
-            var total=new Dictionary<int,long>();
+            // Match settlement priority on a private ledger. Overlapping ports can
+            // share a warehouse and the whole fleet has only one national reserve.
+            var bank=new AiFoodBudget(world,faction,turns).Ledger;
             var own=new Dictionary<(string,int),long>();
-            foreach (var waiting in world.Units.Where(u=>u.Owner==ship.Owner && u.Combatant.Profile.Category=="naval")
-                .OrderByDescending(u=>u.HungryTurns).ThenBy(u=>u.Id,StringComparer.Ordinal))
+            var slots=Enumerable.Range(0,world.Units.Count).Where(i=>world.Units[i].Owner==ship.Owner);
+            foreach (int slot in RegionalFood.FleetQueue(world,world.Units,slots))
             {
+                var waiting=world.Units[slot];
                 long owed=checked(RegionalFood.BaseNeed(waiting)*factor)-waiting.Rations;
                 if (owed<=0) continue;
-                foreach (int port in routes.NearbyPorts(waiting.Cell))
+                var groups=routes.NearbyPorts(waiting.Cell).Select(bank.Group).Distinct().ToArray();
+                foreach (int group in groups)
                 {
-                    int group=forecast.Ledger.Group(port);
-                    long paid=Math.Min(owed,forecast.FleetLoadingStock(port)-total.GetValueOrDefault(group));
+                    long paid=bank.Take(group,owed);
                     if (paid<=0) continue;
-                    own[(waiting.Id,group)]=own.GetValueOrDefault((waiting.Id,group))+paid;
-                    total[group]=total.GetValueOrDefault(group)+paid;
+                    own[(waiting.Id,group)]=paid;
                     owed-=paid;
                     if (owed==0) break;
                 }
+                long emergency=owed>0 ? bank.TakeEmergency(groups,owed) : 0;
+                if (emergency>0)
+                {
+                    var key=(waiting.Id,bank.Net.Home);
+                    own[key]=own.GetValueOrDefault(key)+emergency;
+                }
             }
-            return (total,own);
+            return (bank,own);
         });
 
         long PortStock(UnitState candidate,int port)
         {
             var meals=portMeals.Value;
-            int group=budget.Value.Ledger.Group(port);
-            return budget.Value.FleetLoadingStock(port)-meals.Total.GetValueOrDefault(group)+meals.Own.GetValueOrDefault((candidate.Id,group));
+            int group=meals.Bank.Group(port);
+            long daily=checked(RegionalFood.BaseNeed(candidate)*factor);
+            long rescue=Math.Min(checked(3*daily),RegionalFood.EmergencyStock(meals.Bank,group));
+            return (long)Math.Min(long.MaxValue,(decimal)meals.Bank.Total(group)+rescue+
+                meals.Own.GetValueOrDefault((candidate.Id,group)));
         }
 
         var returnPorts=NavalPortForecast.For(world,ship.Owner,turns);

@@ -331,13 +331,34 @@
     }
     return b;
   };
-  proto.equipment = function(id, layout = null) {
-    var _a;
-    const held = this.held(id), definition = this.definition(held), l = layout || this.native("form_deployitem", () => this.reopenCommander(id));
+  function equipmentPanel(menu, l, held, editable, slots, items, onSelect) {
     const description = l.get("group_desc"), equip = l.get("btn_equip");
     description.append(equip);
     Object.assign(equip.style, { left: "50%", transform: "translateX(-50%)", top: "auto", bottom: "4px", width: "83px", height: "30px" });
-    Object.assign(l.get("text_desc").style, { height: parseFloat(description.style.height) - 60 + "px", overflowY: "auto" });
+    Object.assign(l.get("text_desc").style, { height: parseFloat(description.style.height) - (editable ? 60 : 30) + "px", overflowY: "auto" });
+    for (const [key, track] of [["rank_military", "rank"], ["rank_nobility", "title"]]) l.fill(key, menu.progressionBadge(track, held.learning[track]));
+    l.text("text_life", held.healthBonus);
+    l.text("text_apply", held.healing);
+    l.action("btn_equip", menu.text("btn_equip"), () => {
+    }, false);
+    l.text("intitle_desc", "");
+    const button = (item, remove) => {
+      const b = menu.itemButton(item, remove ? 0 : item.available, () => {
+        if (!item) return;
+        for (const n of l.body.querySelectorAll(".native-item")) n.setAttribute("aria-pressed", String(n === b));
+        l.text("intitle_desc", item.name);
+        l.text("text_desc", item.description);
+        onSelect(item, remove);
+      });
+      b.disabled = !item;
+      return b;
+    };
+    l.get("lbox_equipitem").replaceChildren(...Array.from({ length: slots }, (_, i) => button(menu.data.items.find((d) => d.id === held.items[i]), true)));
+    l.get("grid_items").replaceChildren(...items.map((item) => button(item, false)));
+  }
+  proto.equipment = function(id, layout = null) {
+    var _a;
+    const held = this.held(id), definition = this.definition(held), l = layout || this.native("form_deployitem", () => this.reopenCommander(id));
     l.text("btn_equip", this.text("btn_equip"), { size: 15 });
     if (!layout) {
       const portrait = this.card(definition, held, () => {
@@ -348,39 +369,16 @@
       };
       l.fill("tcmder", portrait);
     }
-    l.get("lbox_equipitem").replaceChildren();
-    l.get("grid_items").replaceChildren();
     const list = this.data.roster, index = list.indexOf(held);
     for (const [name, offset] of [["btn_prev", -1], ["btn_next", 1]]) l.action(name, offset < 0 ? "上一位将领" : "下一位将领", () => this.equipment(list[index + offset].id), index + offset >= 0 && index + offset < list.length);
-    for (const [key, track] of [["rank_military", "rank"], ["rank_nobility", "title"]]) l.fill(key, this.progressionBadge(track, held.learning[track]));
-    l.text("text_life", held.healthBonus);
-    l.text("text_apply", held.healing);
-    let chosen = null, removing = false;
-    const choose = (item, remove, b) => {
-      chosen = item;
-      removing = remove;
-      for (const n of l.body.querySelectorAll(".native-item")) n.setAttribute("aria-pressed", String(n === b));
-      l.text("intitle_desc", item.name);
-      l.text("text_desc", item.description);
+    const items = this.inventoryItems(this.data.items, held.items).filter((i) => i.available > 0);
+    equipmentPanel(this, l, held, true, (_a = this.data.equipmentCapacity) != null ? _a : 2, items, (item, remove) => {
       l.text("btn_equip", this.text(remove ? "text_unequip" : "btn_equip").replace("text_unequip", "卸下"));
-      l.action("btn_equip", remove ? "卸下 " + item.name : "装备 " + item.name, async () => {
+      l.action("btn_equip", (remove ? "卸下 " : "装备 ") + item.name, async () => {
         await this.updateAccount({ op: remove ? "unequip" : "equip", commander: id, item: item.id }, { refreshRoster: false });
         if (l.current()) this.equipment(id, l);
       }, !held.locked && (remove || this.canEquipItem(held, item)));
-    };
-    for (let i = 0; i < ((_a = this.data.equipmentCapacity) != null ? _a : 2); i++) {
-      const item = this.data.items.find((d) => d.id === held.items[i]);
-      let b = this.itemButton(item, 0, () => item && choose(item, true, b));
-      b.disabled = !item;
-      l.get("lbox_equipitem").append(b);
-    }
-    for (const item of this.inventoryItems(this.data.items, held.items).filter((i) => i.available > 0)) {
-      let b = this.itemButton(item, item.available, () => choose(item, false, b));
-      l.get("grid_items").append(b);
-    }
-    l.action("btn_equip", this.text("btn_equip"), () => {
-    }, false);
-    l.text("intitle_desc", "");
+    });
   };
   proto.battleEquipment = async function(held, onClose, layout = null) {
     var _a;
@@ -394,27 +392,14 @@
       portrait.querySelector(".commander-info").remove();
       l.fill("tcmder", portrait);
     }
-    l.get("lbox_equipitem").replaceChildren();
-    l.get("grid_items").replaceChildren();
-    for (const [key, track] of [["rank_military", "rank"], ["rank_nobility", "title"]]) l.fill(key, this.progressionBadge(track, held.learning[track]));
-    l.text("text_life", held.healthBonus);
-    l.text("text_apply", held.healing);
     for (const key of ["btn_prev", "btn_next"]) l.action(key, key === "btn_prev" ? "上一位将领" : "下一位将领", () => {
     }, false);
-    const description = l.get("group_desc"), equip = l.get("btn_equip");
-    description.append(equip);
-    Object.assign(equip.style, { left: "50%", transform: "translateX(-50%)", top: "auto", bottom: "4px", width: "83px", height: "30px" });
-    Object.assign(l.get("text_desc").style, { height: parseFloat(description.style.height) - (editable ? 60 : 30) + "px", overflowY: "auto" });
     l.hide("btn_equip", !editable);
-    l.text("intitle_desc", "");
-    l.action("btn_equip", this.text("btn_equip"), () => {
-    }, false);
-    const choose = (item, remove, b) => {
-      for (const n of l.body.querySelectorAll(".native-item")) n.setAttribute("aria-pressed", String(n === b));
-      l.text("intitle_desc", item.name);
-      l.text("text_desc", item.description);
+    const items = editable ? this.inventoryItems(this.data.items, held.items).filter((i) => i.consumable || i.available > 0).map((i) => i.consumable ? { ...i, ...consumables.items.find((c) => c.id === i.id) } : i) : [];
+    const slots = Math.max((_a = this.data.equipmentCapacity) != null ? _a : 2, held.items.length);
+    equipmentPanel(this, l, held, editable, slots, items, (item, remove) => {
       const consume = item.consumable && !remove, verb = remove ? "卸下" : consume ? "使用" : this.text("btn_equip");
-      const available = remove || consume ? remove || item.available : this.canEquipItem(held, item);
+      const available = remove || (consume ? item.available : this.canEquipItem(held, item));
       l.text("btn_equip", verb);
       l.action("btn_equip", verb + " " + item.name, async () => {
         await this.api.act(remove ? "unequip" : consume ? "use_item" : "equip", { unit: held.unit, commander: held.id, item: item.id });
@@ -425,17 +410,7 @@
         Object.assign(held, info.commander);
         await this.battleEquipment(held, onClose, l);
       }, editable && available);
-    };
-    for (let i = 0; i < Math.max((_a = this.data.equipmentCapacity) != null ? _a : 2, held.items.length); i++) {
-      const item = this.data.items.find((d) => d.id === held.items[i]);
-      let b = this.itemButton(item, 0, () => choose(item, true, b));
-      b.disabled = !item;
-      l.get("lbox_equipitem").append(b);
-    }
-    for (const item of this.inventoryItems(this.data.items, held.items).filter((i) => editable && (i.consumable || i.available > 0)).map((i) => i.consumable ? { ...i, ...consumables.items.find((c) => c.id === i.id) } : i)) {
-      let b = this.itemButton(item, item.available, () => choose(item, false, b));
-      l.get("grid_items").append(b);
-    }
+    });
   };
   proto.promotion = function(id, onClose) {
     const held = this.held(id), definition = this.definition(held), l = this.native("form_generalupgrade", onClose || (() => this.reopenCommander(id)));
@@ -505,9 +480,10 @@
     l.text("text_life", this.data.rankHealth[preview.learning.rank.level]);
     l.text("text_apply", this.data.titleHealing[preview.learning.title.level]);
     const grid = l.get("grid_preview");
-    for (const ability of this.abilityDefinitions().filter((a) => a.id !== "training")) {
+    for (const ability of this.abilityDefinitions()) {
       const { id: key, name } = ability;
-      const before = (_d = receiver.learning.abilities[key]) != null ? _d : 0, value = preview.learning.abilities[key];
+      const before = key === "training" ? receiver.training : (_d = receiver.learning.abilities[key]) != null ? _d : 0;
+      const value = key === "training" ? preview.training : preview.learning.abilities[key];
       if (!(value > before)) continue;
       const row = document.createElement("div");
       row.className = "regroup-ability";
@@ -724,7 +700,7 @@
       if (!l.current()) return;
       let next = grid.firstElementChild;
       for (const { b, entry } of buttons) {
-        const { item, quantity, offer, buy } = entry;
+        const { item, quantity, offer } = entry;
         b.ew4ShopEntry = entry;
         b.disabled = !item;
         b.classList.toggle("unavailable-item", !!offer && !offer.available);

@@ -4,10 +4,57 @@ using Ew4.Persistence;
 
 internal static class RegionalSupplyChecks
 {
+    private static void RegionalTraining(Action<bool, string> check)
+    {
+        var fixture = WorldChecks.Example();
+        var instructor = new ExtensionSkill { Id = "preset.instructor", Preset = new() { Type = "instructor", TrainingDiscountPercent = 10 } };
+        var rules = new TrainingRules { Stages = [new("0", 100), new("1", null)],
+            Extensions = new(new Dictionary<string, ExtensionSkill> { [instructor.Id] = instructor }) };
+        var student = fixture.Units[1] with { Cell = 1, CommanderId = "trainer", Rations = 50, Support = new() { FoodConsumption = 10 },
+            Combatant = fixture.Units[1].Combatant with { SkillSlots = [new(instructor.Id, "unit.instructor")] } };
+
+        // Cells 0 and 1 share a network. Enemy cell 2 separates them from our enclave at 3.
+        void Case(string name, long[] stock, long[]? expected)
+        {
+            long total = stock[0] + stock[1] + stock[3];
+            var before = fixture with { Width = 4, Height = 1, RegionalSupply = true, FoodRelayRules = true, PersistedSupplyStores = true,
+                Units = [student], Commanders = [new() { Id = "trainer", Owner = student.Owner, MaximumTrainingLevel = 1 }],
+                Cells = stock.Select((n, i) => new CellState { Owner = i == 2 ? "loser" : student.Owner,
+                    BuildingKind = "city", BuildingLevel = 1, StoredFood = n }).ToArray(),
+                Factions = fixture.Factions.Select(f => f.Id == student.Owner
+                    ? f with { Capital = new(1), Resources = new(100, 7, total), FoodMirror = total }
+                    : f with { Capital = new(2), Resources = new(0, 0, stock[2]), FoodMirror = stock[2] }).ToArray() };
+            before = before with { Jurisdictions = TerritorialJurisdictions.FromAssignments(before, [0, 1, 2, 3]) };
+            check(WorldImprovements.TrainingCost(before, student.Id, rules) == new Resources(90, 0, 27), name + " discounted quote");
+            var snapshot = WorldSave.Encode(before);
+            WorldState after;
+            try { after = WorldImprovements.Train(before, before.Revision, student.Id, rules).State; }
+            catch (RuleViolation e) when (expected == null && e.Code == "training.resources")
+            {
+                check(snapshot.SequenceEqual(WorldSave.Encode(before)), name + " rejected without partial debit");
+                return;
+            }
+            if (expected == null) throw new InvalidOperationException(name + " accepted insufficient food");
+            bool PaidOnce(WorldState state)
+            {
+                var f = state.Factions.Single(f => f.Id == student.Owner);
+                return f.Resources == new Resources(10, 7, total - 27) && f.FoodMirror == total
+                    && state.Cells.Select(c => c.StoredFood).SequenceEqual(expected) && state.Units.Single().Rations == 50;
+            }
+            check(PaidOnce(after), name + " debits national resources only");
+            check(PaidOnce(RegionalFood.ReconcileChanges(before, after)), name + " session commit does not charge again");
+            check(snapshot.SequenceEqual(WorldSave.Encode(before)), name + " leaves the previous state intact");
+        }
+        Case("unconnected deposits are untouched", [23, 18, 99, 33], [23, 18, 99, 33]);
+        Case("exact discounted funds", [9, 10, 99, 8], [9, 10, 99, 8]);
+        Case("one food short", [7, 9, 99, 10], null);
+    }
+
     public static int Run()
     {
         int checks = 0;
         void Check(bool yes,string detail) { if (!yes) throw new InvalidOperationException("Regional supply: "+detail); checks++; }
+        RegionalTraining(Check);
         var baseWorld = WorldChecks.Example();
         var army = baseWorld.Units[1] with { Cell = 2, Support = new() { FoodConsumption = 3 }, RemainingMovement = 6 };
         var cells = Enumerable.Range(0,12).Select(i => new CellState { Owner = i is >= 3 and <= 5 ? "loser" : "winner",
@@ -22,14 +69,47 @@ internal static class RegionalSupplyChecks
         var opening = w;
         // Exercise depleted enclaves below with 30 food in the capital and no offshore stores.
         w = RegionalFood.Reconcile(w with { Cells=w.Cells.Select((c,i)=>i is 0 or 8
-            ? c with { StoredFood=i==0?30:0 } : c).ToArray() });
+            ? c with { StoredFood=i==0?30:0 } : i==4 ? c with { StoredFood=30 } : c).ToArray() });
         var f = w.Factions.Single(x => x.Id=="winner");
         var turn = new WorldTurnRules { Buildings=[new("city",1,new(0,0,0)),new("industry",1,new(0,0,0)),new("stable",1,new(0,0,0)),new("port",1,new(0,0,0)),new("farmland",1,new(0,0,0))] };
         WorldState Tick(WorldState world) => RegionalFood.Settle(world,world.Factions.Single(x=>x.Id=="winner"),turn);
         UnitState Unit(WorldState world,string id="unit.2") => world.Units.Single(u=>u.Id==id);
         long Cash(WorldState world) => world.Factions.Single(x=>x.Id=="winner").Resources.Food;
-        Check(Unit(opening).Rations==15 && Cash(opening)==12 && opening.Cells[0].StoredFood==12 && opening.Cells[8].StoredFood==3
-            && ReferenceEquals(RegionalFood.Initialize(opening),opening),"opening deducts issued packs and gives three shares plus remainder to the capital");
+        long Local(WorldState world) => world.Cells.Where(c=>c.Owner=="winner").Sum(c=>c.StoredFood);
+        Check(Unit(opening).Rations==15 && Cash(opening)==30 && Local(opening)==0
+            && ReferenceEquals(RegionalFood.Initialize(opening),opening),"independent opening treasury");
+        var legacyOpening=opening with { ExtensionState=new Dictionary<string,long>(),
+            Units=[Unit(opening) with { Rations=4 }],
+            Cells=opening.Cells.Select((c,i)=>c with { StoredFood=i==0?12:i==8?8:0 }).ToArray(),
+            Factions=opening.Factions.Select(p=>p.Id=="winner" ? p with { FoodMirror=20,Resources=p.Resources with { Food=20 } } : p).ToArray() };
+        WorldState Reload(WorldState saved) => RegionalFood.Initialize(WorldSave.Decode(WorldSave.Encode(saved),saved.ContentRevision),opening);
+        var firstLoad=Reload(legacyOpening);
+        Check(firstLoad.FoodRelayRules && Cash(firstLoad)==3 && Buyer(firstLoad).FoodMirror==0
+            && firstLoad.Cells[0].StoredFood==10 && firstLoad.Cells[8].StoredFood==7 && Unit(firstLoad).Rations==4,
+            "old saves transfer 20% per depot without changing packs or aggregate stocks");
+        var secondLoad=Reload(firstLoad);
+        Check(Cash(secondLoad)==3 && Unit(secondLoad).Rations==4 && Local(secondLoad)==17
+            && secondLoad.Cells.Select(c=>c.StoredFood).SequenceEqual(firstLoad.Cells.Select(c=>c.StoredFood)),
+            "reloading never repeats the migration");
+        var emergency=Tick(opening);
+        Check(Cash(emergency)==27 && Unit(emergency).Rations==15 && RegionalFood.DistrictTotals(emergency,"winner",0).Relief==3,
+            "only the current meal uses national funds before carried stores");
+        var emptyPack=Tick(opening with { Units=[Unit(opening) with { Rations=0 }] });
+        Check(Cash(emptyPack)==27 && Unit(emptyPack).Rations==0 && Unit(emptyPack).HungryTurns==0,"no emergency backpack refills");
+        var partialMeal=Tick(opening with { Cells=opening.Cells.Select((c,i)=>i==0?c with {StoredFood=2}:c).ToArray() });
+        Check(Cash(partialMeal)==29 && Local(partialMeal)==0,"all local food is used before relief");
+        var captured=Tick(opening with { Cells=opening.Cells.Select((c,i)=>i==0?c with {Owner="loser"}:c).ToArray() });
+        Check(Cash(captured)==30 && Unit(captured).Rations==12,"captured capital suspends relief");
+        var producing=w with { Cells=w.Cells.Select((c,i)=>i is 0 or 8?c with {IncomeOverride=new(0,0,13)}:c).ToArray() };
+        var harvest=Tick(producing);
+        Check(Cash(harvest)==32 && harvest.Cells[0].StoredFood==38 && harvest.Cells[8].StoredFood==13
+            && RegionalFood.DistrictTotals(harvest,"winner",0)==(13,3,2,8,0),"only newly earned connected surplus pays 20 percent");
+        var relayCrop=Tick(w with { Cells=w.Cells.Select((c,i)=>i==4?c with {Owner="winner"}:
+            i==8?c with {IncomeOverride=new(0,0,10)}:c).ToArray() });
+        Check(Cash(relayCrop)==31 && relayCrop.Cells[0].StoredFood==30 && relayCrop.Cells[8].StoredFood==6,
+            "current network meals precede levies on fresh food, regardless of depot order");
+        var reconnected=Tick(harvest with { Cells=harvest.Cells.Select((c,i)=>c with {Owner="winner",IncomeOverride=null}).ToArray() });
+        Check(Cash(reconnected)==32 && Local(reconnected)==78,"rejoining a district does not levy its previous harvest");
         Check(SupplyNetwork.For(w,"winner").Mainland(1) && !SupplyNetwork.For(w,"winner").Mainland(7),"enclave and headquarters");
         var isolated = w with { Units=[Unit(w) with { Cell=7 }] };
         for (int i=1;i<=8;i++)
@@ -41,22 +121,27 @@ internal static class RegionalSupplyChecks
         var joined = isolated with { Cells=isolated.Cells.Select((c,i)=>i==4?c with { Owner="winner" }:c).ToArray() };
         joined=Tick(joined);
         // Includes the captured district's physical stock.
-        Check(Unit(joined).Rations==3 && Unit(joined).HungerPenalty==0 && Cash(joined)==54,"reconnected homeland pays meal and adds one day");
+        Check(Unit(joined).Rations==3 && Unit(joined).HungerPenalty==0 && Local(joined)==54,"reconnected homeland pays meal and adds one day");
         var localFarm=w with { Cells=w.Cells.Select((c,i)=>i==8?c with { IncomeOverride=new(0,0,8) }:c).ToArray(),
             Units=[Unit(w) with { Cell=7 }] };
         localFarm=Tick(localFarm);
-        Check(Cash(localFarm)==30 && localFarm.Cells[8].StoredFood==5 && Unit(localFarm).Rations==15,"enclave produces, feeds and stores locally");
+        Check(Local(localFarm)==35 && localFarm.Cells[0].StoredFood==30 && localFarm.Cells[8].StoredFood==5 && Unit(localFarm).Rations==15,"enclave produces, feeds and stores locally");
         var bridge=localFarm with { Cells=localFarm.Cells.Select((c,i)=>i==4?c with { Owner="winner" }:c).ToArray() };
         bridge=RegionalFood.ReconcileChanges(localFarm,bridge);
-        Check(Cash(bridge)==65,"district pools join once");
+        Check(Local(bridge)==65,"district pools join once");
         var split=bridge with { Cells=bridge.Cells.Select((c,i)=>i==4?c with { Owner="loser" }:c).ToArray() };
         split=RegionalFood.ReconcileChanges(bridge,split);
-        Check(Cash(split)==30 && split.Cells[8].StoredFood==5 && split.Cells[4].StoredFood==30,"separation retains physical stocks");
+        Check(Local(split)==35 && split.Cells[8].StoredFood==5 && split.Cells[4].StoredFood==30,"losing a district removes only its stock from the total");
+        var payment = split with { Factions = split.Factions.Select(p => p.Id == "winner"
+            ? p with { Resources=p.Resources with { Food=3 } } : p).ToArray() };
+        var paidAcross = RegionalFood.ReconcileChanges(split,payment);
+        Check(Cash(paidAcross)==3 && paidAcross.Cells[0].StoredFood==30 && paidAcross.Cells[8].StoredFood==5,
+            "ordinary payments leave depots intact");
         var lost=w with { Cells=w.Cells.Select((c,i)=>i==0?c with { Owner="loser" }:c).ToArray(),
             Factions=w.Factions.Select(f=>f.Id=="winner"?f with { IncomeBonus=new(0,0,12) }:f).ToArray(),
             Units=[Unit(w) with { Cell=7 }] };
         lost=Tick(RegionalFood.ReconcileChanges(w,lost));
-        Check(Cash(lost)==0 && lost.Cells[8].StoredFood==9,"capital lost: surviving district stores cannot fund the fleet");
+        Check(Local(lost)==9 && lost.Cells[8].StoredFood==9,"surviving stock remains visible after the capital falls");
         var item = army with { Combatant=army.Combatant with { AttributeModifiers=new(FoodExempt:true) } };
         Check(RegionalFood.BaseNeed(item)==0,"equipment exemption");
         var officer = army with { Cell=7,CommanderId="officer",Combatant=army.Combatant with { Skills=[Ew4Combat.Skill(22)] },
@@ -124,7 +209,7 @@ internal static class RegionalSupplyChecks
         var scarce=w with { Units=[hungryArmy,second],Cells=w.Cells.Select((c,i)=>i==0?c with { StoredFood=9 }:c).ToArray(),
             Factions=w.Factions.Select(f=>f.Id=="winner"?f with { FoodMirror=9,Resources=f.Resources with { Food=9 } }:f).ToArray() };
         scarce=Tick(scarce);
-        Check(Unit(scarce).Rations==3 && Unit(scarce,"second").Rations==3 && Cash(scarce)==0,"all meals precede fair refill");
+        Check(Unit(scarce).Rations==3 && Unit(scarce,"second").Rations==3 && Local(scarce)==0,"all meals precede fair refill");
         var stored=WorldSave.Decode(WorldSave.Encode(landed),landed.ContentRevision);
         Check(stored.RegionalSupply && Unit(stored).Rations==6 && Cash(stored)==30,"save reload");
         WorldState Corridor(int length, int[] hubs,string[] kinds,int[] assignments,int field,long[] stocks)
@@ -134,9 +219,10 @@ internal static class RegionalSupplyChecks
                 return new CellState { Owner="winner", BuildingKind=hub<0?null:kinds[hub], BuildingLevel=hub<0?0:1,
                     StoredFood=hub<0?0:stocks[hub], Terrain=new() { Sea=hub>=0 && kinds[hub]=="port" } };
             }).ToArray();
+            const long total=0;
             var result=w with { Width=length,Height=1,Cells=table,Units=[Unit(w) with { Cell=field,Rations=0 }],
                 Factions=w.Factions.Select(p=>p with { Capital=p.Id=="winner"?new(0):null,
-                    FoodMirror=stocks[0],Resources=p.Resources with { Food=stocks[0] } }).ToArray() };
+                    FoodMirror=p.Id=="winner"?total:0,Resources=p.Resources with { Food=p.Id=="winner"?total:0 } }).ToArray() };
             return result with { Jurisdictions=TerritorialJurisdictions.FromAssignments(result,assignments) };
         }
         var line=Corridor(25,[0,9,18],["city","industry","stable"],
@@ -147,16 +233,22 @@ internal static class RegionalSupplyChecks
         Check(chain.Depots.SequenceEqual(new[]{0,9,18}) && chain.Path.SequenceEqual(Enumerable.Range(0,25).Reverse()),
             "two nine-step relay legs and a six-step delivery");
         var delivered=Tick(line);
-        Check(Unit(delivered).Rations==3 && delivered.Cells[0].StoredFood==12 && Cash(delivered)==12,"empty relays forward food in one settlement");
+        Check(Unit(delivered).Rations==3 && delivered.Cells[0].StoredFood==12 && Local(delivered)==12,"empty relays forward food in one settlement");
         var again=Tick(delivered);
         var third=Tick(again);
-        Check(Unit(again).Rations==6 && Unit(third).Rations==9 && Cash(third)==0,"three plentiful turns grow packs by exactly three daily rations");
-        var front=line with { Cells=line.Cells.Select((c,i)=>i==18?c with { StoredFood=6 }:c).ToArray() };
+        Check(Unit(again).Rations==6 && Unit(third).Rations==9 && Local(third)==0,"three plentiful turns grow packs by exactly three daily rations");
+        var front=RegionalFood.Reconcile(line with { Cells=line.Cells.Select((c,i)=>i==18?c with { StoredFood=6 }:c).ToArray() });
         var cut=front with { Units=[Unit(front),baseWorld.Units[0] with { Cell=13 }] };
         cut=RegionalFood.ReconcileChanges(front,cut);
-        Check(Cash(cut)==18 && cut.Cells[18].StoredFood==6 && SupplyNetwork.For(cut,"winner").Mainland(18),"enemy cuts trade but keeps fort eligibility");
+        var cutNet=SupplyNetwork.For(cut,"winner");
+        Check(Local(front)==24 && Local(cut)==24 && cut.Cells[18].StoredFood==6 && cutNet.Mainland(18)
+            && cutNet.RegionOfStore(0)!=cutNet.RegionOfStore(18),"cutting the road isolates deliveries without hiding stocks or changing fort eligibility");
+        var cutFirst=Tick(cut);
+        var cutSecond=Tick(cutFirst);
+        Check(Unit(cutFirst).Rations==3 && cutFirst.Cells[18].StoredFood==0 && Unit(cutSecond).Rations==0
+            && cutSecond.Cells[0].StoredFood==18 && Local(cutSecond)==18,"the isolated unit exhausts local grain without drawing from the capital");
         var reopened=RegionalFood.ReconcileChanges(cut,cut with { Units=front.Units });
-        Check(Cash(reopened)==24,"clearing the road restores the stores exactly once");
+        Check(Local(reopened)==24 && Unit(Tick(Tick(reopened))).Rations==6,"clearing the road resumes deliveries without increasing the total");
         var separated=Corridor(16,[0,10],["city","stable"],Enumerable.Range(0,16).Select(i=>i<6?0:10).ToArray(),5,[2,4]);
         var distinct=SupplyNetwork.For(separated,"winner");
         Check(distinct.RegionOfStore(0)!=distinct.RegionOfStore(10) && distinct.Routes(5).Count()==2,"ten steps isolate stores but leave both deliveries open");
@@ -192,7 +284,7 @@ internal static class RegionalSupplyChecks
         }
         var excess=w with { Units=[Unit(w) with { Veterancy="4",Rations=27 }] };
         var normalized=RegionalFood.ReconcileChanges(w,excess);
-        Check(Unit(normalized).Rations==21 && Cash(normalized)==36,"excess after commander removal returns to a reachable store");
+        Check(Unit(normalized).Rations==21 && Local(normalized)==36,"excess after commander removal returns to a reachable store");
         var multiBefore=w with { Units=[Unit(w),reserve with {Id="other",Cell=1,Rations=21,Veterancy="4"}] };
         var multiAfter=multiBefore with { Units=[Unit(w) with {Cell=3},multiBefore.Units[1] with {Rations=15}],
             Cells=multiBefore.Cells.Select((c,i)=>i==0?c with {StoredFood=c.StoredFood+6}:c).ToArray() };
@@ -203,7 +295,7 @@ internal static class RegionalSupplyChecks
         Check(Unit(upgrade).Rations==15 && Cash(upgrade)==30,"training does not create food");
         var stranded=starved with { Units=[Unit(starved) with { Rations=23 },starved.Units[1]],FoodRelayRules=false };
         var migrated=RegionalFood.Initialize(stranded);
-        Check(Unit(migrated).Rations==15 && Cash(migrated)==30 && migrated.FoodRelayRules
+        Check(Unit(migrated).Rations==15 && Cash(migrated)==0 && Local(migrated)==30 && migrated.FoodRelayRules
             && ReferenceEquals(RegionalFood.Initialize(migrated),migrated),"old save clamps isolated pack exactly once");
         Check(TurnEconomy.Morale(0,3,0,0,true,false,3)==-1 && TurnEconomy.Morale(-1,3,0,0,true,false,3)==-1
             && TurnEconomy.Morale(-2,3,0,0,true,false,3)==-2 && TurnEconomy.Morale(0,3,0,0,false,false,3)==-3,"logistics limits only hunger morale");
@@ -225,7 +317,7 @@ internal static class RegionalSupplyChecks
             }).ToArray();
             var field = w with { Width = width, Height = 2, Cells = tiles, Units = [Unit(w) with { Cell = 9, Rations = 0 }],
                 Factions = w.Factions.Select(f => f with { Capital = f.Id == "winner" ? new(0) : null,
-                    Resources = f.Resources with { Food = stock }, FoodMirror = stock }).ToArray() };
+                    Resources = f.Resources with { Food = 0 }, FoodMirror = 0 }).ToArray() };
             return field with { Jurisdictions = TerritorialJurisdictions.FromAssignments(field, tiles.Select((c,i) =>
                 c.Terrain.Sea ? -1 : islandCity && i > lastWater ? 11 : 0).ToArray()) };
         }
@@ -245,19 +337,19 @@ internal static class RegionalSupplyChecks
         var boarding = Unit(island) with { Cell = 8, Transport = true, Rations = 6 };
         Check(RegionalFood.VoyageRations(island,boarding,[7]) == 6,"coastal field delivery does not load voyage cargo on an isolated beach");
         var longCrossing = Strait(lastWater:8);
-        Check(!SupplyNetwork.For(longCrossing,"winner").Routes(9).Any() && Unit(Tick(longCrossing)).HungryTurns == 1,"seven water tiles exceed the limit");
+        Check(SupplyNetwork.For(longCrossing,"winner").Routes(9).Any() && Unit(Tick(longCrossing)).HungryTurns == 0,"seven sea tiles are now in range");
         var rocks = island with { Cells = island.Cells.Select((c,i) => i == 5 ? c with { Terrain = c.Terrain with { Barrier = TerrainBarrier.Ocean } } : c).ToArray() };
         var edge = island with { Cells = island.Cells.Select((c,i) => i == 5 ? c with { Terrain = c.Terrain with { BlockedSeaEdges = 1 << 3 } } : c).ToArray() };
         Check(!SupplyNetwork.For(rocks,"winner").Routes(9).Any() && !SupplyNetwork.For(edge,"winner").Routes(9).Any(),
             "impassable water and the ship's blocked entry edge both close the route");
         var beachGuard = Block(island,8);
         Check(Unit(Tick(beachGuard)).HungryTurns == 1 && SupplyNetwork.For(beachGuard,"winner").Obstruction(9) == 8,"enemy on the landing beach blocks the inland delivery");
-        var farDetour = Block(Strait(detour:true),4);
-        var nearDetour = Block(Strait(lastWater:6,detour:true),4);
+        var farDetour = Block(Strait(),4);
+        var nearDetour = Block(Strait(detour:true),4);
         Check(!SupplyNetwork.For(farDetour,"winner").Routes(8).Any() && SupplyNetwork.For(farDetour,"winner").Obstruction(8) == 4,
-            "enemy ship cuts the six-tile route when the only detour needs seven");
+            "enemy ship cuts the six-tile route without a detour");
         Check(SupplyNetwork.For(nearDetour,"winner").Routes(8).Single().Path.Contains(15)
-            && SupplyNetwork.For(nearDetour,"winner").Obstruction(8) == null,"six water tiles around the occupied strait still deliver");
+            && SupplyNetwork.For(nearDetour,"winner").Obstruction(8) == null,"seven water tiles around the occupied strait still deliver");
         Check(new AiFoodBudget(island,Buyer(island),null,Unit(island)).Available(9) == 20
             && new AiFoodBudget(farDetour,Buyer(farDetour),null,Unit(farDetour)).Available(8) == 0,"AI sees funded island and closed strait like the settlement");
         var hopping = island with { Cells = island.Cells.Select((c,i) => i == 4 ? c with { Terrain = c.Terrain with { Sea = false } } : c).ToArray() };
@@ -330,11 +422,12 @@ internal static class RegionalSupplyChecks
         var beachState=beachLanding.State;
         Check(beachState.Revision==incoming.Revision+1 && Buyer(beachState).Transit.Single()==new TransitAgreement("loser",11,10)
             && beachLanding.Notices.Count(n=>n.Kind=="diplomacy.transit")==1 && Unit(beachState).Cell==10
-            && Unit(beachState).Rations==15 && Buyer(beachState).PortCargo[11]==18
+            && Unit(beachState).Rations==15 && Buyer(beachState).PortCargo[11]==18 && Cash(beachState)==0
             && Money(beachState,"winner")==900 && Money(beachState,"loser")==1100 && beachState.Cells[11].StoredFood==120,
             "confirmed landing rents a fresh allied port and deposits only real surplus in one move");
         var beachMeal=Tick(beachState);
-        Check(Buyer(beachMeal).PortCargo[11]==15 && Unit(beachMeal).Rations==15,"purchased landing port can feed the unit that deposited its cargo");
+        Check(Buyer(beachMeal).PortCargo[11]==15 && Unit(beachMeal).Rations==15 && Cash(beachMeal)==0,
+            "private port cargo can feed the landing unit but stays outside district totals");
         var strategic=WorldAi.ExecuteStrategic(incoming,new(incoming.Revision,army.Id,incoming.AiRandomState,incoming.AiRandomState,
             [new(new(incoming.Revision,army.Id,10,10,false),10)]),0,moveRules);
         Check(Buyer(strategic.State).PortCargo[11]==18 && Money(strategic.State,"winner")==900,"strategic move also reserves only its actual landing");
@@ -360,13 +453,13 @@ internal static class RegionalSupplyChecks
             && SupplyNetwork.For(permitted,"winner").OpenPort(11),"lease buys just one port");
         var boarded=WorldActions.Move(permitted,permitted.Revision,army.Id,11,new() {SpendAllMovement=false}).State;
         Check(boarded.Cells[11].Owner=="loser" && boarded.Cells[11].StoredFood==120 && Unit(boarded).VoyageDays==17
-            && Unit(boarded).Rations==51 && boarded.Cells[8].StoredFood==35 && Cash(boarded)==30,"leased port boards at 14+level without seizing host or drawing its food");
+            && Unit(boarded).Rations==51 && boarded.Cells[8].StoredFood==35 && Local(boarded)==65,"leased port boards at 14+level without seizing host or drawing its food");
         var dock=Tick(boarded with {Units=[Unit(boarded) with {Rations=30,RemainingMovement=6}]});
         Check(Unit(dock).Rations==33 && dock.Cells[8].StoredFood==29 && Buyer(dock).Transit.Single().Turns==9,"docked meal plus one day refill");
         var forecast=RegionalFood.LandingPreview(dock,Unit(dock),[11,10]);
         var unloaded=WorldActions.Move(dock,dock.Revision,army.Id,10,new() {SpendAllMovement=false}).State;
         Check(forecast==new RegionalFood.LandingLoad(15,18,0,11) && Unit(unloaded).Rations==15 && Buyer(unloaded).PortCargo[11]==18
-            && unloaded.Cells[11].StoredFood==120,"landing preview and private port receipt match");
+            && unloaded.Cells[11].StoredFood==120 && Local(unloaded)==59,"landing receipt leaves the buyer's district stocks separate from private and host cargo");
         var undoCargo=new MovementHistory();undoCargo.Record(dock,unloaded,army.Id,[11,10]);
         var undoLoad=undoCargo.Undo(unloaded).Change.State;
         Check(Unit(undoLoad).Rations==33 && Unit(undoLoad).VoyageDays==17 && Buyer(undoLoad).PortCargo.Count==0,"undo reverses landing cargo");
@@ -437,7 +530,7 @@ internal static class RegionalSupplyChecks
             Check(actual.Cells.SequenceEqual(expected.Cells) && actual.Factions.Zip(expected.Factions,
                 (a,b) => a.Resources == b.Resources && a.FoodMirror == b.FoodMirror && a.ReserveFood == b.ReserveFood
                 && a.PortCargo.OrderBy(p=>p.Key).SequenceEqual(b.PortCargo.OrderBy(p=>p.Key))).All(match=>match),
-                "refreshing a mainland subtotal agrees with a full ledger");
+                "refreshing the global stock total agrees with a full ledger");
         }
         return checks + OpeningFoodChecks.Run();
     }

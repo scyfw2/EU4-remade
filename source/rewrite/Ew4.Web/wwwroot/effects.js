@@ -283,7 +283,17 @@
     moveSound(profile,category,sea){this.sound(sea?'sfx_naval.wav':category==='cavalry'?(profile?.unitIndex===9?'sfx_armourmove.wav':'sfx_cavalrymove.wav'):'sfx_leg.wav');}
     timeline(name,x,y,options={}){
       const events=this.data.timelines[name];if(!events)return 0;
-      const instance={x,y,events,started:options.started??performance.now(),speed:options.speed||1,scale:options.scale||1,done:new Set(),emitters:[],get particles(){return this.emitters.flatMap(e=>e.particles);},seed:this.serial++};
+      const salvos=options.muzzles;
+      // A few five-man profiles reuse the fourth flash. Emit the second
+      // muzzle at that instant without replaying the same sound.
+      const cues=salvos?.soldiers===events.length+1&&events.length?
+        [...events,{...events.at(-1),sound:undefined}]:events;
+      const shots=options.single?events.slice(0,1):typeof salvos==='function'?cues.map((event,i)=>({...event,at:options.skirmish?.shots[i]??event.at,mounted:()=>salvos(i)})):
+        salvos?.length?events.flatMap(event=>salvos.map((p,i)=>({
+        ...event,x:(p.x-x)/(options.scale||1),y:(p.y-y)/(options.scale||1),rot:p.rot,
+        sound:i?undefined:event.sound
+      }))):events;
+      const instance={x,y,events:shots,started:options.started??performance.now(),speed:options.speed||1,scale:options.scale||1,done:new Set(),emitters:[],get particles(){return this.emitters.flatMap(e=>e.particles);},seed:this.serial++};
       this.instances.push(instance);return this.lastEvent(name)*1000/instance.speed;
     }
     effect(name,x,y,options={}){const instance={x,y,events:[{type:'effect',name,at:0}],started:options.started??performance.now(),speed:options.speed||1,scale:options.scale||1,layer:options.layer,continuous:options.continuous,emissionLife:options.emissionLife,done:new Set(),emitters:[],get particles(){return this.emitters.flatMap(e=>e.particles);},seed:this.serial++};this.instances.push(instance);return instance;}
@@ -306,19 +316,33 @@
         draw.save();draw.translate(x+Number(element.x||0),y+Number(element.y||0));draw.scale(Number(element.hscale||1),Number(element.vscale||1));this.api.animation(lib,item,time/1000*lib.fps,0,draw);draw.restore();}
     }
     emit(instance,event){
+      const gun=event.mounted?.();
+      if(gun)event={...event,x:(gun.x-instance.x)/instance.scale,y:(gun.y-instance.y)/instance.scale,rot:gun.rot};
       this.sound(event.sound);
       if(event.type==='animation'||event.type==='image')return;
       const definitions=this.data.definitions[event.name];if(!definitions)return;
       for(const definition of definitions)instance.emitters.push(new ParticleEmitter(definition,event,Math.imul(instance.seed,65537)+instance.emitters.length,instance));
     }
-    texture(name,color){
+    texture(name,color,onGlass=false){
       const atlas=this.api.manifest.atlases.eff,sprite=atlas?.[name],image=this.api.image('images/eff.png');
       if(!sprite||!image.complete||!image.naturalWidth)return null;
-      const rgb=color.slice(0,3).map(v=>Math.round(v/16)*16),key=name+rgb.join(',');
+      const rgb=color.slice(0,3).map(v=>Math.round(v/16)*16),key=(onGlass?'glow:':'')+name+rgb.join(',');
       if(!this.tints.has(key)){
         if(this.tints.size>256)this.tints.delete(this.tints.keys().next().value);
         const canvas=document.createElement('canvas');canvas.width=sprite.w;canvas.height=sprite.h;const d=canvas.getContext('2d');
         d.drawImage(image,sprite.x,sprite.y,sprite.w,sprite.h,0,0,sprite.w,sprite.h);d.globalCompositeOperation='multiply';d.fillStyle='rgb('+rgb.join(',')+')';d.fillRect(0,0,canvas.width,canvas.height);d.globalCompositeOperation='destination-in';d.drawImage(image,sprite.x,sprite.y,sprite.w,sprite.h,0,0,sprite.w,sprite.h);
+        if(onGlass){
+          const pixels=d.getImageData(0,0,canvas.width,canvas.height),rgba=pixels.data;
+          for(let i=0;i<rgba.length;i+=4){
+            const peak=Math.max(rgba[i],rgba[i+1],rgba[i+2]);
+            // Preserve premultiplied RGB while removing the black matte.
+            rgba[i+3]*=peak/255;
+            if(!peak)continue;
+            const gain=255/peak;
+            rgba[i]*=gain;rgba[i+1]*=gain;rgba[i+2]*=gain;
+          }
+          d.putImageData(pixels,0,0);
+        }
         this.tints.set(key,canvas);
       }
       return this.tints.get(key);
@@ -380,7 +404,7 @@
           const anchorX=sprite?Number(sprite.refx||0)/sprite.w:.5,anchorY=sprite?Number(sprite.refy||0)/sprite.h:.5;
           const radius=Math.hypot(width,height)*Math.max(anchorX,1-anchorX,anchorY,1-anchorY);
           if(!inView(visibleRect,x,y,radius))continue;
-          const color=p.color.map((v,i)=>v*track(p.tracks,life,['r','g','b','a'][i])),texture=draw.gpu?this.particleAtlas():this.texture(p.image?.file,color);if(!texture||!sprite)continue;
+          const color=p.color.map((v,i)=>v*track(p.tracks,life,['r','g','b','a'][i])),texture=draw.gpu?this.particleAtlas():this.texture(p.image?.file,color,p.image?.blend==='add'&&draw.canvas?.id==='glory-ink');if(!texture||!sprite)continue;
           draw.save();draw.translate(x,y);draw.rotate(p.rotation+p.spin*track(p.tracks,p.age/p.life,'rotspeed')*remainder);draw.globalAlpha=alpha;draw.globalCompositeOperation=p.image.blend==='add'?'lighter':'source-over';
           if(draw.gpu){const rgb=color.slice(0,3).map(v=>Math.max(0,Math.min(255,Math.round(v/16)*16)));draw.tint=(rgb[0]<<16)|(rgb[1]<<8)|rgb[2];draw.drawImage(texture,sprite.x,sprite.y,sprite.w,sprite.h,-width*anchorX,-height*anchorY,width,height);}
           else draw.drawImage(texture,-width*anchorX,-height*anchorY,width,height);

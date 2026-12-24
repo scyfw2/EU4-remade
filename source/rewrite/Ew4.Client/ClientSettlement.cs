@@ -8,6 +8,21 @@ public sealed partial class ClientGame
 {
     private object? StageIntro(string scenario)
     {
+        if (IsCampaign(customScenario))
+        {
+            var active = Require().Rules;
+            var victory = active.Turns.Victory;
+            string target = victory.CaptureTargets ? "清除敌方全部红圈目标，或击败全部敌军" : "击败全部敌军";
+            if (victory.DefendTargets) target += "，并保住至少一个己方红圈目标";
+            var briefing = Require().Session.World.CampaignBriefing;
+            int? speaker = briefing == null ? CampaignDialogues.Read(content,Require()).FirstOrDefault(line=>line.Trigger=="opening")?.Commander
+                : briefing.Commander;
+            string? commanderKey = speaker.HasValue && content.Catalogs.Runtime.Commanders.TryGetValue(speaker.Value,out var officer)
+                ? officer.Definition.DisplayName : null;
+            bool report = !string.IsNullOrWhiteSpace(briefing?.Text);
+            return new { title=customName,description=report ? briefing!.Text : target+"。",objectives=report ? target+"。" : "",commander=commanderKey,
+                minimumRatingRound=victory.RoundLimit,highestRatingRound=active.HighestRatingRound };
+        }
         var presentation = content.Presentations.Values.FirstOrDefault(p => p.Id == scenario || p.Alternate == scenario);
         if (presentation == null || content.Scenarios.Single(s => s.Id == scenario).Mode != 1) return null;
         var source = RequestBattle(scenario);
@@ -23,6 +38,14 @@ public sealed partial class ClientGame
         if (custom ?? (customScenario != null))
         {
             if (session.World.Phase != TurnPhase.Finished || session.BattleResult != null) return session;
+            if (session.World.ExtensionState.TryGetValue(CampaignLimit,out long limit))
+            {
+                if (session.World.PendingDialogue != null) return session;
+                int five = Setting(session.World,CampaignFive,(int)limit);
+                int stars = session.World.Outcome==BattleOutcome.Victory ? BattleSettlement.Stars(session.World.Round,(int)limit,five) : 0;
+                return session with {BattleResult=new(session.BattleId,session.World.ScenarioId,session.World.Outcome.ToString(),
+                    session.World.Round,stars,(int)limit,five,0,0)};
+            }
             var sourceMap = RequestBattle(session.World.ScenarioId);
             return session with { BattleResult = new(session.BattleId,session.World.ScenarioId,session.World.Outcome.ToString(),
                 session.World.Round,0,sourceMap.Header[12],sourceMap.Header[13],0,session.CollectedMedals) };
@@ -85,7 +108,7 @@ public sealed partial class ClientGame
         if (result == null) return null;
         string scenario = session.World.ScenarioId;
         var entry = content.Presentations.Values.FirstOrDefault(p => p.Id == scenario || p.Alternate == scenario);
-        var next = session.World.LocalMultiplayer != null || entry == null || entry.Chapter == 0 ? null : content.Presentations.Values
+        var next = IsCampaign(customScenario) || session.World.LocalMultiplayer != null || entry == null || entry.Chapter == 0 ? null : content.Presentations.Values
             .Where(p => p.Chapter == entry.Chapter && string.CompareOrdinal(p.Id, entry.Id) > 0
                 && CampaignProgress.Accessible(content, session.Account, p.Id)
                 && (p.Countries.Length == 0 || p.Countries.Select(content.Countries.Canonical).Contains(content.Countries.Canonical(content.Battle(scenario).Factions.Single(f => !f.Ai).CountryId))))

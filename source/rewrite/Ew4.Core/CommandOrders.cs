@@ -263,7 +263,7 @@ public static partial class CommandOrders
         var ids = selected ?? Array.Empty<string>();
         if (ids.Distinct().Count() != ids.Count || ids.Count > r.Recipients.Count || ids.Any(id => !Candidates(w, source, skill).Contains(id)))
             throw new RuleViolation("orders.target", "Invalid order recipients");
-        if (r.Mode == "summon") return Summon(w, source, skill, slot, ids, bus);
+        if (r.Mode == "summon") return Summon(w, source, skill, ids, bus);
         if (r.SecondaryEnemy != null && secondary != null && (Unit(w, secondary) is not { } second || !Matches(w, source, second, r.SecondaryEnemy)
             || Distance(w, source.Cell, second.Cell) > r.SecondaryEnemy.Radius)) throw new RuleViolation("orders.target", "Invalid secondary enemy");
         var recipients = ids.Select(id => Unit(w, id)!).ToList();
@@ -357,14 +357,43 @@ public static partial class CommandOrders
         return negative && bus != null ? AfterSkillMorale(w, source, Unit(w, u.Id)!, skill, bus) : w;
     }
 
-    public static UnitState RefreshOrderMorale(WorldState w, UnitState u)
+    private static int ResolveOrderMorale(WorldState w, UnitState u, bool flagBearer)
     {
         int value = u.Morale.Baseline;
         foreach (var m in u.OrderMorale) value = Math.Clamp(m.Set ?? value + m.Change, -3, 1);
-        int effective = TurnEconomy.Morale(value, u.Morale.Duration, LocalPenalty(w, u, u.LocalPenalty),
+        return TurnEconomy.Morale(value, u.Morale.Duration, LocalPenalty(w, u, u.LocalPenalty),
             w.Factions.Single(f => f.Id == u.Owner).Shortage, u.IgnoresShortageMorale,
-            u.Combatant.Has(Ew4Combat.Skill(3)), u.HungerPenalty);
+            u.Combatant.Has(Ew4Combat.Skill(3)), u.HungerPenalty, flagBearer);
+    }
+
+    public static UnitState RefreshOrderMorale(WorldState w, UnitState u)
+    {
+        int effective = ResolveOrderMorale(w, u, u.HasFlagBearer);
+        if (u.Morale.Effective == effective && u.Combatant.Morale == effective) return u;
         return u with { Morale = u.Morale with { Effective = effective }, Combatant = u.Combatant with { Morale = effective } };
+    }
+
+    internal static UnitState WithTimedMorale(WorldState w, UnitState u, MoraleState morale)
+    {
+        var changed = u with { Morale = morale, Combatant = u.Combatant with { Morale = morale.Effective } };
+        return u.HasFlagBearer ? RefreshOrderMorale(w, changed) : changed;
+    }
+
+    // Older saves contain an effective morale value computed before the flag rework.
+    // The baseline and active orders are canonical, even when loading a current save.
+    public static WorldState RefreshFlagBearers(WorldState w)
+    {
+        UnitState[]? changed = null;
+        for (int i = 0; i < w.Units.Count; i++)
+        {
+            var u = w.Units[i];
+            if (!u.HasFlagBearer) continue;
+            var updated = RefreshOrderMorale(w, u);
+            if (ReferenceEquals(updated, u)) continue;
+            changed ??= w.Units.ToArray();
+            changed[i] = updated;
+        }
+        return changed == null ? w : w with { Units = changed };
     }
 
     private static bool Live(WorldState w, UnitState u, OrderGrant g, RuleEventBus bus) => g.Plan is "op_contact" or "op_delay" ? TokenLive(w,u,g,bus) : g.Plan == "payload_protection"
@@ -554,7 +583,11 @@ public static partial class CommandOrders
                     w = ApplyBonus(w, u, Unit(w, target.Id)!, skill, slot, r, null, bus, branch);
             }
         }
-        w=OperationBattle(before,AfterChoiceBattle(before, AfterFirePlans(before, AfterAdvanced(before, AfterPlans(before, w, a, d, bus), a, d, bus, counterattack), a, d, bus), a, d, bus),a,d,bus);
+        w = AfterPlans(before, w, a, d, bus);
+        w = AfterAdvanced(before, w, a, d, bus, counterattack);
+        w = AfterFirePlans(before, w, a, d, bus);
+        w = AfterChoiceBattle(before, w, a, d, bus);
+        w = OperationBattle(before, w, a, bus);
         foreach(var id in new[]{a.Id,d.Id}) if(Unit(w,id) is {} survivor) w=Set(w,survivor,"redirect",0);
         return w;
     }
@@ -592,7 +625,7 @@ public static partial class CommandOrders
         return (cells, context.Actor with { FreeRiverCrossings = first ? 1 : 0 });
     }
 
-    private static WorldState Summon(WorldState w, UnitState source, ExtensionSkill skill, SkillSlot slot, IReadOnlyList<string> selected, RuleEventBus bus)
+    private static WorldState Summon(WorldState w, UnitState source, ExtensionSkill skill, IReadOnlyList<string> selected, RuleEventBus bus)
     {
         var r = skill.Order!;
         if (selected.Count != r.Profiles.Length || selected.Distinct().Count() != selected.Count

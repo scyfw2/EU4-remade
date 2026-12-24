@@ -149,7 +149,22 @@
         // Project the marker tip with the map; keep its artwork at the original size.
         if(placement){Object.assign(b.style,{left:'calc('+((Number(placement.x)+25)/568*100)+'% - 25px)',top:'calc('+((Number(placement.y)+54)/320*100)+'% - 54px)',width:placement.w+'px',height:placement.h+'px'});b.append(this.api.uiImage(placement.frm1,Number(placement.w),Number(placement.h)));}
         else{const index=custom.indexOf(chapter);b.classList.add('custom-chapter');Object.assign(b.style,{left:(28+index%5*106)+'px',top:(190+Math.floor(index/5)*88)+'px',width:'54px',height:'62px'});b.append(this.api.uiImage('button_choosebattlezone_locked.png',54,62));}
-        b.title=chapter.name+' '+chapter.start+'–'+chapter.end;
+        if(chapter.id===7&&this.catalog.presentations.campaign7_01?.commander==='RegionalLouisFerdinand'){
+            const silhouette=b.firstElementChild;
+            if(silhouette)silhouette.style.filter='grayscale(1)';
+            const likeness=this.portrait('RegionalLouisFerdinand.png');
+            likeness.alt='';likeness.title='';
+            Object.assign(likeness.style,{position:'absolute',left:'5px',top:'4.5px',width:'40px',height:'40px',
+              border:'1.25px solid #d8b573',borderRadius:'50%',boxSizing:'border-box',background:'#23374b',objectFit:'cover',
+              pointerEvents:'none',boxShadow:'0 0 0 1px #213145,0 0 0 2px #f1e4cc'});
+            const caption=document.createElement('span');
+            caption.textContent=chapter.name;
+            Object.assign(caption.style,{position:'absolute',left:'-11px',right:'auto',top:'55px',width:'71px',lineHeight:'15px',
+              color:'#faeed1',fontSize:'10px',textShadow:'0 1px 1px #161b22',letterSpacing:'1px',pointerEvents:'none',
+              border:'1px solid #c8a56e',background:'#23364bef',borderRadius:'3px',boxShadow:'0 1px 3px #1c1d23aa'});
+            b.append(likeness,caption);
+          }
+          b.title=chapter.name+' '+chapter.start+'–'+chapter.end;
       }
       }
       document.getElementById('scenario-menu').onclick=e=>{if(!e.target.closest('.chapter-entry,.chapter-preview'))document.querySelector('.chapter-preview')?.remove();};
@@ -177,9 +192,20 @@
     async openChapter(chapter){
       await this.api.refreshCatalog();
       await this.api.loadLibrary('strategicmap');this.chapter=chapter;
-      document.getElementById('campaign-title').replaceChildren(this.lettering(this.text('title_selbattle'),'font_text_2_cn_hd','#ebe6e1',300,'center',{size:16,singleLine:true,maxHeight:21,inkCenter:true}));
+      if(chapter.id===7&&this.catalog.presentations.campaign7_01?.commander==='RegionalLouisFerdinand'){
+        const points=[[493,240,-20,-21],[512,226,-20,-23],[522,215,0,-22],
+          [508,247,-12,22],[528,236,8,22],[551,222,0,22],[566,208,10,-22]];
+        this.princePoints=points;
+        points.forEach((point,index)=>{
+          const entry=this.manifest.strategic['campaign7_0'+(index+1)];
+          if(entry)Object.assign(entry,{centerx:String(point[0]),centery:String(point[1]),
+            agex:String(point[0]+point[2]),agey:String(point[1]+point[3]),scale:1.3});
+        });
+        await Ew4OriginalUI.prepareText(chapter.name);
+      }
+      document.getElementById('campaign-title').replaceChildren(this.lettering(chapter.id===7&&this.catalog.presentations.campaign7_01?.commander==='RegionalLouisFerdinand'?chapter.name:this.text('title_selbattle'),'font_text_2_cn_hd','#ebe6e1',300,'center',{size:16,singleLine:true,maxHeight:21,inkCenter:true}));
       const list=document.getElementById('campaign-battles');list.replaceChildren();
-      const chapterArt=['france','coalition','holyroman','east','usa','uk'][chapter.id-1]||'france';
+      const chapterArt=['france','coalition','holyroman','east','usa','uk','coalition'][chapter.id-1]||'france';
       list.style.setProperty('--chapter-entry-image','url("/content/ui/image_menu_hd/button_choosestage_'+chapterArt+'.png")');
       const entryArt=this.manifest.atlases.image_menu_hd?.['button_choosestage_'+chapterArt+'.png'];
       const chapterStyles=this.manifest.campaignSelection?.chapters;
@@ -328,7 +354,32 @@
       this.api.menuArt.drawStrategic(draw,projected,camera.scale,camera.x,camera.y,textureScale);
       draw.translate(camera.x,camera.y);draw.scale(camera.scale,camera.scale);
       draw.save();draw.translate(Number(definition.centerx||410),Number(definition.centery||288));
-      if(lib.byName.has(definition.name))this.api.animation(lib,lib.byName.get(definition.name),this.strategicTick(lib,time),0,draw);
+      if(this.battle.chapter===7 && this.princePoints){
+        const points=this.princePoints,active=Number(this.battle.id.slice(-2))-1,here=points[active];
+        if(here){
+          draw.save();
+          draw.translate(-here[0],-here[1]);
+          draw.lineJoin='round';draw.lineCap='round';draw.beginPath();
+          points.forEach((p,i)=>{if(i)draw.lineTo(p[0],p[1]);else draw.moveTo(p[0],p[1]);});
+          draw.strokeStyle='#eee0bcbd';draw.lineWidth=1.6;draw.stroke();
+          draw.strokeStyle='#653c2f';draw.lineWidth=.72;draw.setLineDash([1.7,1.6]);draw.stroke();draw.setLineDash([]);
+          points.forEach((p,i)=>{
+            if(i===active)return;
+            const done=(this.catalog.campaignStars||{})['campaign7_0'+(i+1)]>0;
+            draw.beginPath();draw.arc(p[0],p[1],3.1,0,Math.PI*2);
+            draw.strokeStyle='#493627';draw.lineWidth=1.35;draw.stroke();
+            draw.fillStyle=done?'#cd922c':'#374e64';draw.fill();
+            draw.strokeStyle='#f1d8a3';draw.lineWidth=.65;draw.stroke();
+          });
+          draw.restore();
+          draw.shadowColor='#24170e90';draw.shadowBlur=2;draw.shadowOffsetY=1;
+          draw.beginPath();draw.arc(0,0,7.9,0,Math.PI*2);
+          draw.fillStyle='#902e25';draw.fill();draw.strokeStyle='#4e2f22';draw.lineWidth=2;draw.stroke();
+          draw.shadowColor='transparent';draw.strokeStyle='#f6d595';draw.lineWidth=1.05;draw.stroke();
+          draw.font='bold 11px Georgia,serif';draw.fillStyle='#fff2cc';draw.textAlign='center';draw.textBaseline='middle';
+          draw.fillText(String(active+1),0,.65);
+        }
+      }else if(lib.byName.has(definition.name))this.api.animation(lib,lib.byName.get(definition.name),this.strategicTick(lib,time),0,draw);
       draw.restore();
       const year=this.year?.querySelector('canvas');
       if(year){const w=parseFloat(year.style.width),h=parseFloat(year.style.height);draw.drawImage(year,Number(definition.agex||0)-w/2,Number(definition.agey||0)-h/2,w,h);}

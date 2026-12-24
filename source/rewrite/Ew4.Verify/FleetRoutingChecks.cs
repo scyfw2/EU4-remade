@@ -24,8 +24,9 @@ internal static class FleetRoutingChecks
         world=world with {Jurisdictions=TerritorialJurisdictions.FromAssignments(world,Enumerable.Repeat(-1,12).ToArray())};
         NavalSupplyRoutes Routes(WorldState w) => NavalSupplyRoutes.For(w,ship.Owner);
         var routes=Routes(world);
-        Check(routes.NearbyPorts(6).SequenceEqual([11,0]) && routes.NearbyPorts(7).SequenceEqual([11]),
-            "six sea cells including port aura edge");
+        Check(routes.NearbyPorts(9).SequenceEqual([11,0]) && routes.NearbyPorts(10).SequenceEqual([11]),
+            "nine sea cells including port aura edge");
+        Check(routes.ReachesAtSea(0,4) && !routes.ReachesAtSea(0,5),"ship relays still reach four sea cells");
         Check(routes.NearestPort(ship,p=>p==0) is {Port:0,Turns:5} && routes.NearestPort(ship,_=>false) is {Port:11,Turns:1},
             "travel days by movement budget and unfunded fallback");
         var block=world with {Units=[ship,foe]};
@@ -75,6 +76,45 @@ internal static class FleetRoutingChecks
         Check(AiFleetSupply.Plan(world with {Units=[released]},released,ai)==null,"full ship resumes ordinary mission");
 
         var turns=new WorldTurnRules {Buildings=[new("port",1,new(0,0,0))]};
+        WorldState Feed(WorldState state) => RegionalFood.Settle(state,state.Factions[1],turns);
+        var dryShip=ship with {Rations=0};
+        Check(Feed(world with {Units=[dryShip]}).Units[0].Rations==16 &&
+            Feed(world with {Units=[dryShip with {Cell=0}]}).Units[0].Rations==40,
+            "nine-cell loading is still one fifth of capacity, berthing is one half");
+        var emergency=world with {Units=[dryShip], Cells=cells.Select(c=>c with {StoredFood=0}).ToArray(),
+            Factions=world.Factions.Select(f=>f.Id==ship.Owner ? f with {SupplyCapital=0,Resources=f.Resources with {Food=20}} : f).ToArray()};
+        var rescued=Feed(emergency);
+        Check(rescued.Units[0] is {Rations:2,HungryTurns:0} && rescued.Factions[1].Resources.Food==17,
+            "an empty ship can draw only its meal and two days of reserve from the nation");
+        var stocked=Feed(emergency with {Units=[dryShip with {Cell=0,Rations=3}]});
+        Check(stocked.Units[0].Rations==2 && stocked.Factions[1].Resources.Food==20,
+            "a supplied warship cannot use national relief for ordinary dockside cargo");
+        var forecastBudget=new AiFoodBudget(emergency,emergency.Factions[1],turns,reserveFleetRelief:true);
+        Check(forecastBudget.Ledger.National==17 && forecastBudget.FleetLoadingStock(0)==0 &&
+            emergency.Factions[1].Resources.Food==20,
+            "the AI reserves actual emergency meals once without inventing cargo or charging the real account");
+        var forecast=NavalPortForecast.For(emergency,ship.Owner,turns);
+        Check(forecast.CanReplenish(dryShip,0,0) && !forecast.CanReplenish(dryShip,11,0),
+            "AI distinguishes a dry home port with emergency relief from an isolated port");
+        var isolated=Feed(emergency with {Units=[dryShip with {Cell=10}]});
+        var noCapital=Feed(emergency with {Factions=emergency.Factions.Select(f=>f with {SupplyCapital=null}).ToArray()});
+        Check(isolated.Units[0].HungryTurns==1 && isolated.Factions[1].Resources.Food==20 &&
+            noCapital.Units[0].HungryTurns==1 && noCapital.Factions[1].Resources.Food==20,
+            "emergency relief requires a reachable port connected to a controlled capital");
+        var two=Feed(emergency with {Units=[dryShip,dryShip with {Id="second",Cell=8}],
+            Factions=emergency.Factions.Select(f=>f with {Resources=f.Resources with {Food=3}}).ToArray()});
+        Check(two.Units.All(u=>u.HungryTurns==0) && two.Units.Sum(u=>u.Rations)==1 && two.Factions[1].Resources.Food==0,
+            "one national reserve pays both meals before attempting to store another day");
+        var mixed=Feed(emergency with {Units=[dryShip with {Cell=2,Support=new(){FoodConsumption=2}}],
+            Cells=emergency.Cells.Select((c,i)=>i==11 ? c with {StoredFood=5} : c).ToArray()});
+        Check(mixed.Units[0].Rations==4 && mixed.Cells[11].StoredFood==0 && mixed.Factions[1].Resources.Food==19,
+            "local stock at another reachable port is consumed before even one unit of emergency relief");
+        var separate=emergency with {Units=[dryShip with {Cell=0}],
+            Cells=emergency.Cells.Select((c,i)=>i==9 ? cells[0] : c).ToArray()};
+        separate=separate with {Jurisdictions=TerritorialJurisdictions.FromAssignments(separate,Enumerable.Repeat(-1,separate.Width).ToArray())};
+        var remote=Feed(separate);
+        Check(remote.Units[0].Rations==16 && remote.Factions[1].Resources.Food==20 && remote.Cells[9].StoredFood==483,
+            "an emergency-only berth cannot accelerate another port's offshore loads");
         var receiving=ship with {Cell=9,Support=new(){FoodConsumption=2},Rations=3,SupplyLoadingRound=world.Round-1};
         var local=world with {Units=[receiving],Cells=cells.Select((c,i)=>i==11 ? c with {IncomeOverride=new(0,0,3)} : c).ToArray()};
         var stay=AiFleetSupply.Plan(local,receiving,ai,turns);
@@ -88,7 +128,7 @@ internal static class FleetRoutingChecks
             "a crumb at the nearby port does not outrank an attainable complete meal");
         var shortSailing=Routes(shortPort);
         var enough=shortSailing.ChooseLoadingPort(receiving,2,ai.Movement.Search,2,p=>p==0?500:1);
-        Check(enough is {Port:0,ContactTurns:2,Turns:5},"return order considers first contact with six-cell supply range");
+        Check(enough is {Port:0,ContactTurns:0,Turns:5},"return order considers first contact with nine-cell supply range");
 
         var distress=world with {Units=[]};
         var victim=basis.Units[1] with {Id="transport",Cell=11,Transport=true,VoyageDays=15,Rations=0,
@@ -149,7 +189,10 @@ internal static class FleetRoutingChecks
             offshore.Units.Single(u=>u.Id==escort.Id) is { Rations:76,ReliefRecipient:null },
             "the assigned cargo and both ships' meals reconcile in ordinary settlement");
 
-        var scarce=distress with {Units=[escort with {Cell=7,Rations=9},spare with {Cell=8,Rations=9},victim]};
+        // Both escorts are outside the nine-cell port radius. Each can spare a meal but not a full pack.
+        var scarce=distress with {Width=15,Cells=[..distress.Cells,..distress.Cells.Skip(1).Take(3)],
+            Units=[escort with {Cell=10,Rations=10},spare with {Cell=11,Rations=11},victim with {Cell=14}]};
+        scarce=scarce with {Jurisdictions=TerritorialJurisdictions.FromAssignments(scarce,Enumerable.Repeat(-1,scarce.Width).ToArray())};
         var partial=AiPortRelief.For(scarce,tender.Owner,ai,turns);
         var lifesaver=scarce.Units.Single(u=>partial.ForShip(u.Id)!=null);
         Check(partial.IsClaimed(victim.Id),"only one partially provisioned ship reserves an otherwise unpaid meal");

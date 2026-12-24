@@ -230,7 +230,9 @@ internal static class SingleActionChecks
                 Units = defenseWorld.Units.Select(u => u.Id == builder.Id && mode == "cavalry" ? u with {
                     CommanderBase = null, Combatant = u.Combatant with { Profile = u.Combatant.Profile with { Category = "cavalry" } } } : u).ToArray() };
             var host = DefenseHost(mode, sample);
-            Check(Call(host, "action", new { op = "select", cell = builder.Cell, revision = initial.Revision }).GetProperty("installationOffers").GetArrayLength() == 0, mode + " prevents defense construction");
+            int expected = mode == "foreign" && sample.RegionalSupply ? 3 : 0;
+            Check(Call(host, "action", new { op = "select", cell = builder.Cell, revision = initial.Revision })
+                .GetProperty("installationOffers").GetArrayLength() == expected, mode + " defense offers match territorial rules");
         }
         File.WriteAllText(Path.Combine(defenseFolder, "backend.json"), JsonSerializer.Serialize(new { builder.Id, builder.Cell, errors = 0 }, ClientGame.Json));
         File.WriteAllText(Path.Combine(folder, "backend.json"), JsonSerializer.Serialize(new { checks, errors = 0,

@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -16,6 +15,7 @@ public sealed record ResourceIncomePatch(long? Money = null, long? Industry = nu
 
 public sealed record FoodEconomyView(long Base, long Farmland, long Settlements, long Other, long Reduction, long Total, long Consumption)
 {
+    public RegionalFood.GrainFlow? Treasury { get; init; }
     public long Net => Total - Consumption;
 }
 
@@ -79,6 +79,7 @@ public static class ScenarioEconomy
         }
         long total = checked(faction.IncomeBonus.Food + farms + settlements + other);
         long reduced = WorldArmyCapacity.IsOverLimit(world, faction.Id) ? total / 2 : total;
-        return new(faction.IncomeBonus.Food, farms, settlements, other, total - reduced, reduced, WorldTurns.FactionUpkeep(world, faction.Id));
+        return new(faction.IncomeBonus.Food, farms, settlements, other, total - reduced, reduced, WorldTurns.FactionUpkeep(world, faction.Id))
+            { Treasury = world.RegionalSupply ? RegionalFood.NationalTotals(world,faction) : null };
     }
 }

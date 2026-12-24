@@ -1,0 +1,59 @@
+"use strict";
+window.GloryFlagLanding = function(plot, routeHeight) {
+  const { geometry, position: origin } = plot.mesh;
+  const K = 4, C = 42 * K, N = 2 * C + 1;
+  const roof = new Float32Array(N * N).fill(-Infinity);
+  const v = geometry.attributes.position.array;
+  for (let i = 0; i < v.length; i += 9) {
+    const x = v[i], z = v[i + 2], y = v[i + 1];
+    const u = v[i + 3] - x, w = v[i + 5] - z, r = v[i + 6] - x, s = v[i + 8] - z;
+    const det = u * s - r * w;
+    if (Math.abs(det) < 1e-6) continue;
+    const left = Math.max(-C, Math.ceil((x + Math.min(0, u, r)) * K));
+    const right = Math.min(C, Math.floor((x + Math.max(0, u, r)) * K));
+    if (left > right) continue;
+    const top = Math.max(-C, Math.ceil((z + Math.min(0, w, s)) * K));
+    const bottom = Math.min(C, Math.floor((z + Math.max(0, w, s)) * K));
+    for (let j = top; j <= bottom; j++) {
+      const dz = j / K - z;
+      for (let t = left; t <= right; t++) {
+        const dx = t / K - x, a = (s * dx - r * dz) / det, b = (u * dz - w * dx) / det;
+        if (a < -1e-5 || b < -1e-5 || a + b > 1.00001) continue;
+        const k = (j + C) * N + t + C;
+        roof[k] = Math.max(roof[k], y + (v[i + 4] - y) * a + (v[i + 7] - y) * b);
+      }
+    }
+  }
+  const world = (x, z) => routeHeight(origin.x + x, origin.z + z);
+  const ground = (x, z) => world(x, z) - origin.y;
+  function surface(x, z) {
+    var _a, _b;
+    const land = ground(x, z), a = Math.round(x * K), b = Math.round(z * K);
+    if (Math.abs(a) > C || Math.abs(b) > C) return land;
+    const k = (b + C) * N + a + C, h = roof[k];
+    if (h <= land) return land;
+    const nearby = Math.max(
+      (_a = roof[k - N]) != null ? _a : -Infinity,
+      (_b = roof[k + N]) != null ? _b : -Infinity,
+      a > -C ? roof[k - 1] : -Infinity,
+      a < C ? roof[k + 1] : -Infinity
+    );
+    return h > nearby + 1.5 ? Math.max(land, nearby) : h;
+  }
+  surface.ground = ground;
+  surface.dry = (x, z) => {
+    if (world(x, z) < 2.8) return false;
+    const a = x / 1.04, b = z / 1.04;
+    switch (plot.streets) {
+      case "gb":
+        return !(a > -25 && a < 24 && b > 5.65 && b < 13 && surface(x, z) < 0.97);
+      case "common":
+        return !((Math.abs(b - 3.61) < 3.22 && Math.abs(a) < 24 || Math.abs(a - 6.66) < 3.21 && b > 6 && b < 24) && surface(x, z) < 1.04);
+      case "ca":
+        return !(a > 12.9 && a < 18.2 && Math.abs(b) < 18.2);
+      default:
+        return true;
+    }
+  };
+  return surface;
+};

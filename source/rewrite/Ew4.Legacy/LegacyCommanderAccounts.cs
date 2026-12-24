@@ -62,10 +62,14 @@ public sealed class LegacyCommanderAccounts
         if (commerce.Count != combat.TitleProgression.Levels.Count || commerce.Values.Any(v => v < 0))
             throw new RuleViolation("legacy.metagame_tables", "Invalid title commerce stages");
         var skills = combat.SkillParameters ?? LegacySkillParameters.Default;
+        const int training = NativeSkillComposition.TrainingTeaching;
         var inheritance = new CommanderInheritanceRules { Rank = combat.RankProgression, Title = combat.TitleProgression,
             RankPercent = data.GetProperty("rank_percent").EnumerateArray().Select(v => v.GetInt32()).ToArray(),
             TitlePercent = data.GetProperty("title_percent").EnumerateArray().Select(v => v.GetInt32()).ToArray(),
             Abilities = Abilities.Select((id, i) => new InheritedAbilityRule(Ew4Combat.Skill(33 + i), id, skills.Gain(33 + i), skills.Maximum(33 + i)))
+                // Training occupies its own field in the 60-byte roster format, after the seven abilities.
+                .Append(new InheritedAbilityRule(Ew4Combat.Skill(training), "training", skills.Gain(training),
+                    Math.Min(skills.Maximum(training), combat.Training.Stages.Count - 1)))
                 .Concat(customAbilities ?? []).ToArray() };
         inheritance.Validate();
         var business = runtime.SourceTrees.GetProperty("def_commander.xml").GetProperty("children").EnumerateArray()

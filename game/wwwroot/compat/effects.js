@@ -528,7 +528,19 @@
       var _a;
       const events = this.data.timelines[name];
       if (!events) return 0;
-      const instance = { x, y, events, started: (_a = options.started) != null ? _a : performance.now(), speed: options.speed || 1, scale: options.scale || 1, done: /* @__PURE__ */ new Set(), emitters: [], get particles() {
+      const salvos = options.muzzles;
+      const cues = (salvos == null ? void 0 : salvos.soldiers) === events.length + 1 && events.length ? [...events, { ...events.at(-1), sound: void 0 }] : events;
+      const shots = options.single ? events.slice(0, 1) : typeof salvos === "function" ? cues.map((event, i) => {
+        var _a2, _b;
+        return { ...event, at: (_b = (_a2 = options.skirmish) == null ? void 0 : _a2.shots[i]) != null ? _b : event.at, mounted: () => salvos(i) };
+      }) : (salvos == null ? void 0 : salvos.length) ? events.flatMap((event) => salvos.map((p, i) => ({
+        ...event,
+        x: (p.x - x) / (options.scale || 1),
+        y: (p.y - y) / (options.scale || 1),
+        rot: p.rot,
+        sound: i ? void 0 : event.sound
+      }))) : events;
+      const instance = { x, y, events: shots, started: (_a = options.started) != null ? _a : performance.now(), speed: options.speed || 1, scale: options.scale || 1, done: /* @__PURE__ */ new Set(), emitters: [], get particles() {
         return this.emitters.flatMap((e) => e.particles);
       }, seed: this.serial++ };
       this.instances.push(instance);
@@ -592,16 +604,19 @@
       }
     }
     emit(instance, event) {
+      var _a;
+      const gun = (_a = event.mounted) == null ? void 0 : _a.call(event);
+      if (gun) event = { ...event, x: (gun.x - instance.x) / instance.scale, y: (gun.y - instance.y) / instance.scale, rot: gun.rot };
       this.sound(event.sound);
       if (event.type === "animation" || event.type === "image") return;
       const definitions = this.data.definitions[event.name];
       if (!definitions) return;
       for (const definition of definitions) instance.emitters.push(new ParticleEmitter(definition, event, Math.imul(instance.seed, 65537) + instance.emitters.length, instance));
     }
-    texture(name, color) {
+    texture(name, color, onGlass = false) {
       const atlas = this.api.manifest.atlases.eff, sprite = atlas == null ? void 0 : atlas[name], image = this.api.image("images/eff.png");
       if (!sprite || !image.complete || !image.naturalWidth) return null;
-      const rgb = color.slice(0, 3).map((v) => Math.round(v / 16) * 16), key = name + rgb.join(",");
+      const rgb = color.slice(0, 3).map((v) => Math.round(v / 16) * 16), key = (onGlass ? "glow:" : "") + name + rgb.join(",");
       if (!this.tints.has(key)) {
         if (this.tints.size > 256) this.tints.delete(this.tints.keys().next().value);
         const canvas = document.createElement("canvas");
@@ -614,6 +629,19 @@
         d.fillRect(0, 0, canvas.width, canvas.height);
         d.globalCompositeOperation = "destination-in";
         d.drawImage(image, sprite.x, sprite.y, sprite.w, sprite.h, 0, 0, sprite.w, sprite.h);
+        if (onGlass) {
+          const pixels = d.getImageData(0, 0, canvas.width, canvas.height), rgba = pixels.data;
+          for (let i = 0; i < rgba.length; i += 4) {
+            const peak = Math.max(rgba[i], rgba[i + 1], rgba[i + 2]);
+            rgba[i + 3] *= peak / 255;
+            if (!peak) continue;
+            const gain = 255 / peak;
+            rgba[i] *= gain;
+            rgba[i + 1] *= gain;
+            rgba[i + 2] *= gain;
+          }
+          d.putImageData(pixels, 0, 0);
+        }
         this.tints.set(key, canvas);
       }
       return this.tints.get(key);
@@ -638,7 +666,7 @@
     }
     frame(draw, time, layer = "foreground", visibleRect = null) {
       this.instances = this.instances.filter((instance) => {
-        var _a, _b, _c;
+        var _a, _b, _c, _d, _e;
         if ((instance.layer || "foreground") !== layer) return true;
         const elapsed = (time - instance.started) / 1e3 * instance.speed;
         if (elapsed < 0) return true;
@@ -698,7 +726,7 @@
             const anchorX = sprite ? Number(sprite.refx || 0) / sprite.w : 0.5, anchorY = sprite ? Number(sprite.refy || 0) / sprite.h : 0.5;
             const radius = Math.hypot(width, height) * Math.max(anchorX, 1 - anchorX, anchorY, 1 - anchorY);
             if (!inView(visibleRect, x, y, radius)) continue;
-            const color = p.color.map((v, i) => v * track(p.tracks, life, ["r", "g", "b", "a"][i])), texture = draw.gpu ? this.particleAtlas() : this.texture((_c = p.image) == null ? void 0 : _c.file, color);
+            const color = p.color.map((v, i) => v * track(p.tracks, life, ["r", "g", "b", "a"][i])), texture = draw.gpu ? this.particleAtlas() : this.texture((_c = p.image) == null ? void 0 : _c.file, color, ((_d = p.image) == null ? void 0 : _d.blend) === "add" && ((_e = draw.canvas) == null ? void 0 : _e.id) === "glory-ink");
             if (!texture || !sprite) continue;
             draw.save();
             draw.translate(x, y);

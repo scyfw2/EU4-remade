@@ -3,7 +3,7 @@ window.Ew4SkillUI={
   icon(skill,size,uiImage,active=false){
     const legacy=/^ew4\.skill\.(\d+)$/.exec(skill.id||'');
     const number=legacy?Number(legacy[1])+1:0;
-    const icon=skill.icon||(number>=1&&number<=40?'skill_'+String(number).padStart(2,'0')+'.png':null);
+    const icon=skill.icon||(number>=1&&number<=41?'skill_'+String(number).padStart(2,'0')+'.png':null);
     if(!icon){
       if(!active)return uiImage('button_generalinfo.png',size);
       const mark=document.createElement('span');mark.textContent='✦';mark.setAttribute('aria-hidden','true');return mark;

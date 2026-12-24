@@ -12,17 +12,21 @@ public sealed partial class ClientGame
         SessionContentBinding Binding, DateTimeOffset Created, Guid? Generation = null, bool Deployment = false);
     private sealed record EditorCommand(string? Token = null, string? Scenario = null, long Revision = -1,
         int Rounds = 0, string? Name = null, bool Overwrite = false, string? RequestId = null, string? MapId = null,
-        bool RoundCheckpoints = false);
+        bool RoundCheckpoints = false, bool Campaign = false);
     private sealed record EditorSaveResult(long Revision, string Name, bool Overwrite, SavedMap Map);
     private sealed class EditorWork(ClientGame host, WorldState original, SavedMap? map)
     {
         public readonly ClientGame Host = host;
+        public bool Campaign;
+        // Older custom maps may not carry the Deployment flag even when they are round-one drafts.
+        public bool CanEditNationalFood => !Campaign && FirstRound == 1 && BeforeSimulation == null;
         public readonly string?[] Owners = original.Cells.Select(c => c.Owner).ToArray();
         public readonly int FirstRound = host.Require().Session.World.Round;
         public readonly bool InitialDeployment = map == null || map.Deployment;
         public LegacyScenarioStart? BeforeSimulation;
         public int? TargetRound;
         public bool RoundCheckpoints;
+        public int DisplayedRound;
         public SavedMap? BoundMap = map;
         public EditorSaveResult? LastSave;
         public readonly Dictionary<Guid, EditorSaveResult> SaveRequests = [];
@@ -30,26 +34,29 @@ public sealed partial class ClientGame
     }
     private readonly Dictionary<string, EditorWork> editorWork = new(StringComparer.Ordinal);
     private string? customScenario, customName;
-    private string MapLibrary => Path.Combine(saveDirectory, "custom-conquests");
+    private string MapFolder(string id) => Path.Combine(saveDirectory, IsCampaign(id) ? "custom-campaigns" : "custom-conquests");
     private const string CustomPrefix = "custom-conquest-";
     private bool EditableScenario(string id)
     {
-        if (id is "conquest1" or "conquest2" or "conquest3" or "conquest4" or "conquest5" or "conquest6")
-            return content.Scenarios.Any(s => s.Id == id && s.Mode == 2);
+        if (!content.Scenarios.Any(s => s.Id == id && s.Mode == 2)) return false;
+        if (id is "conquest1" or "conquest2" or "conquest3" or "conquest4" or "conquest5" or "conquest6") return true;
         foreach (var prefix in new[] { "conquestfareast", "conquestnanyang" })
         {
             if (!id.StartsWith(prefix, StringComparison.Ordinal) || !int.TryParse(id.AsSpan(prefix.Length), out var version)) continue;
-            return content.Scenarios.Any(s => s.Id == id && s.Mode == 2) && !content.Scenarios.Any(s => s.Mode == 2 &&
+            return !content.Scenarios.Any(s => s.Mode == 2 &&
                 s.Id.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(s.Id.AsSpan(prefix.Length), out var other) && other > version);
         }
         return false;
     }
-    private static bool ValidMapId(string? id) => id?.StartsWith(CustomPrefix, StringComparison.Ordinal) == true
-        && Guid.TryParseExact(id.AsSpan(CustomPrefix.Length), "N", out _);
+    private static bool ValidMapId(string? id)
+    {
+        string prefix = IsCampaign(id) ? CampaignPrefix : CustomPrefix;
+        return id?.StartsWith(prefix,StringComparison.Ordinal) == true && Guid.TryParseExact(id.AsSpan(prefix.Length),"N",out _);
+    }
     private static RuleViolation ChangedMap() => new("editor.map_changed", "这张地图已被其他编辑会话更新，请重新打开，或另存为新地图");
     private string OpeningPath(SavedMap map)
     {
-        string dir = Path.Combine(MapLibrary, map.Id);
+        string dir = Path.Combine(MapFolder(map.Id), map.Id);
         if (map.Generation is Guid generation)
         {
             string staged = Path.Combine(dir, $"opening-{generation:N}.json");
@@ -59,23 +66,25 @@ public sealed partial class ClientGame
     }
     private SavedMap? FindCustomMap(string? id)
     {
-        if (id?.StartsWith(CustomPrefix, StringComparison.Ordinal) != true) return null;
+        if (id == null || !IsCampaign(id) && !id.StartsWith(CustomPrefix, StringComparison.Ordinal)) return null;
         if (!ValidMapId(id)) throw new RuleViolation("editor.map", "无效的自定义地图");
-        string path = Path.Combine(MapLibrary, id, "map.json");
+        string path = Path.Combine(MapFolder(id), id, "map.json");
         if (!File.Exists(path) || new FileInfo(path).Length > 65536) throw new RuleViolation("editor.map", "找不到自定义地图");
         var meta = JsonSerializer.Deserialize<SavedMap>(File.ReadAllBytes(path), Json);
         if (meta?.Id != id || meta.Countries is not { Length: > 0 } || meta.Binding == null
             || string.IsNullOrWhiteSpace(meta.Name) || meta.Name.Length > 80 || meta.Name.Any(char.IsControl)
             || !File.Exists(OpeningPath(meta))
-            || !content.Scenarios.Any(s => s.Id == meta.BaseScenario && s.Mode == 2))
+            || !content.Scenarios.Any(s => s.Id == meta.BaseScenario && s.Mode == (IsCampaign(id) ? 1 : 2)))
             throw new RuleViolation("editor.map", "自定义地图的基础剧本不可用");
         return meta;
     }
-    private IReadOnlyList<SavedMap> CustomMaps()
+    private IReadOnlyList<SavedMap> CustomMaps(bool campaign = false)
     {
-        if (!Directory.Exists(MapLibrary)) return [];
+        string prefix = campaign ? CampaignPrefix : CustomPrefix;
+        var library = MapFolder(prefix);
+        if (!Directory.Exists(library)) return [];
         var result = new List<SavedMap>();
-        foreach (var dir in Directory.EnumerateDirectories(MapLibrary, CustomPrefix + "*"))
+        foreach (var dir in Directory.EnumerateDirectories(library, prefix + "*"))
         {
             var name = Path.GetFileName(dir);
             if (!ValidMapId(name)) continue;
@@ -98,13 +107,19 @@ public sealed partial class ClientGame
         catch (FileNotFoundException) when (Path.GetFileName(path) != "opening.json")
         {
             // A concurrent writer completed the final rename after the versioned path was selected.
-            source = SessionSave.Read(Path.Combine(MapLibrary, map.Id, "opening.json"), map.Binding);
+            source = SessionSave.Read(Path.Combine(MapFolder(map.Id), map.Id, "opening.json"), map.Binding);
         }
         if (FindCustomMap(map.Id)?.Generation != map.Generation) throw ChangedMap();
         var old = source.World;
         if (old.ScenarioId != map.BaseScenario || original != null && (old.Width != original.Width || old.Height != original.Height))
             throw new RuleViolation("editor.layout", "自定义地图与底图不兼容");
-        return original == null ? source : source with { World = RegionalFood.Initialize(old,original) };
+        // Round-one map templates have an authored budget, even if the previous version
+        // already distributed it. Preserve a later-round simulation saved as a scenario.
+        if (old.RegionalSupply && old.Round == 1)
+            old = RegionalFood.AllocateOpeningFood(old);
+        else if (original != null || old.RegionalSupply)
+            old = RegionalFood.Initialize(old,original);
+        return source with { World = CommandOrders.RefreshFlagBearers(old) };
     }
     private object CustomCountryChoices(SavedMap map)
     {
@@ -122,9 +137,9 @@ public sealed partial class ClientGame
             var definition = content.Country(c.id);
             var capitalCell = f.Capital?.Cell;
             if (capitalCell == null || world.Cells[capitalCell.Value].Owner != f.Id)
-                capitalCell = world.Cells.Select((cell, i) => (cell, i)).Where(p => p.cell.Owner == f.Id && p.cell.BuildingKind != null)
-                    .OrderByDescending(p => p.cell.BuildingKind == "city").ThenByDescending(p => p.cell.BuildingLevel)
-                    .Select(p => (int?)p.i).FirstOrDefault() ?? world.Units.FirstOrDefault(u => u.Owner == f.Id)?.Cell;
+                capitalCell = ConquestEditorEdits.PreferredSite(world.Cells, Enumerable.Range(0, world.Cells.Count)
+                    .Where(i => world.Cells[i].Owner == f.Id && world.Cells[i].BuildingKind != null))
+                    ?? world.Units.FirstOrDefault(u => u.Owner == f.Id)?.Cell;
             const string prefix = "ew4.camp.";
             int camp = f.Camp.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(f.Camp.AsSpan(prefix.Length), out var value)
                 ? value : c.source.Camp;
@@ -214,23 +229,26 @@ public sealed partial class ClientGame
     }
     private object EditorRequest(string path, string body)
     {
+        if (path == "/api/editor-campaigns") return CampaignCards();
         if (path == "/api/editor-maps") return CustomMaps().Select(MapCard).ToArray();
         var command = JsonSerializer.Deserialize<EditorCommand>(body, Json) ?? throw new RuleViolation("editor.request", "缺少编辑命令");
         if (path == "/api/editor-open")
         {
             string scenario = command.Scenario ?? "";
             var custom = FindCustomMap(scenario);
-            if (custom == null && !EditableScenario(scenario))
+            if (custom != null && IsCampaign(custom.Id) != command.Campaign)
+                throw new RuleViolation("editor.mode","请从对应的编辑器打开");
+            if (custom == null && !(command.Campaign ? CanEditBattle(scenario) : EditableScenario(scenario)))
                 throw new RuleViolation("editor.template", "请选择征服底图或已保存的自定义地图");
             string baseScenario = custom?.BaseScenario ?? scenario;
             foreach (var key in editorWork.Where(p => DateTimeOffset.UtcNow - p.Value.LastUsed > TimeSpan.FromDays(1)).Select(p => p.Key).ToArray()) editorWork.Remove(key);
             if (editorWork.Count >= 12) throw new RuleViolation("editor.sessions", "打开的编辑会话过多，请先关闭其他编辑页");
             string token = Guid.NewGuid().ToString("N");
             var host = new ClientGame(content, Path.Combine(saveDirectory, "editor-preview", token), clock, modName, saveIdentity);
-            var faction = content.Battle(baseScenario).Factions.First(f => f.Camp != 4);
-            host.country = content.Countries.Canonical(faction.CountryId);
+            host.country = command.Campaign ? null : content.Countries.Canonical(content.Battle(baseScenario).Factions.First(f => f.Camp != 4).CountryId);
             var start = content.Start(baseScenario, host.country);
-            if (custom == null) host.game = ConquestEditorEdits.Prepare(content, start);
+            if (command.Campaign) host.game = OpenCampaign(start,custom);
+            else if (custom == null) host.game = ConquestEditorEdits.Prepare(content, start);
             else
             {
                 var saved = ReadCustomOpening(custom, start.Session.World);
@@ -239,7 +257,7 @@ public sealed partial class ClientGame
                 host.customName = custom.Name;
             }
             host.localAccount = host.game.Session.Account;
-            var draft = new EditorWork(host, start.Session.World, custom);
+            var draft = new EditorWork(host, command.Campaign ? host.game.Session.World : start.Session.World, custom) { Campaign = command.Campaign };
             editorWork.Add(token, draft);
             try { return EditorView(token, draft, includeOptions: true); }
             catch { editorWork.Remove(token); throw; }
@@ -249,7 +267,12 @@ public sealed partial class ClientGame
         edit.LastUsed = DateTimeOffset.UtcNow;
         if (path == "/api/editor-close") { editorWork.Remove(command.Token); return new { closed = true }; }
         if (path == "/api/editor-state") return EditorView(command.Token, edit, includeOptions: true);
-        if (path == "/api/editor-save") return SaveEditorMap(edit, command);
+        if (path == "/api/editor-save")
+        {
+            if (edit.Campaign && edit.BeforeSimulation != null)
+                throw new RuleViolation("editor.busy","请先还原战役开局，再保存部署");
+            return SaveEditorMap(edit, command);
+        }
         var hostGame = edit.Host;
         var current = hostGame.Require();
         if (current.Session.Revision != command.Revision) throw new RuleViolation("editor.stale", "编辑状态已改变，请刷新");
@@ -265,15 +288,19 @@ public sealed partial class ClientGame
             return EditorView(command.Token, edit);
         }
         if (path == "/api/editor-simulate") return EditorSimulate(command.Token, edit, command.Rounds, command.RoundCheckpoints);
+        if (edit.Campaign && path == "/api/editor-edit" && edit.BeforeSimulation != null)
+            throw new RuleViolation("editor.busy","请先还原战役开局，再编辑部署");
         if (edit.TargetRound != null) throw new RuleViolation("editor.busy", "请先完成模拟或还原初始状态");
-        if (path == "/api/editor-edit")
-        {
-            using var doc = JsonDocument.Parse(body);
-            hostGame.game = ConquestEditorEdits.Apply(content, current, edit.Owners, doc.RootElement,
-                edit.InitialDeployment && edit.BeforeSimulation == null);
-            return EditorView(command.Token, edit);
-        }
-        throw new RuleViolation("editor.route", "未知编辑器命令");
+        if (path != "/api/editor-edit") throw new RuleViolation("editor.route", "未知编辑器命令");
+        using var doc = JsonDocument.Parse(body);
+        var updated = edit.Campaign
+            ? EditCampaign(current, edit.Owners, doc.RootElement)
+            : ConquestEditorEdits.Apply(content, current, edit.Owners, doc.RootElement,
+                edit.InitialDeployment && edit.BeforeSimulation == null, canEditNationalFood: edit.CanEditNationalFood);
+        hostGame.game = updated;
+        if (edit.Campaign)
+            for (int i = 0; i < edit.Owners.Length; i++) edit.Owners[i] = updated.Session.World.Cells[i].Owner;
+        return EditorView(command.Token, edit);
     }
     private object EditorView(string token, EditorWork edit, bool includeOptions = false, bool roundCheckpoint = false)
     {
@@ -292,7 +319,10 @@ public sealed partial class ClientGame
             targetRound = edit.TargetRound,
             view = h.View(deferMoveNavigation: true),
             options = includeOptions ? ConquestEditorEdits.Options(content, current) : null,
-            initialOwners = includeOptions ? edit.Owners : null,
+            initialOwners = includeOptions || edit.Campaign ? edit.Owners : null,
+            campaign = edit.Campaign ? CampaignForm(current) : null,
+            openingFood = edit.CanEditNationalFood
+                ? s.World.Factions.ToDictionary(f => f.Id, f => f.OpeningFoodBudget ?? f.Resources.Food) : null,
             commandersByUnit = ConquestEditorEdits.CommanderAssignments(content, current)
         };
     }
@@ -328,9 +358,9 @@ public sealed partial class ClientGame
         var w = current.Session.World;
         var countries = edit.Host.FactionCountries(w);
         var eligible = RequestBattle(w.ScenarioId).Factions.Where(f => f.Camp != 4).Select(f => content.Countries.Canonical(f.CountryId)).ToHashSet();
-        var playable = w.Factions.Where(f => !f.Defeated && eligible.Contains(countries[f.Id])).Select(f => countries[f.Id]).ToArray();
+        string[] playable = edit.Campaign ? [countries[current.Session.PlayerFaction]] : w.Factions.Where(f => !f.Defeated && eligible.Contains(countries[f.Id])).Select(f => countries[f.Id]).ToArray();
         if (playable.Length == 0) throw new RuleViolation("editor.country", "局势中没有能开局的国家");
-        string mapId = previous?.Id ?? CustomPrefix + Guid.NewGuid().ToString("N");
+        string mapId = previous?.Id ?? (edit.Campaign ? CampaignPrefix : CustomPrefix) + Guid.NewGuid().ToString("N");
         var meta = new SavedMap(mapId, name, w.ScenarioId, playable, new(current.Session.ContentRevision, w.ContentRevision,
             current.Session.Account.ContentRevision), previous?.Created ?? DateTimeOffset.UtcNow,
             previous == null ? null : Guid.NewGuid(), edit.InitialDeployment && edit.BeforeSimulation == null);
@@ -346,20 +376,21 @@ public sealed partial class ClientGame
     }
     private void CreateEditorMap(SavedMap meta, GameSession session)
     {
-        Directory.CreateDirectory(MapLibrary);
-        string stage = Path.Combine(MapLibrary, "pending-" + meta.Id);
+        string library = MapFolder(meta.Id);
+        Directory.CreateDirectory(library);
+        string stage = Path.Combine(library, "pending-" + meta.Id);
         Directory.CreateDirectory(stage);
         try
         {
             SessionSave.WriteAtomic(Path.Combine(stage, "opening.json"), session);
             File.WriteAllBytes(Path.Combine(stage, "map.json"), JsonSerializer.SerializeToUtf8Bytes(meta, Json));
-            Directory.Move(stage, Path.Combine(MapLibrary, meta.Id));
+            Directory.Move(stage, Path.Combine(library, meta.Id));
         }
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, true); }
     }
     private void ReplaceEditorMap(SavedMap previous, SavedMap next, GameSession session)
     {
-        string dir = Path.Combine(MapLibrary, previous.Id);
+        string dir = Path.Combine(MapFolder(previous.Id), previous.Id);
         using var writer = new FileStream(Path.Combine(dir, "write.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite,
             FileShare.None, 1, FileOptions.DeleteOnClose);
         if (FindCustomMap(previous.Id)?.Generation != previous.Generation) throw ChangedMap();
@@ -402,12 +433,16 @@ public sealed partial class ClientGame
             throw new RuleViolation("editor.rounds", "请输入正整数回合数，进行中的模拟可继续或还原");
         if (rounds > 0)
         {
-            edit.TargetRound = checked(w.Round + rounds);
-            edit.RoundCheckpoints = roundCheckpoints;
+            int target = edit.Campaign
+                ? (int)Math.Min((long)w.Round + rounds, (long)Setting(w,CampaignLimit,30) + 1)
+                : checked(w.Round + rounds);
+            if (edit.Campaign && edit.BeforeSimulation != null && w.Phase == TurnPhase.Finished)
+                throw new RuleViolation("editor.finished", "战役已结束，请还原开局后重新模拟");
             if (edit.BeforeSimulation == null)
             {
-                edit.BeforeSimulation = start with { Session = start.Session.Copy() };
-                h.game = start with
+                // Keep the chosen player as Human for campaign victory and loss rules.
+                // EditorAiStep still runs normal AI for every faction, including that player.
+                var simulation = edit.Campaign ? h.StartCampaignSimulation(start) : start with
                 {
                     Session = start.Session with
                     {
@@ -417,17 +452,28 @@ public sealed partial class ClientGame
                         }
                     }
                 };
+                edit.BeforeSimulation = start with { Session = start.Session.Copy() };
+                h.game = simulation;
             }
+            edit.TargetRound = target;
+            edit.RoundCheckpoints = roundCheckpoints;
+            edit.DisplayedRound = w.Round;
         }
         else if (roundCheckpoints) edit.RoundCheckpoints = true;
         var time = Stopwatch.StartNew();
-        using var observer = new WorldExecutionContext(observeAllCountries: true);
+        using var observer = new WorldExecutionContext(observeAllCountries: !edit.Campaign);
+        // Drain events before reporting a round boundary or victory, even when
+        // a chain of lines spans more than one time slice.
+        bool Pending(WorldState world) => edit.Campaign &&
+            (world.PendingDialogue != null || world.Phase is not (TurnPhase.Active or TurnPhase.Finished));
+        int displayedRound = edit.Campaign ? edit.DisplayedRound : w.Round;
         try
         {
             // Keep the full target on the server. A client can draw this exact boundary,
             // reconnect, and continue without an AI action from the next round leaking in.
-            while (h.Require().Session.World is { } next && next.Round < edit.TargetRound && next.Phase != TurnPhase.Finished
-                && (!edit.RoundCheckpoints || next.Round == w.Round))
+            while (h.Require().Session.World is { } next && (Pending(next) ||
+                next.Round < edit.TargetRound && next.Phase != TurnPhase.Finished
+                && (!edit.RoundCheckpoints || next.Round == displayedRound)))
             {
                 h.EditorAiStep();
                 if (time.ElapsedMilliseconds >= 300) break;
@@ -435,13 +481,18 @@ public sealed partial class ClientGame
         }
         catch { edit.TargetRound = null; throw; }
         var end = h.Require().Session;
-        if (end.World.Round >= edit.TargetRound || end.World.Phase == TurnPhase.Finished)
+        if (!Pending(end.World) && (end.World.Round >= edit.TargetRound || end.World.Phase == TurnPhase.Finished))
         {
             edit.TargetRound = null;
+            if (edit.Campaign && end.World.Phase == TurnPhase.Finished)
+                h.game = h.Require() with { Session = h.SettleBattle(end, custom: true) };
             return EditorView(token, edit);
         }
-        if (edit.RoundCheckpoints && end.World.Round != w.Round)
+        if (!Pending(end.World) && edit.RoundCheckpoints && end.World.Round != displayedRound)
+        {
+            edit.DisplayedRound = end.World.Round;
             return EditorView(token, edit, roundCheckpoint: true);
+        }
         var active = end.World.Factions.Single(f => f.Id == end.World.ActiveFaction);
         return new { done = false, revision = end.Revision, round = end.World.Round, simulatedRounds = end.World.Round - edit.FirstRound,
             targetRound = edit.TargetRound, activeFaction = active.Id, activeFactionName = active.Name };
@@ -467,7 +518,7 @@ public sealed partial class ClientGame
             var choice = ev.Popup!.Choices.First(c => c.Condition == null || ScenarioRules.Match(w, c.Condition, content.Extensions.Bus.Scripts));
             change = ScenarioRules.Choose(w, w.Revision, ev.Id, choice.Id, content.Extensions.Bus.Scripts);
         }
-        else if (w.Phase != TurnPhase.Active)
+        else if (w.Phase is not (TurnPhase.Active or TurnPhase.Finished))
             change = WorldTurns.Resume(w, w.Revision, rules.Turns, w.PendingDialogue);
         else if (w.PendingDialogue != null)
             change = new(WorldEvents.Acknowledge(w, w.PendingDialogue), []);
@@ -475,6 +526,8 @@ public sealed partial class ClientGame
             change = WorldAi.ExecuteNextStep(w, rules.Ai, rules.Production[w.ActiveFaction], rules.Turns, rules.Battle);
         change = PrepareChange(change);
         var after = SessionActions.CommitWorld(s, s.Revision, change).State;
+        if (after.World.CampaignAiEvents != null && change.Notices.Any(n => n.Kind == "event.triggered"))
+            start = start with { Rules = start.Rules with { Ai = CampaignOrderRules(after.World,start.Rules.Ai) } };
         game = start with { Session = after, Notices = change.Notices };
     }
 }

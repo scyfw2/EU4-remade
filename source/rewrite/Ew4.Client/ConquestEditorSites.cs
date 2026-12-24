@@ -10,8 +10,15 @@ public static partial class ConquestEditorEdits
     // A template cell carries native art, labels, facility flags and capital income.
     // Keep its origin separate from the current hex so moves survive serialization.
     private const string OriginPrefix = "editor.site.";
-    private static string OriginKey(int i) => OriginPrefix + i.ToString(CultureInfo.InvariantCulture);
+    internal static string OriginKey(int i) => OriginPrefix + i.ToString(CultureInfo.InvariantCulture);
     private static int SiteOrigin(WorldState w, int i) => w.ExtensionState.TryGetValue(OriginKey(i), out long value) ? (int)value : i;
+    // Each editor chooses its eligible sites. Resolve ties identically in the
+    // country preview and when a territory or building edit moves the capital.
+    internal static int? PreferredSite(IReadOnlyList<CellState> cells, IEnumerable<int> candidates) =>
+        candidates.OrderByDescending(i => cells[i].BuildingKind == "city")
+            .ThenByDescending(i => cells[i].BuildingLevel).ThenBy(i => i)
+            .Select(i => (int?)i).FirstOrDefault();
+
     public static bool PortNeedsCoastFit(WorldState world, int cell) => SiteOrigin(world, cell) != cell;
     public static Dictionary<int, LegacySite> DisplaySites(WorldState world, LegacyBattle battle)
     {
@@ -33,12 +40,11 @@ public static partial class ConquestEditorEdits
         if (!w.ExtensionState.Keys.Any(k => k.StartsWith(OriginPrefix, StringComparison.Ordinal))) return game;
         var battle = content.Battle(w.ScenarioId);
         var originals = content.Catalogs.Buildings.TurnRules(battle).SiteIncomeOverrides;
-        var sites = DisplaySites(w, battle);
-        var overrides = sites.Where(p => originals.ContainsKey(SiteOrigin(w, p.Key)))
-            .ToDictionary(p => p.Key, p => originals[SiteOrigin(w, p.Key)]);
+        var destinations = DisplaySites(w, battle).Keys.ToDictionary(i => SiteOrigin(w, i));
+        var overrides = destinations.Where(p => originals.ContainsKey(p.Key))
+            .ToDictionary(p => p.Value, p => originals[p.Key]);
         var rules = game.Rules;
         var turns = rules.Turns with { SiteIncomeOverrides = overrides };
-        var destinations = sites.Keys.ToDictionary(i => SiteOrigin(w, i));
         int? Retarget(int i) => destinations.TryGetValue(i, out int moved) ? moved :
             w.ExtensionState.ContainsKey(OriginKey(i)) ? null : i;
         var landingOrders = content.EditorLandingOrders(w.ScenarioId)
@@ -107,7 +113,7 @@ public static partial class ConquestEditorEdits
         bool move = dest != cell, keep = kind != null && source.BuildingKind == kind;
         var cells = before.Cells.ToArray();
         var origins = before.ExtensionState.ToDictionary();
-        cells[cell] = source with
+        if (move || kind == null) cells[cell] = source with
         {
             BuildingKind = null,
             BuildingLevel = 0,
@@ -141,9 +147,9 @@ public static partial class ConquestEditorEdits
         if (move) origins[OriginKey(cell)] = -1;
         if (move || !keep) origins[OriginKey(dest)] = keep ? SiteOrigin(before, cell) : -1;
         var world = before with { Cells = cells, ExtensionState = origins };
-        int[] candidates = Enumerable.Range(0, cells.Length).Where(i => cells[i].Owner == owner && DemandDiplomacy.Counts(cells[i]))
-            .OrderByDescending(i => cells[i].BuildingKind == "city").ThenByDescending(i => cells[i].BuildingLevel).ThenBy(i => i).ToArray();
-        int ResolveCapital() => candidates.Length == 0 ? throw Error("这是该国最后的首都据点，请先新建据点或直接移动首都") : candidates[0];
+        int? preferred = PreferredSite(cells, Enumerable.Range(0, cells.Length)
+            .Where(i => cells[i].Owner == owner && DemandDiplomacy.Counts(cells[i])));
+        int ResolveCapital() => preferred ?? throw Error("这是该国最后的首都据点，请先新建据点或直接移动首都");
         var factions = world.Factions.Select(f =>
         {
             var capital = f.Capital;
@@ -168,10 +174,10 @@ public static partial class ConquestEditorEdits
             }
             if (kind == null && f.Id == owner && source.StoredFood > 0)
             {
-                if (candidates.Length == 0) reserve = checked(reserve + source.StoredFood);
+                if (preferred == null) reserve = checked(reserve + source.StoredFood);
                 else
                 {
-                    int i = capital?.Cell is int c && cells[c].Owner == owner ? c : candidates[0];
+                    int i = capital?.Cell is int c && cells[c].Owner == owner ? c : preferred.Value;
                     cells[i] = cells[i] with { StoredFood = checked(cells[i].StoredFood + source.StoredFood) };
                 }
             }

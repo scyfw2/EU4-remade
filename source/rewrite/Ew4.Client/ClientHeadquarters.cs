@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
 using Ew4.Core;
-using Ew4.Persistence;
 
 namespace Ew4.Client;
 
@@ -192,7 +191,8 @@ public sealed partial class ClientGame
             var donor = account.Roster.Single(c => c.Id == command.Target);
             var receiver = account.Roster.Single(c => c.Id == command.Commander);
             var preview = AccountCommanders.Inherit(account, account.Revision, donor.Id, receiver.Id, LockedCommanders(), rules);
-            return new { learning = preview.Roster.Single(c => c.Id == receiver.Id).Learning, price = rules.InheritanceMedals };
+            var result = preview.Roster.Single(c => c.Id == receiver.Id);
+            return new { result.Learning, result.Training, price = rules.InheritanceMedals };
         }
         else if (command.Op == "refresh")
             next = DrawCommanders(RefreshUses.Consume(account, "academy." + command.Group, RefreshPolicy("academy." + command.Group), Now()), command.Group)

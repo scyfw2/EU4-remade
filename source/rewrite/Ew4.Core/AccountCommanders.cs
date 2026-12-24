@@ -77,15 +77,36 @@ public static class AccountCommanders
         var donorDefinition = Resolve(donor, rules);
         var inheritance = rules.Inheritance with { Abilities = rules.Inheritance.Abilities.Select(effect => {
             if (!NativeSkillComposition.IsType(effect.Skill) || !int.TryParse(effect.Skill.Substring(10), out int id) || id < 33) return effect;
+            int? maximum = effect.Maximum;
+            if (maximum is int cap)
+            {
+                int configured = checked((int)NativeSkillComposition.Value(donorDefinition, id, "maximum", cap));
+                maximum = effect.Ability == "training" ? Math.Min(cap, configured) : configured;
+            }
             return effect with { Gain = checked((int)NativeSkillComposition.Value(donorDefinition, id, "gain", effect.Gain)),
-                Maximum = effect.Maximum.HasValue ? checked((int)NativeSkillComposition.Value(donorDefinition, id, "maximum", effect.Maximum.Value)) : null };
+                Maximum = maximum };
         }).ToArray() };
         var donorSkills = donorDefinition.Skills.Where(s => !donorDefinition.LegacySkillOverrides.Contains(s))
-            .Concat(Enumerable.Range(0, 40).Where(donorDefinition.HasSkill).Select(Ew4Combat.Skill)).Distinct(StringComparer.Ordinal).ToArray();
-        var learning = CommanderInheritance.Apply(receiver.Learning, donor.Learning,
-            donorSkills, inheritance);
+            .Concat(Enumerable.Range(0, NativeSkillComposition.LegacySkillCount).Where(donorDefinition.HasSkill).Select(Ew4Combat.Skill)).Distinct(StringComparer.Ordinal).ToArray();
+        // Use the same gain and cap logic as other teaching skills without adding a second saved training field.
+        var initial = receiver.Learning;
+        bool teachesTraining = donorSkills.Contains(Ew4Combat.Skill(NativeSkillComposition.TrainingTeaching));
+        if (teachesTraining)
+        {
+            var abilities = initial.Abilities.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+            abilities["training"] = receiver.Training;
+            initial = initial with { Abilities = abilities };
+        }
+        var learning = CommanderInheritance.Apply(initial, donor.Learning, donorSkills, inheritance);
+        int training = receiver.Training;
+        if (teachesTraining)
+        {
+            training = learning.Abilities["training"];
+            learning = learning with { Abilities = learning.Abilities.Where(p => p.Key != "training")
+                .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal) };
+        }
         var next = account with { Revision = checked(account.Revision + 1), Medals = account.Medals - rules.InheritanceMedals,
-            Roster = account.Roster.Where(c => c.Id != donorId).Select(c => (c.Id == receiverId ? c with { Learning = learning } : c).Copy()).ToArray(),
+            Roster = account.Roster.Where(c => c.Id != donorId).Select(c => (c.Id == receiverId ? c with { Learning = learning, Training = training } : c).Copy()).ToArray(),
             Inventory = account.Inventory.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal) };
         next.Validate();
         return next;

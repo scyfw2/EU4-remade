@@ -61,7 +61,7 @@ internal static class WorldDeaths
             int local = WorldUnitLayers.Air(state, unit) ? 0 : WorldTurns.LocalPenalty(state, map, unit.Cell, unit.Owner, neutralCamps, occupants);
             int effectiveLocal = CommandOrders.LocalPenalty(state, unit, local);
             int morale = TurnEconomy.Morale(unit.Morale.Baseline, unit.Morale.Duration, effectiveLocal, factions[unit.Owner].Shortage,
-                unit.IgnoresShortageMorale, unit.Combatant.Has(Ew4Combat.Skill(3)), unit.HungerPenalty);
+                unit.IgnoresShortageMorale, unit.Combatant.Has(Ew4Combat.Skill(3)), unit.HungerPenalty, unit.HasFlagBearer);
             if (unit.OrderMorale.Count > 0) morale = CommandOrders.RefreshOrderMorale(state, unit with { LocalPenalty = local }).Morale.Effective;
             if (unit.LocalPenalty == local && unit.Morale.Effective == morale && unit.Combatant.Morale == morale) continue;
             units ??= state.Units.ToArray();

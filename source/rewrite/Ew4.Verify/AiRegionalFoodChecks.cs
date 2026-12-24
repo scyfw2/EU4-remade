@@ -49,7 +49,7 @@ internal static class AiRegionalFoodChecks
         var offer=new RecruitmentOffer { Id="line",Template=actor.Combatant,Support=actor.Support,BuildingKinds=["city"] };
         WorldState Stock(WorldState world,long stock) => world with {
             Cells=world.Cells.Select((c,i)=>i==0?c with {StoredFood=stock}:c).ToArray(),
-            Factions=world.Factions.Select(f=>f.Id==actor.Owner?f with {Resources=f.Resources with {Food=stock},FoodMirror=stock}:f).ToArray() };
+            Factions=world.Factions.Select(f=>f.Id==actor.Owner?f with {Resources=f.Resources with {Food=0},FoodMirror=0}:f).ToArray() };
         var fed=Stock(poor with {Units=[actor with {Cell=1}, actor with {Cell=2,Id="other"}]},4);
         var faction=fed.Factions.First(f=>f.Id==actor.Owner);
         var budget=new AiFoodBudget(fed,faction,null,actor);

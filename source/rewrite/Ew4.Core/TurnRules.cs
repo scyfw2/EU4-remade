@@ -45,7 +45,7 @@ public static class TurnEconomy
     public static int Morale(int baseline, int duration, int localPenaltyLevel, int shortage, bool logistics, bool leadership) =>
         Morale(baseline,duration,localPenaltyLevel,shortage,logistics,leadership,null);
 
-    public static int Morale(int baseline, int duration, int localPenaltyLevel, int shortage, bool logistics, bool leadership, int? hungerPenalty)
+    public static int Morale(int baseline, int duration, int localPenaltyLevel, int shortage, bool logistics, bool leadership, int? hungerPenalty, bool flagBearer = false)
     {
         if (duration < 0 || localPenaltyLevel < 0 || localPenaltyLevel > 2 || shortage < 0)
             throw new RuleViolation("morale.configuration", "Invalid morale inputs");
@@ -61,7 +61,11 @@ public static class TurnEconomy
             int floor = logistics ? Math.Min(result,-1) : -3;
             result = Math.Max(floor,result - (logistics ? Math.Min(1,hunger) : hunger));
         }
-        return leadership && result < 0 ? 0 : result;
+        // This is a modifier of the resolved value only. Never feed it back into the
+        // baseline, a timed order, or the duration when morale is recalculated.
+        if (result >= 0) return result;
+        if (leadership) return 0;
+        return flagBearer ? result + 1 : result;
     }
 }
 
@@ -71,6 +75,9 @@ public enum ObjectiveUnitOwnership { UnitOwner, TerritoryOwner }
 public sealed record VictoryRules(int? RoundLimit = null, bool ObjectivesEnabled = false,
     ObjectiveUnitOwnership UnitObjectiveOwnership = ObjectiveUnitOwnership.UnitOwner)
 {
+    // Scenario-authored target sides are bound when opening/loading a custom campaign.
+    public bool CaptureTargets = true;
+    public bool DefendTargets = true;
     public ExtensionVictoryRules? Custom { get; init; }
     public IRuleScriptRuntime? Scripts { get; init; }
 }
@@ -89,7 +96,8 @@ public static class Victory
         var enemies = alive.Where(f => f.Camp != playerCamp).ToArray();
         if (enemies.Length == 0) return BattleOutcome.Victory;
         if (!rules.ObjectivesEnabled) return BattleOutcome.Continue;
-        if (enemies.Sum(f => (long)f.Objectives) == 0) return BattleOutcome.Victory;
+        if (rules.CaptureTargets && enemies.Sum(f => (long)f.Objectives) == 0) return BattleOutcome.Victory;
+        if (!rules.DefendTargets) return BattleOutcome.Continue;
         return alive.Where(f => f.Camp == playerCamp).Sum(f => (long)f.Objectives) > 0 ? BattleOutcome.Continue : BattleOutcome.Defeat;
     }
 }

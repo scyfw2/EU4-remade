@@ -19,7 +19,7 @@ public static partial class WorldAi
         var faction=state.Factions.First(f=>f.Id==state.ActiveFaction);
         if (faction.Human || faction.Capital is not {} capital) return null;
         var general=state.Units.FirstOrDefault(u=>u.Owner==faction.Id && u.Cell==capital.Cell && u.CommanderId!=null);
-        if (general==null || general.Transport || general.Acted || general.MovedThisTurn || rules.LandingOrders.ContainsKey(general.Id)
+        if (general==null || CampaignAiOrders.IsLocked(state,general) || general.Transport || general.Acted || general.MovedThisTurn || rules.LandingOrders.ContainsKey(general.Id)
             || rules.DefendOrders.ContainsKey(general.Id) || !WorldSupportActions.CanBuyTransport(state,general.Id,transport)) return null;
         if (spending.Command is AiRecruitCommand recruitment && (recruitment.ReliefRecipient!=null ||
             !state.Units.Any(u=>u.Owner==faction.Id && u.Cell==recruitment.Cell))) return null;
@@ -99,7 +99,7 @@ public static partial class WorldAi
         if (!map.Within(origin,2).Any(c=>state.Cells[c].Terrain.Sea && state.Cells[c].Terrain.CanTraverse())) return null;
         var troops=WorldUnitLayers.Surface(state).ToArray();
         var general=field ? unit : troops.FirstOrDefault(u=>u.Cell==origin && u.Owner==unit.Owner && u.CommanderId!=null);
-        bool Ready(UnitState u) => !u.Acted && !u.MovedThisTurn && u.RemainingMovement>0 && u.Morale.Effective>=0
+        bool Ready(UnitState u) => !CampaignAiOrders.IsLocked(state,u) && !u.Acted && !u.MovedThisTurn && u.RemainingMovement>0 && u.Morale.Effective>=0
             && u.Combatant.ConstructionTurns==0 && u.Combatant.Health>=u.Combatant.MaximumHealth*2L/3
             && RegionalFood.Carries(state,u) && !u.Objective && !rules.DefendOrders.ContainsKey(u.Id)
             && !rules.LandingOrders.ContainsKey(u.Id) && rules.Behaviors.TryGetValue(u.Behavior,out var b) && b.StrategicAdvance;
@@ -113,7 +113,7 @@ public static partial class WorldAi
         if (!general.Transport && (rules.Strategy.Transport==null ||
             !WorldSupportActions.CanBuyTransport(state,general.Id,rules.Strategy.Transport))) return null;
         var escorts=troops.Where(u=>u.Owner==unit.Owner && u.Combatant.Profile.Category==rules.Tactics.NavalCategory
-                && map.Distance(origin,u.Cell)<=5 && u.ReliefRecipient==null && u.ReliefRoute==null
+                && !CampaignAiOrders.IsLocked(state,u) && map.Distance(origin,u.Cell)<=5 && u.ReliefRecipient==null && u.ReliefRoute==null
                 && !rules.DefendOrders.ContainsKey(u.Id) && !rules.LandingOrders.ContainsKey(u.Id)
                 && u.Morale.Effective>=0 && u.Combatant.ConstructionTurns==0 && u.Rations>=6m*RegionalFood.Daily(state,u))
             .OrderBy(u=>map.Distance(origin,u.Cell)).ThenBy(u=>u.Cell).ToArray();

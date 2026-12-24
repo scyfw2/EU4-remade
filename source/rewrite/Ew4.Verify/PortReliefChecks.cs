@@ -78,7 +78,7 @@ internal static class PortReliefChecks
             "only an already accepted ship assignment suspends the starvation clock");
 
         // Exact thresholds for an expedition whose only safe port is behind it.
-        var raidWorld=Sea([(0,200),(20,0)],west with {Cell=7},Patient("raid-patient",19));
+        var raidWorld=Sea([(0,200),(20,0)],west with {Cell=10},Patient("raid-patient",19));
         raidWorld=raidWorld with {Cells=raidWorld.Cells.Select((c,i)=>i==20 ? c with {Owner=basis.Units[0].Owner} : c).ToArray()};
         var vessel=raidWorld.Units[0];
         var sailing=NavalSupplyRoutes.For(raidWorld,unit.Owner);

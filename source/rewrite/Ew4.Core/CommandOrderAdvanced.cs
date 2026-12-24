@@ -63,7 +63,7 @@ public static partial class CommandOrders
                 .OrderBy(c=>Distance(w,c,source.Cell)).ThenBy(c=>c).First();
             w=UpdateGrant(w,source.Id,marker,marker with{Positions=new[]{port}});
         }
-        if(Operation(r))return ActivateOperation(w,source,skill,slot,recipients,enemy,secondary);
+        if(Operation(r))return ActivateOperation(w,source,skill,recipients,enemy,secondary);
         if (r.Plan == "encircled_target")
         {
             marker = marker with { Enemy = recipients[0].Id, EnemyCell = recipients[0].Cell };
@@ -342,6 +342,6 @@ public static partial class CommandOrders
             }
         if (path.Any(c => before.Cells[c].Terrain.Sea) && !w.Cells[Unit(w, old.Id)!.Cell].Terrain.Sea && old.Transport)
             w = Set(w, old, "landed_round", w.Round);
-        return OperationMovement(before,w,old);
+        return OperationMovement(w,old);
     }
 }

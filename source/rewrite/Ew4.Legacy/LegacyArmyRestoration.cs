@@ -7,7 +7,7 @@ public sealed record LegacyRestoredUnit(int Health, int MaximumHealth, int Movem
 public static class LegacyArmyRestoration
 {
     public static LegacyRestoredUnit Calculate(LegacyArmy source, int baseHealth, int baseMovement, int healthBonus,
-        int movementBonus, int shortage, bool attached, bool leadership, bool logistics, bool legacy = false, bool immobile = false)
+        int movementBonus, int shortage, bool attached, bool leadership, bool logistics, bool legacy = false, bool immobile = false, bool flagBearer = false)
     {
         if (source.Health < 1 || source.MaximumHealth < 1 || baseHealth < 1 || baseMovement < 0 || healthBonus < 0 || movementBonus < 0
             || source.Morale < -3 || source.MoraleDuration < 0 || shortage < 0)
@@ -18,7 +18,7 @@ public static class LegacyArmyRestoration
         int budget = baseMovement == 0 || immobile && !legacy ? 0 : checked(baseMovement + (attached ? movementBonus : 0));
         int movement = Math.Max(0, (int)source.Movement);
         movement = legacy ? movement == 0 ? 0 : budget : Math.Min(movement, budget);
-        int morale = TurnEconomy.Morale(source.Morale, source.MoraleDuration, 0, shortage, attached && logistics, attached && leadership);
+        int morale = TurnEconomy.Morale(source.Morale, source.MoraleDuration, 0, shortage, attached && logistics, attached && leadership, null, attached && flagBearer);
         return new(health, maximum, movement, budget, morale);
     }
 }
@@ -64,7 +64,8 @@ public static class LegacyUnitImporter
         var effects = definition == null ? null : Ew4Commander.Resolve(definition, profile, catalog.SkillParameters);
         var restored = LegacyArmyRestoration.Calculate(healthSource, profile.MaxHealth, profile.Movement, commander?.RankHealthBonus ?? 0,
             effects?.MovementBonus ?? 0, shortage, definition != null, definition?.HasSkill(3) ?? false,
-            effects?.FoodExempt ?? false, immobile: profile.Category == "fort");
+            effects?.FoodExempt ?? false, immobile: profile.Category == "fort",
+            flagBearer: definition?.HasSkill(0) == true && !profile.LegacySkillOverrides.Contains(Ew4Combat.Skill(0)));
         var basis = new Combatant { Profile = profile, Health = profile.MaxHealth, AtSea = cell.Terrain.Sea, BuildingKind = cell.BuildingKind };
         var support = new UnitSupport { FoodConsumption = unassigned.FoodConsumption };
         var resolved = definition == null ? basis : Ew4Commander.Attach(basis, definition, catalog.SkillParameters);

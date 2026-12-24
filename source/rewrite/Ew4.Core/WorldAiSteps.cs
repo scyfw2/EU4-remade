@@ -133,7 +133,7 @@ public static partial class WorldAi
     // Filter actual unit bindings, including traits/equipment and pending passive followups.
     // This enumeration lives only for this step; ownership, cooldowns and bindings may change next step.
     internal static IEnumerable<(UnitState Source, ExtensionSkill Skill, SkillSlot Slot)> SkillCandidates(WorldState state, RuleEventBus bus) =>
-        state.Units.Where(u => u.Owner == state.ActiveFaction)
+        state.Units.Where(u => u.Owner == state.ActiveFaction && !CampaignAiOrders.IsLocked(state,u))
             .SelectMany(u => BoundAiSkills(state, bus, u))
             .OrderBy(p => p.Source.Id, StringComparer.Ordinal);
 
@@ -173,7 +173,7 @@ public static partial class WorldAi
                 || skill.Cost.Money > 0 && money.Money < skill.Cost.Money || skill.Cost.Industry > 0 && money.Industry < skill.Cost.Industry || skill.Cost.Food > 0 && money.Food < skill.Cost.Food
                 || !TacticalSkills.CanActivate(state, source)
                 || !state.Units.Any(e => !WorldDiplomacy.Allied(state, e.Owner, source.Owner) && map.Distance(e.Cell, source.Cell) <= skill.Range + 2)) continue;
-            var targets = state.Units.Where(t => TacticalSkills.Eligible(state, source, t, skill))
+            var targets = state.Units.Where(t => !CampaignAiOrders.IsLocked(state,t) && TacticalSkills.Eligible(state, source, t, skill))
                 .OrderBy(t => (double)t.Combatant.Health / t.Combatant.MaximumHealth).ThenBy(t => t.Id, StringComparer.Ordinal)
                 .Take(skill.Maneuver!.MaximumOthers).Select(t => t.Id).ToArray();
             var change = WorldSkillActions.Execute(state, state.Revision, source.Id, slot.InstanceId, null, bus, ai.Movement, targets: targets);

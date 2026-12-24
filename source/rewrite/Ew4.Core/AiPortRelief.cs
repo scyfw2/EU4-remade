@@ -90,38 +90,38 @@ internal sealed class AiPortRelief
         if (requests.Length==0) return;
 
         var forts=own.Where(u=>RegionalFood.FortCapacity(u)>0 && u.Combatant.ConstructionTurns==0 && u.Rations>0)
-            .ToDictionary(u=>u,u=>u.Rations);
+            .OrderBy(u=>u.Id,StringComparer.Ordinal).ToArray();
+        foreach (var fort in forts) fortStock[fort.Id]=fort.Rations;
         foreach (var r in requests.Where(r=>!r.Naval))
         {
-            foreach (var fort in forts.Keys.OrderBy(f=>f.Id,StringComparer.Ordinal))
-                if (forts[fort]>=r.Cargo && routes.Reaches(fort.Cell,r.Unit.Cell))
-                { forts[fort]-=r.Cargo; claimed.Add(r.Unit.Id); break; }
+            foreach (var fort in forts)
+                if (fortStock[fort.Id]>=r.Cargo && routes.Reaches(fort.Cell,r.Unit.Cell))
+                { fortStock[fort.Id]-=r.Cargo; claimed.Add(r.Unit.Id); break; }
         }
-        foreach (var (fort,stock) in forts) fortStock[fort.Id]=stock;
         foreach (var returning in own.Where(u=>u.ReliefRecipient==null && u.ReliefRoute!=null))
             foreach (var call in returning.ReliefRoute!.Forts)
                 fortStock[call.FortId]=Math.Max(0,fortStock.GetValueOrDefault(call.FortId)-call.Rations);
         var fleet=own.Where(u=>Controlled(u) && u.Combatant.Profile.Category=="naval" && world.Cells[u.Cell].Terrain.Sea &&
             !WorldUnitLayers.Air(world,u) && u.Morale.Effective!=-3 && (u.ReliefRoute==null || u.ReliefRecipient!=null)).OrderBy(u=>u.Id,StringComparer.Ordinal).ToArray();
-        var options=requests.Where(r=>!claimed.Contains(r.Unit.Id)).SelectMany(r=>fleet.SelectMany(u=>Options(u,r,null,0))).ToArray();
+        var options=requests.Where(r=>!claimed.Contains(r.Unit.Id)).SelectMany(r=>fleet.SelectMany(u=>Options(u,r,null))).ToArray();
         Allocate(options,spent,fortDebits,claimed,orders:assigned,construction:false);
         AssignEmergencyMeals(fleet,unpaid,forts);
     }
 
-    private void AssignEmergencyMeals(UnitState[] fleet,IReadOnlyDictionary<string,long> unpaid,Dictionary<UnitState,long> forts)
+    private void AssignEmergencyMeals(UnitState[] fleet,IReadOnlyDictionary<string,long> unpaid,UnitState[] forts)
     {
         var options=new List<Option>();
+        var ranges=new Dictionary<string,IReadOnlyDictionary<int,ReachableCell>>(StringComparer.Ordinal);
         foreach (var request in requests.Where(r=>!r.Naval && r.Unit.HungryTurns>0 && !claimed.Contains(r.Unit.Id)))
         {
             long meal=unpaid.GetValueOrDefault(request.Unit.Id)-request.Unit.Rations;
             if (meal<=0) continue;
-            foreach (var fort in forts.Keys.OrderBy(u=>u.Id,StringComparer.Ordinal))
+            foreach (var fort in forts)
             {
-                if (forts[fort]==0 || !routes!.Reaches(fort.Cell,request.Unit.Cell)) continue;
-                long free=Math.Max(0,fortStock.GetValueOrDefault(fort.Id)-fortDebits.GetValueOrDefault(fort.Id));
-                long available=Math.Min(meal,Math.Min(forts[fort],free));
+                long free=fortStock[fort.Id]-fortDebits.GetValueOrDefault(fort.Id);
+                if (free<=0 || !routes!.Reaches(fort.Cell,request.Unit.Cell)) continue;
+                long available=Math.Min(meal,free);
                 meal-=available;
-                forts[fort]-=available;
                 fortStock[fort.Id]-=available;
                 if (meal==0) break;
             }
@@ -131,13 +131,18 @@ internal sealed class AiPortRelief
                 u.SupplyLoadingRound!=world.Round && u.Combatant.ConstructionTurns==0 &&
                 map.Distance(u.Cell,request.Unit.Cell)<=u.RemainingMovement+4))
             {
-                foreach (var option in Options(donor,request with {Cargo=meal},null,0))
+                foreach (var option in Options(donor,request with {Cargo=meal},null))
                 {
                     var station=option.Order.Rendezvous;
                     if (option.Debit!=0 || option.Arrival>1 || (station!=donor.Cell && world.Cells[donor.Cell].BuildingKind=="port") ||
                         donor.Rations<RegionalFood.ShipCapacity(donor) &&
                         routes!.NearbyPorts(station).Any(p=>budget!.FleetLoadingStock(p)>0)) continue;
-                    if (station!=donor.Cell && !WorldActions.MovementRange(world,donor,rules.Movement).ContainsKey(station)) continue;
+                    if (station!=donor.Cell)
+                    {
+                        if (!ranges.TryGetValue(donor.Id,out var range))
+                            ranges[donor.Id]=range=WorldActions.MovementRange(world,donor,rules.Movement);
+                        if (!range.ContainsKey(station)) continue;
+                    }
                     // Settlement may use all the spare cargo towards this transport's pack.
                     options.Add(option with {Spare=0});
                 }
@@ -148,12 +153,11 @@ internal sealed class AiPortRelief
 
     // Production supplies affordable, legal offers in its normal preference order.
     // Repricing a proposal never mutates the shared snapshot or the actual district stores.
-    internal IReadOnlyList<Assignment> BuildRequests(IReadOnlyList<(int Port,UnitState Ship)> offers,
-        Func<int,UnitState,long>? localFoodPrice=null)
+    internal IReadOnlyList<Assignment> BuildRequests(IReadOnlyList<(int Port,UnitState Ship)> offers)
     {
         if (!HasUnassignedRequests || offers.Count==0) return [];
         var options=requests.Where(r=>!claimed.Contains(r.Unit.Id)).SelectMany(r=>offers.SelectMany(offer=>
-            Options(offer.Ship,r,offer.Port,localFoodPrice?.Invoke(offer.Port,offer.Ship)??0))).ToArray();
+            Options(offer.Ship,r,offer.Port))).ToArray();
         var builds=new Dictionary<string,Assignment>();
         Allocate(options,new(spent),new(fortDebits),new(claimed,StringComparer.Ordinal),builds,construction:true);
         return builds.Values.ToArray();
@@ -167,7 +171,7 @@ internal sealed class AiPortRelief
         bool Free(Option o) => (construction ? !occupied.Contains(o.Order.Port) : !orders.ContainsKey(o.Order.ShipId))
             && o.Debit<=budget!.Ledger.Total(o.Group)-reserved.GetValueOrDefault(o.Group)
             && (o.Order.Route==null || o.Order.Route.Forts.All(c=>c.Rations<=fortStock.GetValueOrDefault(c.FortId)-draws.GetValueOrDefault(c.FortId)));
-        void Select(Request r,Option o)
+        void Select(Option o)
         {
             reserved[o.Group]=checked(reserved.GetValueOrDefault(o.Group)+o.Debit);
             var a=o.Order with {PortStockAfterOrder=budget!.Ledger.Total(o.Group)-reserved[o.Group]};
@@ -184,13 +188,18 @@ internal sealed class AiPortRelief
                 if (routes!.Reaches(a.Rendezvous,other.Unit.Cell))
                 { spare-=other.Cargo; served.Add(other.Unit.Id); if (accepted) committed.Add(other.Unit.Id); }
         }
+        int AvailableSources(Request request)
+        {
+            var options = byTarget[request.Unit.Id].Where(Free);
+            return construction ? options.Select(o => o.Order.Port).Distinct().Count()
+                : options.Select(o => o.Order.ShipId).Distinct().Count();
+        }
         foreach (bool continuing in construction ? new[]{false} : new[]{true,false})
         {
             // First keep viable voyages. For each urgency tier assign isolated patients
             // before patients accessible from several ports or ships.
             var pending=requests.Where(r=>!served.Contains(r.Unit.Id))
-                .OrderByDescending(r=>r.Confused).ThenBy(r=>byTarget[r.Unit.Id].Where(Free)
-                    .Select(o=>construction ? o.Order.Port.ToString() : o.Order.ShipId).Distinct().Count())
+                .OrderByDescending(r=>r.Confused).ThenBy(AvailableSources)
                 .ThenBy(r=>r.Days).ThenBy(r=>r.Unit.Id,StringComparer.Ordinal).ToArray();
             foreach (var r in pending)
             {
@@ -198,12 +207,12 @@ internal sealed class AiPortRelief
                 var best=byTarget[r.Unit.Id].Where(o=>o.Continuing==continuing && Free(o))
                     .OrderBy(o=>o.Order.Route?.RaidPort!=null).ThenBy(o=>o.Arrival).ThenBy(o=>o.Debit).ThenBy(o=>o.Sailing).ThenBy(o=>o.Order.Port)
                     .FirstOrDefault();
-                if (best!=null) Select(r,best);
+                if (best!=null) Select(best);
             }
         }
     }
 
-    private IEnumerable<Option> Options(UnitState ship,Request patient,int? buildPort,long price)
+    private IEnumerable<Option> Options(UnitState ship,Request patient,int? buildPort)
     {
         if (ship.Id==patient.Unit.Id || ship.Combatant.ConstructionTurns>0 && !buildPort.HasValue &&
             ship.ReliefRecipient!=patient.Unit.Id) yield break;
@@ -301,7 +310,7 @@ internal sealed class AiPortRelief
                     int loading=checked((int)Math.Max(1,(required-stock+increment-1)/increment));
                     wait=checked(wait+loading);
                     long meals=urgentLoad.ContainsKey(ship.Id) && !buildPort.HasValue ? loading-1L : loading;
-                    take=checked(Math.Max(0,required-stock)+meals*daily+price);
+                    take=checked(Math.Max(0,required-stock)+meals*daily);
                     if (take>budget.FleetLoadingStock(port)) continue;
                 }
                 bool unavailable=ship.Acted && !buildPort.HasValue && (plan.Arrival>0 || patient.Naval && !continuing);

@@ -5,4 +5,5 @@
 	<line name="eastern" hide="0" start="1798" end="1820" stars="10" countries="tur,rus"/>
 	<line name="america" hide="0" start="1775" end="1822" stars="10" countries="usa"/>
 	<line name="neversets" hide="1" start="1775" end="1814" stars="10" countries="gbr"/>
+	<line name="louisferdinand" hide="0" start="1792" end="1806" stars="10" countries="pru"/>
 </battleline>

@@ -204,6 +204,9 @@ public static class LegacyScenarioHost
                     if (property.Name == nameof(WorldProductionRules.EmergencyDisband)) continue;
                     if (property.Name == nameof(LocalMultiplayerState.ShareAlliedVictory)) continue;
                     if (property.Name == nameof(WorldState.Jurisdictions) && property.Value.ValueKind == JsonValueKind.Null) continue;
+                    if ((property.Name == nameof(WorldState.CampaignDialogues) || property.Name == nameof(WorldState.CampaignOrders)
+                        || property.Name == nameof(WorldState.CampaignAiEvents) || property.Name == nameof(WorldState.CampaignEventProgress))
+                        && property.Value.ValueKind == JsonValueKind.Null) continue;
                     if (property.Name == nameof(WorldState.ArmyCapacity) && property.Value.ValueKind == JsonValueKind.Null) continue;
                     if (property.Name == nameof(WorldState.UnitLayers) && property.Value.ValueKind == JsonValueKind.Null) continue;
                     if (property.Name == nameof(WorldState.Construction) && property.Value.ValueKind == JsonValueKind.Null) continue;

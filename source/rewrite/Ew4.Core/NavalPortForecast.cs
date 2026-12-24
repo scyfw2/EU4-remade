@@ -99,7 +99,7 @@ internal sealed class NavalPortForecast
     {
         var start = liveLedger==null ? opening.Value : Prepare();
         int group = start.Bank.Group(port);
-        long free = start.Bank.Total(group);
+        decimal free = (decimal)start.Bank.Total(group) + RegionalFood.EmergencyStock(start.Bank,group);
         long firstMealAndReserve = checked(3*daily-arrival);
         if (turns==null && free<firstMealAndReserve) return false;
 
@@ -122,7 +122,7 @@ internal sealed class NavalPortForecast
             if (day>0) BeginDay(bank,units);
             relays.FeedShips(army,() => RegionalFood.RefillPacks(world,bank,units,army,factor),slot,port);
             if (units[slot].HungryTurns==0 && units[slot].Rations>=2*daily) return true;
-            if (turns==null && bank.Total(group)==0) break;
+            if (turns==null && bank.Total(group)==0 && RegionalFood.EmergencyStock(bank,group)==0) break;
         }
         return false;
     }

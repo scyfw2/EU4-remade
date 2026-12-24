@@ -32,7 +32,7 @@ internal static class LegacySkillParameterChecks
             .ToDictionary(p => Path.GetRelativePath(example, p).Replace('\\', '/'), File.ReadAllBytes, StringComparer.Ordinal);
         byte[] Read(string path) => files.TryGetValue(path, out var data) ? data : throw new FileNotFoundException(path);
         var defaults = ExtensionLoader.Load(Read);
-        Check(defaults.LegacySkills!.Skills.Count == 29 && defaults.LegacySkills.Skills.Sum(p => p.Value.Count) == 36, "complete author template");
+        Check(defaults.LegacySkills!.Skills.Count == 30 && defaults.LegacySkills.Skills.Sum(p => p.Value.Count) == 38, "complete author template");
         foreach (var skill in LegacySkillParameters.Default.Skills)
             foreach (var parameter in skill.Value)
                 Check(defaults.LegacySkills.Skills[skill.Key][parameter.Key] == parameter.Value, "template preserves " + skill.Key + "." + parameter.Key);
@@ -42,7 +42,7 @@ internal static class LegacySkillParameterChecks
         void Parameters(string json) => files[parameterPath] = Encoding.UTF8.GetBytes(json);
         foreach (string invalid in new[] {
             "{\"schema\":2,\"skills\":{}}", "{\"schema\":1,\"skills\":null}", "{\"schema\":1}",
-            "{\"schema\":1,\"skills\":{\"ew4.skill.0\":{}}}", "{\"schema\":1,\"skills\":{\"ew4.skill.40\":{\"bonus\":1}}}",
+            "{\"schema\":1,\"skills\":{\"ew4.skill.0\":{}}}", "{\"schema\":1,\"skills\":{\"ew4.skill.41\":{\"bonus\":1}}}",
             "{\"schema\":1,\"skills\":{\"ew4.skill.04\":{\"multiplier\":2}}}",
             "{\"schema\":1,\"skills\":{\"ew4.skill.4\":{\"percent\":10}}}",
             "{\"schema\":1,\"skills\":{\"ew4.skill.4\":{\"multiplier\":-1}}}",
@@ -128,8 +128,10 @@ internal static class LegacySkillParameterChecks
 
         byte[] BaseRead(string path) => File.ReadAllBytes(Path.Combine(root, "rewrite/data", path.StartsWith("data/") ? "legacy/" + path[5..] : path));
         byte[] ConfiguredRead(string path) => files.TryGetValue(path, out var data) ? data : BaseRead(path);
-        var original = new ClientContent(BaseRead, ["conquest1.btl"]);
-        var content = new ClientContent(ConfiguredRead, ["conquest1.btl"]);
+        // Regional army capacity settings also reference scenarios outside conquest1.
+        var battles = Directory.GetFiles(Path.Combine(root, "rewrite/data/original"), "*.btl");
+        var original = new ClientContent(BaseRead, battles);
+        var content = new ClientContent(ConfiguredRead, battles);
         Dictionary<string, string> Descriptions(ClientContent source)
         {
             var host = new ClientGame(source, Path.Combine(root, "rewrite/reports/skill-descriptions-20261023", Guid.NewGuid().ToString("N")));
@@ -148,9 +150,9 @@ internal static class LegacySkillParameterChecks
         }
         var defaultDescriptions = Descriptions(original);
         var configuredDescriptions = Descriptions(content);
-        Check(defaultDescriptions.Count == 40 && defaultDescriptions.Values.All(s => !string.IsNullOrWhiteSpace(s)), "all original skills described");
+        Check(defaultDescriptions.Count == NativeSkillComposition.LegacySkillCount && defaultDescriptions.Values.All(s => !string.IsNullOrWhiteSpace(s)), "all original skills described");
         Check(defaultDescriptions[Ew4Combat.Skill(0)].Contains("可以装备旗帜") && defaultDescriptions[Ew4Combat.Skill(0)].Contains("低士气"), "flag qualification retained");
-        Check(Enumerable.Range(1, 39).All(id => defaultDescriptions[Ew4Combat.Skill(id)] != original.Label("desc_skill_" + (id + 1).ToString("00"))), "remaining descriptions explain numeric effects or mechanism");
+        Check(Enumerable.Range(1, NativeSkillComposition.LegacySkillCount - 1).All(id => defaultDescriptions[Ew4Combat.Skill(id)] != original.Label("desc_skill_" + (id + 1).ToString("00"))), "remaining descriptions explain numeric effects or mechanism");
         foreach (string id in parameters.Skills.Keys)
             Check(defaultDescriptions[id] != configuredDescriptions[id], "description follows configured parameters " + id);
         Check(defaultDescriptions[Ew4Combat.Skill(14)].Contains("全部回避减伤") && defaultDescriptions[Ew4Combat.Skill(29)].Contains("建筑提供的回避减伤"), "horn and siege explain different evasion scopes");
@@ -173,7 +175,7 @@ internal static class LegacySkillParameterChecks
         Check(start.Session.ContentRevision != originalStart.Session.ContentRevision && start.Session.Account.ContentRevision != originalStart.Session.Account.ContentRevision,
             "custom values isolate sessions and accounts");
         var encoded = SessionSave.Encode(start.Session);
-        var restarted = new ClientContent(ConfiguredRead, ["conquest1.btl"]).Start("conquest1", "fra");
+        var restarted = new ClientContent(ConfiguredRead, battles).Start("conquest1", "fra");
         var restored = SessionSave.Decode(encoded, new(restarted.Session.ContentRevision, restarted.Session.World.ContentRevision, restarted.Session.Account.ContentRevision));
         Check(SessionSave.Encode(restored).SequenceEqual(encoded), "custom session exact save/reload");
         Reject(() => SessionSave.Decode(encoded, new(originalStart.Session.ContentRevision, originalStart.Session.World.ContentRevision, originalStart.Session.Account.ContentRevision)), "loading custom save under default rules");
@@ -238,7 +240,7 @@ internal static class LegacySkillParameterChecks
         files["rewrite/replacements.json"] = JsonSerializer.SerializeToUtf8Bytes(new[] { new ExtensionSkill { Id = Ew4Combat.Skill(4),
             Effects = [new() { Event = "combat.modify_damage", Operation = "damage_multiplier", Value = 3 }] },
             new ExtensionSkill { Id = Ew4Combat.Skill(6) }, new ExtensionSkill { Id = Ew4Combat.Skill(19) }, new ExtensionSkill { Id = Ew4Combat.Skill(33) } }, ExtensionLoader.Json);
-        var replacement = new ClientContent(ConfiguredRead, ["conquest1.btl"]);
+        var replacement = new ClientContent(ConfiguredRead, battles);
         Check(Descriptions(replacement)[Ew4Combat.Skill(4)] == "", "full replacement uses its own description without original numeric text");
         var overridden = replacement.Catalogs.Runtime.Profiles.Values.First().Profile.LegacySkillOverrides;
         var a = Actor("infantry", 4) with { Profile = Actor().Profile with { LegacySkillOverrides = overridden } };

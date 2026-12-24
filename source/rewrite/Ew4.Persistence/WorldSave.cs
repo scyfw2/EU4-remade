@@ -30,6 +30,10 @@ public static class WorldSave
                     info.Properties.Single(p => p.Name == "unitLayers").ShouldSerialize = (_, value) => value != null;
                     info.Properties.Single(p => p.Name == "construction").ShouldSerialize = (_, value) => value != null;
                     info.Properties.Single(p => p.Name == "story").ShouldSerialize = (_, value) => value != null;
+                    info.Properties.Single(p => p.Name == "campaignDialogues").ShouldSerialize = (_, value) => value != null;
+                    info.Properties.Single(p => p.Name == "campaignOrders").ShouldSerialize = (_, value) => value != null;
+                    info.Properties.Single(p => p.Name == "campaignAiEvents").ShouldSerialize = (_, value) => value != null;
+                    info.Properties.Single(p => p.Name == "campaignEventProgress").ShouldSerialize = (_, value) => value != null;
                     info.Properties.Single(p => p.Name == "retiredScenarioUnits").ShouldSerialize = (_, value) => ((IReadOnlyList<string>)value!).Count > 0;
                     info.Properties.Single(p => p.Name == "spawnedScenarioUnits").ShouldSerialize = (_, value) => ((IReadOnlyList<string>)value!).Count > 0;
                     info.Properties.Single(p => p.Name == "demands").ShouldSerialize = (_, value) => value != null;

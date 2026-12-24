@@ -14,17 +14,20 @@ public sealed record NativeSkillEffect
 
 public static class NativeSkillComposition
 {
+    public const int TrainingTeaching = 40;
+    public const int LegacySkillCount = TrainingTeaching + 1;
+
     public static SkillSlot Bind(SkillSlot slot, IReadOnlyDictionary<string, ExtensionSkill> skills)
     {
         if (slot.NativeEffects != null || !skills.TryGetValue(slot.Id, out var skill) || skill.NativeEffects.Count == 0) return slot;
         return slot with { NativeEffects = Freeze(skill.NativeEffects) };
     }
     public static bool IsType(string? id) => id != null && id.StartsWith("ew4.skill.", StringComparison.Ordinal)
-        && int.TryParse(id.Substring(10), out int number) && number >= 0 && number < 40 && Ew4Combat.Skill(number) == id;
+        && int.TryParse(id.Substring(10), out int number) && number >= 0 && number < LegacySkillCount && Ew4Combat.Skill(number) == id;
 
     public static void Validate(IReadOnlyList<NativeSkillEffect>? effects)
     {
-        if (effects == null || effects.Count > 40 || effects.Any(e => e == null || !IsType(e.Type) || e.Parameters == null)
+        if (effects == null || effects.Count > LegacySkillCount || effects.Any(e => e == null || !IsType(e.Type) || e.Parameters == null)
             || effects.Select(e => e.Type).Distinct(StringComparer.Ordinal).Count() != effects.Count)
             throw new RuleViolation("extension.native_effects", "Invalid or duplicate native effect type");
         foreach (var effect in effects)

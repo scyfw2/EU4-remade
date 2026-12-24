@@ -52,7 +52,7 @@
       });
     }
     tick() {
-      var _a, _b;
+      var _a, _b, _c;
       const state = this.api.state(), pending = this.pending;
       if (!pending || this.open || !this.api.ready() || (state == null ? void 0 : state.activeFaction) !== pending.faction || state.phase !== "Active" || state.story || state.dialogue || state.scenarioPopup) return;
       this.pending = null;
@@ -77,8 +77,9 @@
       const intro = state.stageIntro, campaign = this.api.campaign(state.scenario);
       for (const id of ["image_star", "text_roundmin", "text_roundmax"]) layout.hide(id, !campaign);
       if (campaign) {
-        layout.text("text_roundmin", (_a = intro == null ? void 0 : intro.highestRatingRound) != null ? _a : "");
-        layout.text("text_roundmax", (_b = intro == null ? void 0 : intro.minimumRatingRound) != null ? _b : "");
+        const custom = /^campaign7_/.test(state.scenario) || ((_a = state.customScenario) == null ? void 0 : _a.startsWith("custom-campaign-"));
+        layout.text("text_roundmin", (_b = custom ? intro == null ? void 0 : intro.minimumRatingRound : intro == null ? void 0 : intro.highestRatingRound) != null ? _b : "");
+        layout.text("text_roundmax", (_c = custom ? intro == null ? void 0 : intro.highestRatingRound : intro == null ? void 0 : intro.minimumRatingRound) != null ? _c : "");
       } else {
         for (const id of ["text_round", "text_roundnum"]) layout.get(id).style.width = "97px";
         layout.text("text_round", this.api.manifest.strings.text_round);

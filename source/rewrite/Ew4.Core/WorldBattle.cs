@@ -173,7 +173,7 @@ public static class WorldBattle
             }
             bool leader = unit.Combatant.Has(Ew4Combat.Skill(3));
             var morale = additive ? unit.Morale.Add(value, leader) : MoraleState.Set(value, leader);
-            SetUnit(unit with { Morale = morale, Combatant = unit.Combatant with { Morale = morale.Effective } });
+            SetUnit(CommandOrders.WithTimedMorale(state, unit, morale));
             notices.Add(new(additive ? "battle.morale_added" : "battle.morale_set", id, value));
         }
 
@@ -394,8 +394,7 @@ public static class WorldBattle
                 } : l).ToArray() };
             int level = track.Levels.ToList().FindIndex(l => l.Id == unit.Veterancy);
             var result = Progression.Award(new(level, unit.Experience), amount, track);
-            SetUnit(unit with { Experience = result.State.Experience, Veterancy = track.Levels[result.State.Level].Id,
-                Combatant = unit.Combatant with { Health = (int)Math.Min(unit.Combatant.MaximumHealth, (long)unit.Combatant.Health + result.Healing) } });
+            SetUnit(UnitPromotion.Award(unit, track, result));
         }
 
         private void AwardCommander(string id, long amount, bool title)

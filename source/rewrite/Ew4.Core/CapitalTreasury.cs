@@ -48,17 +48,15 @@ public static class CapitalTreasury
             int percent = Percent(before, actor, victim.Id);
             var defender = next.Factions.Single(f => f.Id == victim.Id);
             long Portion(long amount) => amount <= 0 ? 0 : amount / 100 * percent + amount % 100 * percent / 100;
-            var loot = new Resources(Portion(defender.Resources.Money), Portion(defender.Resources.Industry), Portion(defender.Resources.Food));
-            if (next.RegionalSupply && loot.Food > 0)
-                next = RegionalFood.TransferCapitalFood(before,next,victim.Id,actor,loot.Food);
-            long virtualFood = next.RegionalSupply ? 0 : loot.Food;
+            long food = Portion(defender.Resources.Food);
+            var loot = new Resources(Portion(defender.Resources.Money), Portion(defender.Resources.Industry), food);
             var winner = next.Factions.Single(f => f.Id == actor);
             Resources gained;
-            try { gained = new(checked(winner.Resources.Money + loot.Money), checked(winner.Resources.Industry + loot.Industry), checked(winner.Resources.Food + virtualFood)); }
+            try { gained = new(checked(winner.Resources.Money + loot.Money), checked(winner.Resources.Industry + loot.Industry), checked(winner.Resources.Food + loot.Food)); }
             catch (OverflowException) { throw new RuleViolation("capital.resources", "Captured treasury exceeds resource range"); }
             next = next with { Factions = next.Factions.Select(f => f.Id == victim.Id ? f with {
                 Capital = f.Capital! with { TreasuryCaptured = true },
-                Resources = new(f.Resources.Money - loot.Money, f.Resources.Industry - loot.Industry, f.Resources.Food - virtualFood)
+                Resources = new(f.Resources.Money - loot.Money, f.Resources.Industry - loot.Industry, f.Resources.Food - loot.Food)
             } : f.Id == actor ? f with { Resources = gained } : f).ToArray() };
             notices.Add(new("capital.captured", victim.Id, percent) { Target = actor });
             notices.Add(new("capital.loot.money", actor, loot.Money) { Target = victim.Id });

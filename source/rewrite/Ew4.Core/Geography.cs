@@ -1,5 +1,3 @@
-using System;
-
 namespace Ew4.Core;
 
 public static class Geography

@@ -212,11 +212,15 @@ const aiControl = new Ew4AiControl.Panel({
   cellAt,
   unitScreen: (unit) => {
     const p = point(unit.cell);
+    if (Glory3D.active()) return Glory3D.screen(p);
     return { x: (p.x - view.x) * view.zoom + viewport.w / 2, y: (p.y - view.y) * view.zoom + viewport.h / 2 };
   },
   pan: (dx, dy) => {
-    view.x -= dx / view.zoom;
-    view.y -= dy / view.zoom;
+    if (Glory3D.active()) Glory3D.drag(dx, dy);
+    else {
+      view.x -= dx / view.zoom;
+      view.y -= dy / view.zoom;
+    }
     clampView();
   },
   zoom: (factor, x, y) => zoom(factor, x, y)
@@ -623,6 +627,7 @@ async function showMain(immediate = false) {
     effects == null ? void 0 : effects.clear();
     damageNumbers == null ? void 0 : damageNumbers.clear();
     finishPresentation == null ? void 0 : finishPresentation();
+    Glory3D.release();
     battlefield.releaseScene();
     sceneResources.reset();
     (_a2 = ctx == null ? void 0 : ctx.resetScene) == null ? void 0 : _a2.call(ctx);
@@ -856,6 +861,10 @@ function countryImage(id, width, height, definition) {
   flag.alt = "";
   flag.width = width;
   flag.height = height;
+  if ((country == null ? void 0 : country.flag) === "others" && !country.flagImage) {
+    flag.src = flagSource({ id, flag: country.flag });
+    return flag;
+  }
   flag.src = (country == null ? void 0 : country.flagImage) ? "/content/extensions/" + country.flagImage.slice("rewrite/".length).split("/").map(encodeURIComponent).join("/") : "/content/ui/image_flag_hd/" + encodeURIComponent((country == null ? void 0 : country.flag) || id) + "1.png";
   return flag;
 }
@@ -883,7 +892,26 @@ async function refreshConquests() {
   }
   conquestPages = { pages };
 }
-async function openConquestEditor() {
+function mountCampaignEditor() {
+  const list = $("scenarios");
+  if (!list.classList.contains("chapter-list") || $("campaign-editor-launch")) return;
+  const marker = button("", () => {
+    var _a2;
+    (_a2 = document.querySelector(".chapter-preview")) == null ? void 0 : _a2.remove();
+    return openConquestEditor(true);
+  }, list);
+  marker.id = "campaign-editor-launch";
+  marker.className = "chapter-entry";
+  marker.setAttribute("aria-label", "战役编辑器");
+  marker.title = "战役编辑器";
+  marker.innerHTML = '<svg viewBox="0 0 54 54" aria-hidden="true"><circle cx="27" cy="26" r="23" fill="#342b24" stroke="#e6cc8f" stroke-width="1.5"/><circle cx="27" cy="26" r="20.5" fill="#204651" stroke="#9c763a" stroke-width="2"/><path fill="#edd9a8" stroke="#70512e" d="M12 17l10-3 9 4 10-2v20l-10 2-9-4-10 3z"/><path fill="#bda373" d="M22 14l9 4v20l-9-4z"/><path d="M15 29q5-9 10-3t12-4" stroke="#7d4230" stroke-width="1.4" stroke-dasharray="2 1.5" fill="none"/><path fill="#faf1d7" stroke="#5e3820" d="M24 35l3-8 12-16 4 3-12 16z"/><path fill="#b84831" d="M37 13l3-4 5 4-3 4z"/><path d="M24 35l1-4 3 2z" fill="#443327"/></svg>';
+}
+function campaignBoundsMode(enabled) {
+  if (!state) return;
+  mapBounds = enabled ? { left: -52, top: -74, width: state.width * 64 + 72, height: (state.height - 1) * 54 + 112 } : Ew4Battlefield.cameraBounds(state, manifest.maps[state.map]);
+  editorOverview();
+}
+async function openConquestEditor(campaign = false) {
   if (busy) return;
   if (!conquestEditor) {
     if (!window.Ew4ConquestEditor) {
@@ -903,6 +931,7 @@ async function openConquestEditor() {
     conquestEditor = new Ew4ConquestEditor.ConquestEditor({
       rpc,
       notice,
+      portrait: (name) => menus.portrait(name),
       show: presentEditorMap,
       leave: leaveEditorMap,
       refresh: refreshConquests,
@@ -917,15 +946,19 @@ async function openConquestEditor() {
         zoom(factor);
         requestRender();
       },
-      overview: editorOverview
+      overview: editorOverview,
+      boundsMode: campaignBoundsMode,
+      playCampaign: (id) => start(id, null, null)
     });
   }
-  await conquestEditor.choose();
+  if (campaign === true) await conquestEditor.chooseCampaign();
+  else await conquestEditor.choose();
 }
 async function presentEditorMap(next, first = false) {
   var _a2, _b;
   const map = manifest.maps[next.map];
   if (first) {
+    Glory3D.release();
     sceneResources.begin();
     battlefield.releaseScene();
     (_a2 = ctx == null ? void 0 : ctx.resetScene) == null ? void 0 : _a2.call(ctx);
@@ -940,7 +973,10 @@ async function presentEditorMap(next, first = false) {
   document.body.classList.add("editing-conquest");
   $("play").hidden = false;
   $("menu").hidden = true;
-  if (first) editorOverview();
+  if (first) {
+    editorOverview();
+    await Glory3D.colours(next);
+  }
   const files = first ? [...map.tiles.map((t) => t.file), "images/map_pt@2x.png", (_b = manifest.mapDrawing) == null ? void 0 : _b.borderTexture, "images/tiles.png", "images/tiles_hd.png", "images/buildings.png", "images/buildings_hd.png"].filter(Boolean) : [];
   await Promise.all([
     prepareMapFonts(next),
@@ -950,7 +986,7 @@ async function presentEditorMap(next, first = false) {
   battlefieldNeedsFrame = true;
   requestRender();
 }
-function leaveEditorMap() {
+function leaveEditorMap(campaign = false) {
   var _a2;
   if (document.title === editorPageTitle) document.title = gamePageTitle;
   selected = void 0;
@@ -958,6 +994,7 @@ function leaveEditorMap() {
   state = void 0;
   pendingSelection = null;
   mapBounds = null;
+  Glory3D.release();
   resetMapGesture();
   battlefield.releaseScene();
   sceneResources.reset();
@@ -968,7 +1005,10 @@ function leaveEditorMap() {
   $("main-menu").hidden = true;
   $("countries").hidden = true;
   $("scenario-menu").hidden = false;
-  scenarioList();
+  if (campaign) {
+    mode = 1;
+    mountCampaignEditor();
+  } else scenarioList();
   requestRender();
 }
 function scenarioList() {
@@ -1232,7 +1272,7 @@ function battleLibraries(next, center) {
   }).filter(Boolean))];
 }
 async function installState(next, center = false, move = null, measurement = null) {
-  var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p;
+  var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w;
   if (center) storyPlayer.reset();
   if (center) diplomacyUi.reset();
   skillTargeting.close();
@@ -1243,6 +1283,7 @@ async function installState(next, center = false, move = null, measurement = nul
   const nextUnitIds = new Set(next.units.map((u) => u.id));
   center = center || !!(state && (state.map !== next.map || state.scenario !== next.scenario || state.width !== next.width || state.height !== next.height || state.playerFaction !== next.playerFaction));
   if (center) {
+    Glory3D.release();
     effects == null ? void 0 : effects.clear();
     damageNumbers == null ? void 0 : damageNumbers.clear();
     facings.clear();
@@ -1268,11 +1309,12 @@ async function installState(next, center = false, move = null, measurement = nul
   }
   if (center) await performanceLog.stage("map-fonts", () => prepareMapFonts(next));
   if (measurement) movementDiagnostics.mark(measurement, "presentationAssetsReady");
+  if (center || fastSkipping()) (_e = Glory3D.scene) == null ? void 0 : _e.fieldDrill.clear();
   if (!center) focusAiAction(next);
   if (!center && next.combat && !(aiRunning && skipAi)) {
     selection = void 0;
     $("selection").hidden = true;
-    const moves = ((_e = next.combat.movements) == null ? void 0 : _e.length) ? next.combat.movements : next.movements || [];
+    const moves = ((_f = next.combat.movements) == null ? void 0 : _f.length) ? next.combat.movements : next.movements || [];
     if (moves.length) {
       state = { ...state, units: state.units.map((u) => {
         const move2 = moves.find((m) => m.unit === u.id);
@@ -1281,14 +1323,22 @@ async function installState(next, center = false, move = null, measurement = nul
       await playMovements(moves);
       playOccupationSound(next, moves);
     }
-    await playCombat(next.combat, new Set(state.units.filter((u) => !nextUnitIds.has(u.id)).map((u) => u.id)), measurement);
+    try {
+      await playCombat(next.combat, new Set(state.units.filter((u) => !nextUnitIds.has(u.id)).map((u) => u.id)), measurement);
+    } finally {
+      (_g = Glory3D.scene) == null ? void 0 : _g.garrison.finish();
+    }
   }
   if (!center && !(aiRunning && skipAi)) {
     const destroyed = (next.notices || []).filter((n) => n.kind === "unit.destroyed").map((n) => n.subject);
     const destroyedIds = new Set(destroyed);
     const victims = state.units.filter((u) => !nextUnitIds.has(u.id) && (next.combat || destroyedIds.has(u.id)));
     if (victims.length) {
-      for (const unit of victims) beginDeath(unit.id);
+      for (const unit of victims) {
+        const c = next.combat;
+        const src = unit.id === (c == null ? void 0 : c.attacker) ? c.defender : unit.id === (c == null ? void 0 : c.defender) || unit.id === (c == null ? void 0 : c.splashTarget) ? c.attacker : null;
+        beginDeath(unit.id, src && state.units.find((u) => u.id === src));
+      }
       await presentationDelay(Math.max(0, ...victims.map((u) => {
         const d = deaths.get(u.id);
         return d.started + d.duration - performance.now();
@@ -1312,7 +1362,7 @@ async function installState(next, center = false, move = null, measurement = nul
         const source = units.find((u) => u.id === notice2.subject), victim = state.units.find((u) => u.id === notice2.target);
         const speaker2 = source && !next.units.some((u) => u.id === source.id) ? { ...source, health: 0 } : source;
         if (!(speaker2 == null ? void 0 : speaker2.commanderImage) || !victim) continue;
-        const rule = (_h = (_g = (_f = catalog.commanderDialogues) == null ? void 0 : _f[speaker2.commanderDefinitionId]) == null ? void 0 : _g.killRules) == null ? void 0 : _h.find((rule2) => killDialogueMatches(rule2, next, speaker2, victim) && rule2.chance > 0 && (rule2.chance === 100 || Math.random() * 100 < rule2.chance));
+        const rule = (_j = (_i = (_h = catalog.commanderDialogues) == null ? void 0 : _h[speaker2.commanderDefinitionId]) == null ? void 0 : _i.killRules) == null ? void 0 : _j.find((rule2) => killDialogueMatches(rule2, next, speaker2, victim) && rule2.chance > 0 && (rule2.chance === 100 || Math.random() * 100 < rule2.chance));
         if (rule) {
           queueBattleDialogue(speaker2, rule.lines[rule.selection === "first" ? 0 : Math.floor(Math.random() * rule.lines.length)]);
           handled.add(notice2.target);
@@ -1322,11 +1372,20 @@ async function installState(next, center = false, move = null, measurement = nul
       if (notice2.kind !== "battle.kill_dialogue" || handled.has(notice2.target)) continue;
       const speaker = units.find((u) => u.commanderId === notice2.subject && u.commanderImage);
       if (!speaker) continue;
-      const dedicated = (_j = (_i = catalog.commanderDialogues) == null ? void 0 : _i[speaker.commanderDefinitionId]) == null ? void 0 : _j.kill;
+      const dedicated = (_l = (_k = catalog.commanderDialogues) == null ? void 0 : _k[speaker.commanderDefinitionId]) == null ? void 0 : _l.kill;
       const choices = (dedicated == null ? void 0 : dedicated.length) ? dedicated : Object.entries(manifest.strings).filter(([key, text]) => /^desc_destroy enemy [1-6]$/.test(key) && text).map(([, text]) => text);
       if (!choices.length) continue;
       queueBattleDialogue(speaker, choices[Math.floor(Math.random() * choices.length)]);
     }
+  }
+  if (center || fastSkipping() || !Glory3D.active()) {
+    (_m = Glory3D.scene) == null ? void 0 : _m.clearPresentation();
+    (_n = Glory3D.scene) == null ? void 0 : _n.upgrades.clear();
+  } else if (Glory3D.scene) {
+    const board = Glory3D.scene, speed = Math.sqrt(settings.speed);
+    board.upgrades.queue(previous, next, speed, aiRunning);
+    board.fortWork.queue(previous, next, speed, aiRunning);
+    board.wildfire.queue(previous, next, speed);
   }
   battlefield.observeMorale(previous, next, { animate: !center && !skipAi, speed: settings.speed });
   state = next;
@@ -1353,20 +1412,19 @@ async function installState(next, center = false, move = null, measurement = nul
   if (center) centerPlayer();
   else clampView();
   if (center) {
-    const map = manifest.maps[state.map], w = canvas.clientWidth / view.zoom, h = canvas.clientHeight / view.zoom;
-    const rect = { left: view.x - w / 2, top: view.y - h / 2, width: w, height: h };
-    const tiles = map.tiles;
-    const files = [...tiles.map((t) => t.file), "images/map_pt@2x.png", (_k = manifest.mapDrawing) == null ? void 0 : _k.borderTexture, "images/tiles.png", "images/tiles_hd.png", "images/buildings.png", "images/buildings_hd.png"].filter(Boolean);
+    const map = manifest.maps[state.map];
+    const files = [...map.tiles.map((t) => t.file), "images/map_pt@2x.png", (_o = manifest.mapDrawing) == null ? void 0 : _o.borderTexture, "images/tiles.png", "images/tiles_hd.png", "images/buildings.png", "images/buildings_hd.png"].filter(Boolean);
+    if (Glory3D.isGlory()) await Glory3D.colours(state);
     await performanceLog.stage("images", () => Promise.all(files.map(loadImage)));
-    await performanceLog.stage("templates", () => battlefield.prewarm(state, map, rect));
+    await performanceLog.stage("templates", () => battlefield.prewarm(state, map));
   }
   if (!simpleMove) refreshHud();
   motions.clear();
   arrivals.clear();
   const navigationSource = next.navigationPending ? state : null;
-  const now = performance.now(), stepMs = movementStepMs(), recruitSpeed = Ew4Battlefield.recruitSpeed(settings.speed, aiRunning);
+  const now = performance.now(), stepMs = movementStepMs(((_q = (_p = next.combat) == null ? void 0 : _p.movements) == null ? void 0 : _q.length) ? next.combat.movements : next.movements), recruitSpeed = Ew4Battlefield.recruitSpeed(settings.speed, aiRunning);
   if (!center && !fastSkipping()) {
-    const moves = skipAi && ((_m = (_l = next.combat) == null ? void 0 : _l.movements) == null ? void 0 : _m.length) ? next.combat.movements : next.movements || [];
+    const moves = skipAi && ((_s = (_r = next.combat) == null ? void 0 : _r.movements) == null ? void 0 : _s.length) ? next.combat.movements : next.movements || [];
     if (!next.combat || skipAi) {
       for (const move2 of moves) if (!move2.instant && move2.path.length > 1) {
         combatMotions.delete(move2.unit);
@@ -1379,12 +1437,12 @@ async function installState(next, center = false, move = null, measurement = nul
     if ((move == null ? void 0 : move.measurement) && motions.has(move.unit)) {
       const record = move.measurement;
       record.steps = motions.get(move.unit).path.length - 1;
-      record.occupation = !!((_n = next.notices) == null ? void 0 : _n.some((notice2) => notice2.kind === "cell.owner_changed"));
+      record.occupation = !!((_t = next.notices) == null ? void 0 : _t.some((notice2) => notice2.kind === "cell.owner_changed"));
       movementDiagnostics.mark(record, "motionQueued");
     }
     if (!skipAi) for (const id of next.recruited || []) {
       const unit = state.units.find((u) => u.id === id);
-      if (!unit || unit.category === "fort" || !((_o = next.notices) == null ? void 0 : _o.some((n) => n.kind === "unit.recruited" && n.subject === id))) continue;
+      if (!unit || unit.category === "fort" || !((_u = next.notices) == null ? void 0 : _u.some((n) => n.kind === "unit.recruited" && n.subject === id))) continue;
       arrivals.set(id, now);
       const p = point(unit.cell);
       effects == null ? void 0 : effects.sound("sfx_draft.wav");
@@ -1403,17 +1461,25 @@ async function installState(next, center = false, move = null, measurement = nul
   }
   motions.clear();
   arrivals.clear();
+  if (!center && !fastSkipping() && Glory3D.active()) {
+    const construction = (_v = Glory3D.scene) == null ? void 0 : _v.fieldDrill.construct(previous, next, Math.sqrt(settings.speed));
+    if (construction) {
+      requestRender();
+      await presentationDelay(construction);
+    }
+  }
   if (move == null ? void 0 : move.measurement) movementDiagnostics.mark(move.measurement, "arrived");
   requestRender();
   if (!center && !selection && state.activeFaction === state.playerFaction && !state.dialogue) {
     const unit = state.units.find((u) => u.id === keepUnit);
-    const cell = (_p = unit == null ? void 0 : unit.cell) != null ? _p : keepUnit ? null : keepCell;
+    const cell = (_w = unit == null ? void 0 : unit.cell) != null ? _w : keepUnit ? null : keepCell;
     if (cell != null) await selectCell(cell, true);
   }
   if (dialoguePresentationTask) await dialoguePresentationTask;
   if (navigationSource) scheduleMovementNavigation(navigationSource);
 }
 function playAttachedEffects(previous, next) {
+  var _a2;
   const oldUnits = new Map(previous.units.map((u) => [u.id, u])), units = new Map(next.units.map((u) => [u.id, u])), upgraded = /* @__PURE__ */ new Set(), healed = /* @__PURE__ */ new Set(), commanders = /* @__PURE__ */ new Set(), speed = Math.sqrt(settings.speed);
   for (const notice2 of next.notices || []) {
     if (notice2.kind === "building.constructed") {
@@ -1427,8 +1493,11 @@ function playAttachedEffects(previous, next) {
       const unit = units.get(notice2.subject), old = oldUnits.get(notice2.subject);
       if (unit && old && unit.veterancy !== old.veterancy && !upgraded.has(unit.id)) {
         upgraded.add(unit.id);
-        const p = point(unit.cell);
-        effects == null ? void 0 : effects.effect("effect_upgrade.xml", p.x, p.y, { speed });
+        const promote = () => {
+          const p = notice2.kind === "unit.trained" && Glory3D.active() && Glory3D.scene ? Glory3D.combatPoint(unit) : point(unit.cell);
+          effects == null ? void 0 : effects.effect("effect_upgrade.xml", p.x, p.y, { speed });
+        };
+        if (notice2.kind !== "unit.trained" || !Glory3D.active() || !((_a2 = Glory3D.scene) == null ? void 0 : _a2.training.begin(unit, speed, promote))) promote();
         if (notice2.kind === "battle.experience") effects == null ? void 0 : effects.sound("sfx_lvup.wav");
       }
     }
@@ -1469,10 +1538,15 @@ function presentBattleDialogue() {
 function fastSkipping() {
   return aiRunning && skipAi;
 }
-function movementStepMs() {
-  return aiRunning && skipAi ? 65 : 255 / Math.sqrt(settings.speed);
+function movementStepMs(moves) {
+  if (aiRunning && skipAi) return 65;
+  const step = Glory3D.active() ? Glory3D.travelTime(moves) : 255;
+  return step / Math.sqrt(settings.speed);
 }
 function clearAiPresentation() {
+  var _a2, _b;
+  (_a2 = Glory3D.scene) == null ? void 0 : _a2.clearPresentation();
+  (_b = Glory3D.scene) == null ? void 0 : _b.fieldDrill.clear();
   motions.clear();
   arrivals.clear();
   deaths.clear();
@@ -1487,16 +1561,16 @@ function followingAi() {
   return aiRunning && settings.followAi && !fastSkipping() && aiFocus && !((_a2 = state == null ? void 0 : state.factions.find((f) => f.id === state.activeFaction)) == null ? void 0 : _a2.human);
 }
 function focusAiAction(next) {
-  var _a2, _b, _c, _d, _e, _f;
+  var _a2, _b, _c, _d, _e, _f, _g, _h;
   if (!aiRunning || !settings.followAi || fastSkipping() || ((_a2 = next.factions.find((f) => f.id === next.activeFaction)) == null ? void 0 : _a2.human)) {
     aiFocus = null;
     return;
   }
   const moves = ((_c = (_b = next.combat) == null ? void 0 : _b.movements) == null ? void 0 : _c.length) ? next.combat.movements : next.movements || [];
-  const move = moves.find((m) => !m.instant && m.path.length > 1), id = (move == null ? void 0 : move.unit) || ((_d = next.combat) == null ? void 0 : _d.attacker) || ((_e = next.recruited) == null ? void 0 : _e[0]);
+  const move = moves.find((m) => !m.instant && m.path.length > 1), id = (move == null ? void 0 : move.unit) || ((_d = next.combat) == null ? void 0 : _d.attacker) || ((_e = next.recruited) == null ? void 0 : _e[0]) || Glory3D.active() && ((_g = (_f = next.notices) == null ? void 0 : _f.find((n) => n.kind === "installation.built")) == null ? void 0 : _g.subject);
   const unit = state.units.find((u) => u.id === id) || next.units.find((u) => u.id === id);
   if (unit) {
-    aiFocus = { unit: id, cell: (_f = move == null ? void 0 : move.path[0]) != null ? _f : unit.cell };
+    aiFocus = { unit: id, cell: (_h = move == null ? void 0 : move.path[0]) != null ? _h : unit.cell };
     updateAiCamera(performance.now());
   }
 }
@@ -1519,6 +1593,11 @@ function presentationDelay(duration) {
         timer = setTimeout(checkTime, remaining);
         return;
       }
+      if (appVisible && !document.hidden && Glory3D.active() && Glory3D.waitForArrival()) {
+        requestRender();
+        timer = setTimeout(checkTime, 16);
+        return;
+      }
       done();
     }
     function done() {
@@ -1534,8 +1613,10 @@ function presentationDelay(duration) {
     };
   });
 }
-function beginDeath(id) {
-  if (!deaths.has(id)) deaths.set(id, { started: performance.now(), duration: 500 / Math.sqrt(settings.speed) });
+function beginDeath(id, source, profile) {
+  if (deaths.has(id)) return;
+  const speed = Math.sqrt(settings.speed), started = performance.now();
+  deaths.set(id, Glory3D.active() ? GloryLoss.begin(state, id, source, profile, speed, started) : { started, duration: 500 / speed });
 }
 function playMovementSound(move) {
   var _a2;
@@ -1550,7 +1631,7 @@ function playOccupationSound(next, moves) {
   }
 }
 async function playMovements(moves) {
-  const started = performance.now(), stepMs = movementStepMs();
+  const started = performance.now(), stepMs = movementStepMs(moves);
   for (const move of moves) if (!move.instant && move.path.length > 1) {
     combatMotions.delete(move.unit);
     motions.set(move.unit, { path: move.path, started, stepMs, pending: true });
@@ -1560,6 +1641,7 @@ async function playMovements(moves) {
   motions.clear();
 }
 async function playCombat(combat, destroyed = /* @__PURE__ */ new Set(), measurement = null) {
+  var _a2, _b;
   selection = void 0;
   $("selection").hidden = true;
   requestRender();
@@ -1580,16 +1662,53 @@ async function playCombat(combat, destroyed = /* @__PURE__ */ new Set(), measure
     if (!plan.duration) continue;
     plans.push({ id, targetId, damage, critical, unit, target, profile, facing, ...plan });
   }
-  const firstShot = Math.max(0, ...plans.map((p) => p.firstShot));
+  const scene3D = Glory3D.active() && Glory3D.scene;
+  if (scene3D && !fastSkipping()) {
+    const attack = plans.find((p) => p.id === combat.attacker);
+    const wait = scene3D.garrison.begin(state, combat, performance.now(), speed, attack == null ? void 0 : attack.profile);
+    if (wait > 0) {
+      requestRender();
+      await presentationDelay(wait + 24);
+    }
+    if (fastSkipping()) {
+      scene3D.garrison.clear();
+      return;
+    }
+    if (scene3D.garrison.pending) scene3D.sync(state, mapViews.mode, motions, facings, performance.now(), combatMotions, deaths, void 0, false, false);
+  }
+  if (scene3D) for (const plan of plans) {
+    plan.origin = Glory3D.combatPoint(plan.unit);
+    plan.aim = Glory3D.combatPoint(plan.target);
+  }
+  const guards = scene3D ? scene3D.fieldDrill.incoming(state, combat) : [];
+  const alert = scene3D && (scene3D.garrison.takingCover || plans.some((p) => scene3D.armor.models.has(p.id)));
+  const windup = guards.length ? 630 : alert ? 460 : 0;
+  const wheel = scene3D ? scene3D.broadside.prepare(plans, state, effects.data.timelines) : 0;
+  const firstShot = Math.max(windup / speed, wheel / speed, ...plans.map((p) => p.firstShot));
   for (const plan of plans) plan.delay = firstShot - plan.firstShot;
+  const charge = Glory3D.active() && GloryCavalry.plan(plans, combat, (_a2 = Glory3D.scene) == null ? void 0 : _a2.cavalry, speed, state, destroyed);
+  if (scene3D && !charge) GlorySkirmish.schedule(plans, combat, scene3D.infantry.models, speed);
   const impactAt = Math.max(0, ...plans.map((p) => p.delay + p.hitAt));
   const started = performance.now();
+  if (scene3D) scene3D.garrison.brace(started, speed, firstShot, impactAt);
+  if (guards.length) scene3D.fieldDrill.defend(guards, started, speed, impactAt, plans, charge);
   await Promise.all(plans.map(async (plan) => {
+    var _a3, _b2, _c, _d, _e, _f, _g;
     const { id, targetId, damage, critical, unit, target, profile, facing, timeline, segments, delay } = plan;
     facings.set(id, facing);
-    const origin = unitPoint(unit), p = { x: origin.x + (profile.partX || 0), y: origin.y + (profile.partY || 0) }, q = unitPoint(target);
-    effects == null ? void 0 : effects.timeline(timeline, p.x + facing * profile.x, p.y + profile.y, { speed, scale: profile.scale, started: started + delay });
-    combatMotions.set(id, { started, delay, speed, segments, profile, part: profile.part });
+    if (((_a3 = plan.charge) == null ? void 0 : _a3.volleyEnd) != null) {
+      const hoofAt = started + (plan.charge.contact - plan.charge.lead + 0.12) * 1e3 / speed;
+      const ride = plan.charge;
+      presentationDelay(Math.max(0, hoofAt - performance.now())).then(() => {
+        var _a4;
+        if (!fastSkipping() && ((_a4 = combatMotions.get(id)) == null ? void 0 : _a4.charge) === ride) effects == null ? void 0 : effects.moveSound(profile, unit.category, false);
+      });
+    } else if (plan.charge) effects == null ? void 0 : effects.moveSound(profile, unit.category, false);
+    const origin = (_b2 = plan.origin) != null ? _b2 : unitPoint(unit), p = { x: origin.x + (profile.partX || 0), y: origin.y + (profile.partY || 0) }, q = (_c = plan.aim) != null ? _c : unitPoint(target);
+    const throwing = Glory3D.active() && GloryInfantry.isThrow((_d = Glory3D.scene) == null ? void 0 : _d.infantry.models.get(id), target);
+    if (!throwing) effects == null ? void 0 : effects.timeline(timeline, p.x + facing * profile.x, p.y + profile.y, { speed, scale: profile.scale, started: started + delay, single: (_e = plan.volley) == null ? void 0 : _e.axial, skirmish: plan.skirmish, muzzles: Glory3D.salvo(id, q) });
+    combatMotions.set(id, { started, delay, speed, segments, profile, part: profile.part, aim: q, timeline, throwing, impact: impactAt, shot: delay + plan.firstShot, skirmish: plan.skirmish, volley: plan.volley, charge: plan.charge, braced: !!charge && !plan.charge });
+    if (scene3D) scene3D.garrisonImpact.shot(state, unit, target, combatMotions.get(id));
     if (measurement && id === combat.attacker) {
       measurement.windupMs = plan.firstShot + delay;
       measurement.impactDelayMs = impactAt;
@@ -1600,25 +1719,36 @@ async function playCombat(combat, destroyed = /* @__PURE__ */ new Set(), measure
     if (profile.aircraftFire === "gun") effects == null ? void 0 : effects.effect("effect_gunfire.xml", origin.x + facing * 28, origin.y - 20, { speed, scale: 0.5, started: started + delay + 100 / speed });
     await presentationDelay(Math.max(0, started + impactAt - performance.now()));
     if (!(aiRunning && skipAi)) {
-      damageNumbers == null ? void 0 : damageNumbers.add(damage, critical, q.x, q.y, speed);
+      const contact = charge && targetId === combat.attacker && Glory3D.active() ? (_g = (_f = Glory3D.scene) == null ? void 0 : _f.cavalry.models.get(targetId)) == null ? void 0 : _g.position : null;
+      const hit = contact ? { x: contact.x, y: contact.z } : q;
+      damageNumbers == null ? void 0 : damageNumbers.add(damage, critical, hit.x, hit.y, speed);
       if (measurement && id === combat.attacker) movementDiagnostics.mark(measurement, "damageQueued");
-      if (destroyed.has(targetId)) beginDeath(targetId);
-      playImpact(profile, target, damage, facing, speed);
+      if (destroyed.has(targetId)) beginDeath(targetId, unit, profile);
+      playImpact(profile, target, damage, facing, speed, hit);
+      if (scene3D) {
+        const now = performance.now();
+        scene3D.infantry.hit(target, unit, damage, now, speed);
+        scene3D.garrisonImpact.hit(state, target, unit, damage, now, speed);
+      }
       if (id === combat.attacker && combat.splashTarget) {
         const splash = state.units.find((u) => u.id === combat.splashTarget);
         if (splash) {
-          const hit = unitPoint(splash);
-          damageNumbers == null ? void 0 : damageNumbers.add(combat.splashDamage, false, hit.x, hit.y, speed);
-          playImpact(profile, splash, combat.splashDamage, facing, speed);
-          if (destroyed.has(splash.id)) beginDeath(splash.id);
+          const hit2 = scene3D ? Glory3D.combatPoint(splash) : unitPoint(splash);
+          damageNumbers == null ? void 0 : damageNumbers.add(combat.splashDamage, false, hit2.x, hit2.y, speed);
+          playImpact(profile, splash, combat.splashDamage, facing, speed, hit2);
+          if (destroyed.has(splash.id)) beginDeath(splash.id, unit, profile);
         }
       }
     }
   }));
+  if (charge && !charge.lethal && ((_b = combatMotions.get(combat.attacker)) == null ? void 0 : _b.charge) === charge && !(aiRunning && skipAi)) {
+    const remaining = started + charge.duration - performance.now();
+    if (remaining > 0) await presentationDelay(remaining);
+  }
 }
-function playImpact(profile, target, damage, facing, speed) {
+function playImpact(profile, target, damage, facing, speed, p = unitPoint(target)) {
   if (damage <= 0) return;
-  const p = unitPoint(target), rocket = profile.kind === "Rocket";
+  const rocket = profile.kind === "Rocket";
   effects == null ? void 0 : effects.timeline(profile.aircraftFire === "bomb" ? "strike2" : rocket ? "rocketstrike" : Ew4Effects.impact(profile.stats.weapon, target.category, damage, state.cells[target.cell].sea && !(state.unitLayers && target.layer === "air"), facing), p.x + (rocket ? 30 * facing : 0), p.y, { speed });
 }
 async function start(scenario, country, localPlayers) {
@@ -1678,6 +1808,10 @@ async function withLoading(action) {
   }
 }
 function flagSource(faction) {
+  if (faction.flag === "others" && !faction.flagImage) {
+    const path = WatchFoot.flagPath(faction);
+    return path ? "/content/" + path : "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E";
+  }
   return faction.flagImage ? "/content/extensions/" + faction.flagImage.slice("rewrite/".length).split("/").map(encodeURIComponent).join("/") : "/content/ui/image_flag_hd/" + faction.flag + "1.png";
 }
 function refreshAiProgress() {
@@ -1771,7 +1905,16 @@ function openFoodEconomy() {
   if (!info || busy) return;
   const host = detailWindow("粮食收支", 320, 330), table = document.createElement("table");
   table.className = "food-economy-table";
-  for (const [label, value] of [
+  const t = info.treasury;
+  for (const [label, value] of t ? [
+    ["本回合地方产量", t.produced],
+    ["地方供给", -t.spent],
+    ["上缴国家粮", t.levy],
+    ["国家救济", -t.relief],
+    ["国家粮收支（补给）", t.levy - t.relief],
+    ["地方现存", t.stored],
+    ["预计下回合产量", info.total]
+  ] : [
     ["势力基础", info.base],
     ["城镇征粮", info.settlements],
     ["农田产出", info.farmland],
@@ -2090,36 +2233,67 @@ function aiCanContinue(next) {
   var _a2, _b, _c;
   return !aiControl.mode && !autoBattle.opened && !diplomacyUi.opened && !stageIntroOpen && next && !turnUi.hasNewTurn(next) && !next.dialogue && !next.orderReaction && !next.scenarioPopup && next.phase !== "Finished" && (!next.factions.find((f) => f.id === next.activeFaction).human || next.activeFaction === next.playerFaction && (((_a2 = next.playerAi) == null ? void 0 : _a2.autoBattle) || (((_b = next.playerAi) == null ? void 0 : _b.enabled) || next.theater) && ((_c = next.playerAi) == null ? void 0 : _c.endingTurn)));
 }
-function supplyRows(s) {
+function supplyRows(s, district) {
+  var _a2, _b, _c;
   if (!s) return [];
-  const row = (text) => ({ text, geography: true, icon: "marker_food.png" });
+  const row = (text, tone = null) => ({ text, tone, geography: true, icon: "marker_food.png" });
   if (s.relayKind) {
     const ship = s.relayKind === "ship";
-    const rows = [row((ship ? "舰上储粮 " : "要塞储粮 ") + s.relayStock + "/" + s.relayMax)];
+    const rows2 = [row((ship ? "舰上储粮 " : "要塞储粮 ") + s.relayStock + "/" + s.relayMax)];
     if (ship) {
-      if (s.need) rows.push(row("自用可维持 " + Math.floor(s.relayStock / s.need) + " 回合"));
+      if (s.need) rows2.push(row("每回合耗粮 " + s.need + " · 可用 " + Math.floor(s.relayStock / s.need) + " 回合"));
+      for (const route of s.routes || []) {
+        const cell = route.source, name = route.names[0];
+        const port = ((_a2 = state.cells[cell]) == null ? void 0 : _a2.name) === name ? cityLabelText(name, cell, state.map, settings.cityLanguage) : name;
+        rows2.push(row(port + " · " + (route.distance === 0 ? "靠港" : route.distance + " 格") + " · 预计 +" + route.amount, route.status));
+      }
+      if (s.relief > 0) rows2.push(row("其中应急粮 " + s.relief, "reserve"));
       if (s.raidPortName || s.fortLoad != null) {
         const destination = s.raidPortName ? "夺取 " + cityLabelText(s.raidPortName, s.raidPort, state.map, settings.cityLanguage) : "返港";
         const stop = s.fortLoad != null ? " · 要塞计划领粮 " + s.fortLoad : "";
-        rows.push(row(destination + stop + " · 航程预留 " + s.returnReserve));
-      } else rows.push(row(s.returnTurns == null ? "无可补粮的返航港 · 保留舰粮" : "返航补给港 " + s.returnTurns + " 回合 · 预留 " + s.returnReserve));
+        rows2.push(row(destination + stop + " · 航程预留 " + s.returnReserve));
+      } else rows2.push(row(s.returnTurns == null ? "无可补粮的返航港 · 保留舰粮" : "返航补给港 " + s.returnTurns + " 回合 · 预留 " + s.returnReserve));
     }
-    rows.push(row(s.loading ? "本回合装粮中，暂停中转" : "可中转 " + s.transferable + " · 通路最多 4 格"));
-    return rows;
+    rows2.push(row(s.loading ? "本回合装粮中，暂停中转" : "可中转 " + s.transferable + " · 通路最多 4 格"));
+    return rows2;
   }
   if (!s.carried) return [row("本土粮池供给")];
   if (!s.need) return [row("本队无需口粮")];
-  const deliveries = s.routes || [];
-  const link = s.sea ? s.docked ? "已靠港 · 可调粮 " + s.available : "海上运输 · 随队载粮" : s.source >= 0 ? "末段 " + (s.path.length - 1) + " 格 · 可调粮 " + s.available : s.blocker != null ? "敌军阻断据点粮道" : "无据点粮道";
-  const result = [row(link)];
-  for (const route of deliveries) result.push(row(route.names.join(" → ") + " → 本队"));
-  if (s.relayAvailable > 0) result.push(row("附近可中转 " + s.relayAvailable + " 粮"));
-  result.push(row("随身粮 " + s.rations + "/" + s.capacity + " · 可用 " + Math.floor(s.rations / s.need) + " 回合"));
-  if (s.hunger) result.push(row("连续缺粮 " + s.hunger + " 回合"));
-  return result;
+  const status = { normal: "补给正常", reserve: "国家储备救济 +" + s.relief, short: "粮道畅通，余粮不足", blocked: "补给线被切断", range: "超出补给范围" };
+  const title = s.status === "range" && s.sea ? "海上运输 · 未接入补给" : status[s.status];
+  const rows = [row(title + " · 每回合耗粮 " + s.need, s.status)];
+  for (const route of s.routes) {
+    const depot = route.depots[0], name = route.names[0];
+    const source = ((_b = state.cells[depot]) == null ? void 0 : _b.name) === name ? cityLabelText(name, depot, state.map, settings.cityLanguage) : name;
+    const d = route.distance, how = d === 0 ? "本格" : (route.coastal ? "近海 " : "") + d + " 格";
+    rows.push(row((route.blocker != null ? "受阻 " : s.docked ? "靠港 " : "") + source + " · " + how, route.status));
+  }
+  if (Number.isInteger(s.blocker)) {
+    const p = s.blocker, name = (_c = state.cells[p]) == null ? void 0 : _c.name;
+    const where = name ? cityLabelText(name, p, state.map, settings.cityLanguage) + " " : "";
+    rows.push(row("断点 " + where + "(" + p % state.width + ", " + Math.floor(p / state.width) + ")", "blocked"));
+  }
+  if ((district == null ? void 0 : district.available) !== s.available && s.routes.length && !s.routes.every((r) => r.kind === "ship" || r.kind === "fort")) rows.push(row("可调地方粮 " + s.available));
+  if (s.relayAvailable > 0) rows.push(row("附近可中转 " + s.relayAvailable + " 粮"));
+  rows.push(row("随身粮 " + s.rations + "/" + s.capacity + " · 可用 " + Math.floor(s.rations / s.need) + " 回合"));
+  if (s.hunger) rows.push(row("连续缺粮 " + s.hunger + " 回合", "short"));
+  return rows;
+}
+function districtRows(d) {
+  if (!d) return [];
+  const row = (text) => ({ geography: true, text });
+  const link = d.mainland ? "连通首都" : "未连通首都";
+  if (!d.depot) return [row(link + " · 可调粮 " + d.available)];
+  if (d.guest) return [row("签约中转 · " + link), row("我方库存 " + d.local + " · 可调粮 " + d.available)];
+  return [
+    row(link + " · 本地库存 " + d.local),
+    row("本回合产粮 " + d.produced + " · 支出 " + d.spent),
+    row("上缴 " + d.levy + " · 净增 " + (d.net > 0 ? "+" : "") + d.net),
+    row("可调粮 " + d.available + (d.relief > 0 ? " · 救济 " + d.relief : ""))
+  ];
 }
 function refreshTerrainInfo(site, supply, district) {
-  const host = $("terrain-info"), rows = Ew4Battlefield.terrainRows(site).concat(supplyRows(supply), district ? [{ geography: true, text: (district.mainland ? "本土" : "飞地") + "可调粮 " + district.available + " · 本区库存 " + district.local }] : []), key = JSON.stringify(rows);
+  const host = $("terrain-info"), rows = Ew4Battlefield.terrainRows(site).concat(supplyRows(supply, district), districtRows(district)), key = JSON.stringify(rows);
   host.hidden = !rows.length;
   if (host.ew4TerrainKey === key && host.ew4TerrainRenderer === originalTextRenderer) return;
   const income = rows.filter((row) => !row.defense), defense = rows.filter((row) => row.defense), columns = [];
@@ -2128,6 +2302,7 @@ function refreshTerrainInfo(site, supply, district) {
     if (!group.length) continue;
     const column = document.createElement("div");
     column.className = "terrain-column";
+    if (group.length > 5) column.style.gridAutoRows = "18px";
     for (const row of group) {
       const entry = document.createElement("div");
       entry.className = "terrain-row";
@@ -2135,6 +2310,14 @@ function refreshTerrainInfo(site, supply, district) {
       if (row.geography) {
         const label = document.createElement("span");
         label.textContent = row.text;
+        if (row.tone) {
+          label.style.color = Ew4Battlefield.supplyColors[row.tone];
+          label.style.textShadow = "0 1px 1px #151918";
+          label.style.maxWidth = "178px";
+          label.style.overflow = "hidden";
+          label.style.textOverflow = "ellipsis";
+          label.title = row.text;
+        }
         entry.append(label);
       } else entry.append(originalTextRenderer.element(row.text, "font_char_2_hd", "#eeeeee"));
       column.append(entry);
@@ -3000,6 +3183,15 @@ function locateDiplomacyPort(cell, panel, wide) {
   const side = wide ? port.x > (bounds.left || 0) + bounds.width / 2 ? "left" : "right" : port.y > (bounds.top || 0) + bounds.height / 2 ? "top" : "bottom";
   const offsetX = wide ? (panel.width + 16) / 2 * (side === "left" ? 1 : -1) : 0;
   const offsetY = wide ? 0 : (panel.height + 16) / 2 * (side === "top" ? 1 : -1);
+  if (Glory3D.active()) {
+    view.x = port.x;
+    view.y = port.y;
+    Glory3D.drag(offsetX, offsetY);
+    clampView();
+    requestRender();
+    const p = Glory3D.screen(port);
+    return { side, x: map.left + p.x, y: map.top + p.y };
+  }
   view.x = port.x - offsetX / view.zoom;
   view.y = port.y - offsetY / view.zoom;
   clampView();
@@ -3012,6 +3204,7 @@ function locateDiplomacyPort(cell, panel, wide) {
 }
 function centerPlayer() {
   var _a2, _b, _c;
+  if (Glory3D.active()) return Glory3D.reset();
   const unit = state.units.find((u) => u.owner === state.playerFaction);
   const cell = (_c = (_b = (_a2 = state.theater) == null ? void 0 : _a2.focus) != null ? _b : unit == null ? void 0 : unit.cell) != null ? _c : state.cells.findIndex((c) => c.owner === state.playerFaction);
   const p = point(Math.max(0, cell));
@@ -3021,6 +3214,7 @@ function centerPlayer() {
   clampView();
 }
 function editorOverview() {
+  if (Glory3D.active()) return Glory3D.reset();
   const bounds = mapBounds;
   view = { x: (bounds.left || 0) + bounds.width / 2, y: (bounds.top || 0) + bounds.height / 2, zoom: 0 };
   clampView();
@@ -3030,6 +3224,7 @@ function clampView() {
   if (!state || !manifest) return;
   const bounds = mapBounds || manifest.maps[state.map];
   const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+  if (Glory3D.active()) return Glory3D.constrain(w, h);
   if (conquestEditor == null ? void 0 : conquestEditor.active) {
     let axis = function(value, start2, size, visible) {
       return visible >= size ? start2 + size / 2 : Math.min(start2 + size - visible / 2, Math.max(start2 + visible / 2, value));
@@ -3069,9 +3264,11 @@ function mapPick(x, y) {
   return { cell: cellAt(x, y) };
 }
 function screenToWorld(x, y) {
+  if (Glory3D.active()) return Glory3D.inverse(x, y);
   return { x: (x - viewport.w / 2) / view.zoom + view.x, y: (y - viewport.h / 2) / view.zoom + view.y };
 }
 function cellAt(x, y) {
+  if (Glory3D.active() && Glory3D.scene) return Glory3D.cell(x, y);
   const p = screenToWorld(x, y);
   const approximateRow = Math.round((p.y + 18) / 54);
   let best = -1, distance = Infinity;
@@ -3252,7 +3449,7 @@ function render(time, forceBattlefield = false) {
   if ((state == null ? void 0 : state.story) && !stageIntroOpen && !forceBattlefield) return;
   const touch = (navigator.maxTouchPoints || 0) > 0 || matchMedia("(pointer: coarse)").matches;
   const active = pointers.size || time < cameraInputUntil || motions.size || arrivals.size || deaths.size || combatMotions.size || (effects == null ? void 0 : effects.instances.length) || (damageNumbers == null ? void 0 : damageNumbers.instances.length);
-  const interval = touch && !active ? 1e3 / 30 : 0;
+  const interval = Glory3D.active() && !active ? 1e3 / 24 : touch && !active ? 1e3 / 30 : 0;
   if (!forceBattlefield && !renderDirty && time - lastRenderTime < interval - 0.75) {
     renderRequest = requestAnimationFrame(render);
     return;
@@ -3274,6 +3471,11 @@ function render(time, forceBattlefield = false) {
   if (!playVisible || fastSkipping()) return;
   const w = canvas.clientWidth, h = canvas.clientHeight;
   const dpr = Ew4RenderBudget.ratio(w, h, settings.hd);
+  if (Glory3D.active()) {
+    if (covered && !stageIntroOpen && viewport.w === w && viewport.h === h && !forceBattlefield && !battlefieldNeedsFrame) return;
+    if (Glory3D.frame(w, h, dpr, time)) return;
+  }
+  Glory3D.visibility(false);
   const resized = canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr) || viewport.w !== w || viewport.h !== h || viewport.dpr !== dpr;
   if (covered && !stageIntroOpen && !resized && !forceBattlefield && !battlefieldNeedsFrame) return;
   if (!ctx) {
@@ -3332,6 +3534,7 @@ function render(time, forceBattlefield = false) {
     tutorialCell: !aiControl.mode && ((_d = tutorial == null ? void 0 : tutorial.wait) == null ? void 0 : _d.name) === "wait area" ? Number(tutorial.wait.id) : null,
     aiOverlay: aiControl.overlay()
   }, time);
+  if (conquestEditor == null ? void 0 : conquestEditor.campaign) conquestEditor.paintSelection(ctx, view.zoom);
   effects == null ? void 0 : effects.frame(ctx, time, "foreground", battlefield.visibleRect);
   damageNumbers == null ? void 0 : damageNumbers.frame(ctx, time, battlefield.visibleRect);
   ctx.end();
@@ -3419,7 +3622,8 @@ function positionTutorial() {
       focus.hidden = true;
       return;
     }
-    const p = point(Number(command.id)), bounds = canvas.getBoundingClientRect();
+    const world = point(Number(command.id)), bounds = canvas.getBoundingClientRect();
+    const p = Glory3D.active() ? Glory3D.project(world) : world;
     rect = Ew4Tutorial.frame({
       left: bounds.left + (p.x - view.x + Number(command.x || 0)) * view.zoom + viewport.w / 2,
       top: bounds.top + (p.y - view.y + Number(command.y || 0)) * view.zoom + viewport.h / 2,
@@ -3498,6 +3702,7 @@ function bindMapInput() {
       return;
     }
     canvas.setPointerCapture(e.pointerId);
+    if ((conquestEditor == null ? void 0 : conquestEditor.campaign) && conquestEditor.brushInput("down", e, () => cellAt(e.clientX, e.clientY))) return;
     if (aiControl.input("down", e)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY });
     if (pointers.size === 1) dragged = false;
@@ -3511,6 +3716,7 @@ function bindMapInput() {
       resetMapGesture();
       return;
     }
+    if ((conquestEditor == null ? void 0 : conquestEditor.campaign) && conquestEditor.brushInput("move", e, () => cellAt(e.clientX, e.clientY))) return;
     if (aiControl.input("move", e)) return;
     const last = pointers.get(e.pointerId);
     if (!last) return;
@@ -3518,8 +3724,11 @@ function bindMapInput() {
     const dx = e.clientX - last.x, dy = e.clientY - last.y;
     pointers.set(e.pointerId, { ...last, x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
-      view.x -= dx / view.zoom;
-      view.y -= dy / view.zoom;
+      if (Glory3D.active()) Glory3D.drag(dx, dy);
+      else {
+        view.x -= dx / view.zoom;
+        view.y -= dy / view.zoom;
+      }
       clampView();
       if (Math.hypot(e.clientX - last.startX, e.clientY - last.startY) > 4) dragged = true;
     } else {
@@ -3533,6 +3742,7 @@ function bindMapInput() {
       resetMapGesture();
       return;
     }
+    if ((conquestEditor == null ? void 0 : conquestEditor.campaign) && conquestEditor.brushInput("up", e, () => cellAt(e.clientX, e.clientY))) return;
     if (aiControl.input("up", e)) return;
     const pressed = pointers.has(e.pointerId);
     pointers.delete(e.pointerId);
@@ -3548,6 +3758,8 @@ function bindMapInput() {
     selectCell(hit.cell, false, false, hit.unit, null, touchStarted).catch((error) => notice(error.message));
   });
   canvas.addEventListener("pointercancel", (e) => {
+    var _a2;
+    (_a2 = conquestEditor == null ? void 0 : conquestEditor.cancelBrush) == null ? void 0 : _a2.call(conquestEditor);
     aiControl.input("cancel", e);
     pointers.delete(e.pointerId);
     dragged = true;
@@ -3596,6 +3808,7 @@ async function openMenuMode(button2, editorPage = false) {
     menuArt.apply(mode);
     $("mode-title").replaceChildren(labelImage(button2.dataset.label, button2.getAttribute("aria-label"), $("mode-title")));
     if (!await menus.open(mode)) scenarioList();
+    else if (mode === 1) mountCampaignEditor();
   });
 }
 document.querySelectorAll("[data-mode]").forEach((button2) => button2.onclick = () => openMenuMode(button2));
@@ -3962,10 +4175,18 @@ async function initializeClient() {
     document.querySelectorAll(".main-entry").forEach((button2) => button2.disabled = false);
     $("continue").disabled = false;
     const launchParams = new URLSearchParams(location.search), commanderPreview = launchParams.get("commander");
+    Glory3D.ready();
     if (/^\d+$/.test(commanderPreview || "")) {
       await menus.headquarters();
       const definition = menus.data.definitions.find((d) => d.legacyId === Number(commanderPreview) && d.recruitable);
       if (definition) menus.commanderInfo(definition, menus.data.roster.find((c2) => c2.definitionId === definition.id));
+    } else if (launchParams.get("editor") === "campaign") {
+      try {
+        await openMenuMode(document.querySelector('[data-mode="1"]'));
+        await openConquestEditor(true);
+      } catch (error) {
+        notice(error.message);
+      }
     } else if (launchParams.get("editor") === "1") {
       try {
         await openMenuMode(document.querySelector('[data-mode="2"]'), true);

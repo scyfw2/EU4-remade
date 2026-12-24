@@ -1,0 +1,93 @@
+'use strict';
+// The right wrist and the pole share an origin in the rider's saddle frame.
+// Cloth turns into the slipstream as the horse picks up speed.
+function WatchGuidon(T,nation){
+  const staff=new T.Group();
+  const gold=new T.MeshPhongMaterial({color:0xeeb844,shininess:42});
+  const walnut=new T.MeshLambertMaterial({color:0x5f3925});
+  function shaft(material,bottom,top,r1,r2=r1,sides=8){
+    const mesh=new T.Mesh(new T.CylinderGeometry(r2,r1,top-bottom,sides),material);
+    mesh.position.y=(top+bottom)/2;mesh.castShadow=true;staff.add(mesh);
+  }
+  shaft(walnut,-85,176,2.03,1.68);
+  for(const y of [-85,-10,8,99,169,174])shaft(gold,y,y+3.3,2.34);
+  shaft(gold,177,182,1.76,4.84,4);
+  shaft(gold,182,196,4.84,.07,4);
+  const w=28,h=10,geometry=new T.PlaneGeometry(1,1,w,h);
+  const pos=geometry.attributes.position.setUsage(T.DynamicDrawUsage);
+  geometry.boundingSphere=new T.Sphere(new T.Vector3(-47,127,41),109);
+  const uv=geometry.attributes.uv;
+  for(let i=0;i<uv.count;i++)uv.setY(i,1-uv.getY(i));
+  const silk=WatchFoot.standardTexture(T,nation);
+  const material=new T.MeshLambertMaterial({map:silk,side:T.DoubleSide});
+  material.addEventListener('dispose',()=>silk.dispose());
+  const flag=new T.Mesh(geometry,material);
+  flag.castShadow=flag.receiveShadow=true;staff.add(flag);
+  function flutter(t,speed){
+    const angle=.42+.86*speed+.13*Math.cos(t*1.71);
+    const c=Math.cos(angle),s=Math.sin(angle);
+    // Integrate a constant-length row of cloth from the fixed hoist outward.
+    for(let j=0;j<=h;j++){
+      const v=j/h;
+      let x=0,z=0;
+      for(let i=0;i<=w;i++){
+        const u=i/w,phase=4.27*t-u*9.81-v*.86;
+        if(i){
+          const bend=.47*Math.sin(phase)+.19*Math.cos(2.24*phase+.7*v);
+          x+=112/w*Math.cos(bend);
+          z+=112/w*Math.sin(bend);
+        }
+        const sag=u*(13-8*speed-3*Math.cos(phase))+u*u*(v-.5)*6*Math.sin(phase);
+        pos.setXYZ(j*(w+1)+i,-x*s+z*c,170-69*v-sag,x*c+z*s);
+      }
+    }
+    pos.needsUpdate=true;geometry.computeVertexNormals();
+  }
+  return {staff,flutter};
+}
+
+// The preview owns the route, the facing and the clock. Unlabelled riders
+// are the original attacking squadron, with its own officer at index zero.
+window.WatchHorse=function(T,{nation='fr',index=0,role}={}){
+  const variant=({gb:0,ca:0,es:1,common:2,it:2,pu:3,us:4,fr:5,ru:6,au:7,tk:8,eg:8})[window.GloryAsia?.cities[nation]?.uniform||nation]??2;
+  const root=new T.Group();
+  const command=role==='officer',standard=role==='flag'?WatchGuidon(T,nation):null;
+  const coat=command?'grey':standard?'black':'chestnut';
+  const horse=GloryHorse.build(T,{kind:'light_cavalry',variant,coat,
+    officer:command||(!role&&index===0),standard:standard?.staff});
+  const head=command?new T.Vector3():null;
+  // Align the horse's longitudinal +X axis with the street's +Z tangent.
+  const lengthScale=.0224;
+  horse.scale.set(lengthScale,.0253,lengthScale);
+  horse.rotation.y=-Math.PI/2;
+  horse.position.z=-.27;
+  root.add(horse);
+  horse.updateMatrix();
+  const step=t=>{const x=Math.max(0,Math.min(1,t));return x*x*(3-2*x)};
+  const pulse=(x,a,b,c,d)=>step((x-a)/(b-a))*(1-step((x-c)/(d-c)));
+  const start=(command?4:standard?5:index)*2.21+variant*.77;
+  const stride=lengthScale*GloryHorse.stride;
+  function update({time=0,travel=0,walk=0,ready=0,aim=0,fire=-1}){
+    // Match the hooves to distance rather than time, including speed changes.
+    const phase=start+2*Math.PI*travel/stride;
+    const speed=Math.max(0,Math.min(1,walk));
+    const signal=command?aim*(fire<0?1:1-step(fire/.36)):0;
+    const salute=standard?0:(1-speed)*Math.max(signal,.74*pulse(ready,.09,.4,.54,.92));
+    const brace=.34*(1-speed)*pulse(ready,0,.14,.19,.36);
+    const rear=.31*salute*(1-speed);
+    const swing=!standard&&!command&&fire>=0&&fire<.73;
+    // The path already carries the horse into contact. Only the rider and
+    // weapon need the attack impulse; applying the stationary lunge twice
+    // would send the leading horse into the next street.
+    const strike=swing?(fire<.35 ? .5*fire/.35:.5+.5*(fire-.35)/.38):0;
+    const check=swing?pulse(fire,.21,.33,.36,.49):0;
+    GloryHorse.pose(horse,{
+      time:time+start,phase,speed,ready:Math.max(ready,aim),salute,brace,rear,
+      runningAttack:swing,strike,attack:swing?{check,brace:0}:null,riderHead:head
+    });
+    if(standard)standard.flutter(time,speed);
+    if(head)head.applyMatrix4(horse.userData.rider.matrix).applyMatrix4(horse.matrix);
+  }
+  update({});
+  return {root,update,head};
+};

@@ -121,6 +121,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
                     "/api/technology" => Technology(Command(body)),
                     "/api/objectives" => Objectives(Command(body)),
                     "/api/pause-objectives" => PauseObjectives(Command(body)),
+                    "/api/resource-sources" => ResourceSources(),
                     "/api/diplomacy" => DiplomacyView(Command(body)),
                     "/api/deployment" => Deployment(Command(body)),
                     "/api/unit-info" => UnitInfo(Command(body)),
@@ -184,7 +185,11 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
     private object Start(ClientCommand command)
     {
         var custom = FindCustomMap(command.Scenario);
-        if (custom != null)
+        bool campaign = IsCampaign(custom?.Id);
+        if (custom == null && command.Scenario?.StartsWith(ClientContent.BlankPrefix,StringComparison.Ordinal)==true)
+            throw new RuleViolation("editor.template","请先在编辑器中保存战役");
+        if (campaign) command = command with { Scenario = custom!.BaseScenario, Country = null, LocalPlayers = null };
+        else if (custom != null)
         {
             command = command with { Scenario = custom.BaseScenario };
             if (command.Country == null || !custom.Countries.Contains(content.Countries.Canonical(command.Country)))
@@ -194,10 +199,11 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             && command.Scenario != atlasScenario)
             throw new RuleViolation("client.atlas", "请从地图预览入口进入");
         ValidateLocalSelection(command);
-        if (!CampaignProgress.Accessible(content, Account(), command.Scenario!))
+        if (!campaign && !CampaignProgress.Accessible(content, Account(), command.Scenario!))
             throw new RuleViolation("campaign.locked", "请先完成对应黄圈目标并赢得战役，解锁此隐藏关卡");
         var next = content.Start(command.Scenario!, command.Country, Account(), command.LocalPlayers);
-        if (custom != null) next = StartCustomMap(custom, next);
+        if (campaign) next = PlayCampaign(custom!,next);
+        else if (custom != null) next = StartCustomMap(custom, next);
         next = next with { Session = next.Session with { World = TheaterPlanner.Review(next.Session.World) } };
         next = next with { Session = SettleBattle(next.Session with { BattleId = Guid.NewGuid().ToString("N") }, turnRules: next.Rules.Turns, custom: custom != null) };
         StoreAccount(next.Session.Account);
@@ -237,6 +243,9 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
         state = RefreshSavedProfiles(state, slot.RuleProfiles);
         if (slot.CustomScenario != null)
             start = ConquestEditorEdits.RestoreRules(content,start with { Session=state }) with { Session = start.Session };
+        if (IsCampaign(slot.CustomScenario))
+            start = CampaignRules(start with {Session=state}) with {Session=start.Session};
+        state = RefreshClausewitz(state, start.Rules);
         state = RefreshInnateSkill(state, start.Rules, "ew4.commander.203", 29);
         state = RefreshInnateSkill(state, start.Rules, "ew4.commander.30009", 8);
         state = RefreshInnateSkill(state, start.Rules, "ew4.commander.30035", 5, extraNavalStar: true);
@@ -271,7 +280,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             state = state with { World = LocalMultiplayerGame.Resolve(state.World, start.Rules.Turns.Victory) };
         }
         bool migratedSupply = !state.World.FoodRelayRules && state.World.Jurisdictions != null;
-        state = state with { World = RegionalFood.Initialize(state.World, start.Session.World) };
+        state = state with { World = CommandOrders.RefreshFlagBearers(RegionalFood.Initialize(state.World, start.Session.World)) };
         var installationRepair = WorldSupportActions.RemoveIllegalSeaInstallations(state.World, start.Rules.Installations.Values);
         bool repairedInstallations = !ReferenceEquals(installationRepair.State, state.World);
         if (repairedInstallations) state = SessionActions.CommitWorld(state, state.Revision, installationRepair).State;
@@ -528,6 +537,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
     {
         using var phase = ClientRequestMetrics.Measure("eventsAndReconcile");
         var current = Require();
+        var committedMovements = change.Movements;
         change = TheaterCampaign.Record(current.Session.World, change);
         var scripts = content.Extensions.Bus.Scripts;
         var scenarioChange = scenarioChecked
@@ -570,6 +580,15 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
         var recovery = WorldTurns.RecoverDefeatedFaction(change.State, current.Rules.Turns);
         if (!ReferenceEquals(recovery.State, change.State))
             change = change with { State = recovery.State, Notices = change.Notices.Concat(recovery.Notices).ToArray() };
+        if (change.State.CampaignAiEvents != null)
+            change = ApplyCommandEvents(current.Session.World, change, committedMovements);
+        // Queue the epilogue after the final target's speech and all scripted effects.
+        if (change.State.Outcome == BattleOutcome.Victory && current.Session.World.Outcome != BattleOutcome.Victory
+            && change.State.CampaignDialogues != null && change.State.Events.Any(e => e.Rules.Any(r => r.Trigger == TriggerKind.Victory)))
+        {
+            var epilogue = WorldEvents.DuringAction(change.State, new EventContext(TriggerKind.Victory), authoredOnly: true);
+            change = change with { State = epilogue.State, Notices = change.Notices.Concat(epilogue.Notices).ToArray() };
+        }
         return change with { State = PlanningScope.WithRevision(DemandDiplomacy.Initialize(PlayerAi.Reconcile(
             TheaterPlanner.Review(TheaterCampaign.Reconcile(LocalMultiplayerGame.Resolve(change.State, current.Rules.Turns.Victory))))), checked(current.Session.World.Revision + 1)) };
     }
@@ -598,16 +617,19 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
         using var phase = ClientRequestMetrics.Measure("sessionInstall");
         var settled = SettleBattle(next, current.Session.World);
         StoreAccount(settled.Account);
-        game = current with { Session = settled, Notices = notices };
+        bool newOrders = settled.World.CampaignAiEvents != null && notices.Any(n =>
+            n.Kind == "event.triggered" && n.Subject.StartsWith("campaign.editor.orders.", StringComparison.Ordinal));
+        var rules = newOrders ? current.Rules with { Ai = CampaignOrderRules(settled.World, current.Rules.Ai) } : current.Rules;
+        game = current with { Session = settled, Notices = notices, Rules = rules };
         movementHistory.Observe(next.World);
         var changes = Changes(current.Session.World, next.World);
         if (MovementHistory.EventTriggered(current.Session.World, next.World, notices, changes)
             || next.World.ScenarioChoices.Count != current.Session.World.ScenarioChoices.Count
             || next.PlayerFaction != current.Session.PlayerFaction) movementHistory.Invalidate(next.World);
-        if(autoSave && (next.World.Round != current.Session.World.Round || next.World.ActiveFaction != current.Session.World.ActiveFaction || next.World.Outcome != current.Session.World.Outcome
+        if(autoSave && (newOrders || next.World.Round != current.Session.World.Round || next.World.ActiveFaction != current.Session.World.ActiveFaction || next.World.Outcome != current.Session.World.Outcome
             || next.PlayerFaction != current.Session.PlayerFaction
             || next.World.PendingDialogue != current.Session.World.PendingDialogue
-                && (next.World.ScenarioEvents.Count > 0 || next.World.Phase == TurnPhase.Finished)))
+                && (next.World.CampaignAiEvents != null || next.World.ScenarioEvents.Count > 0 || next.World.Phase == TurnPhase.Finished)))
             AutoSave();
     }
     private WorldChangeFacts? Changes(WorldState before, WorldState after)
@@ -885,6 +907,8 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             return new(u, flags, occupiedLayers, data);
         }
         var unitViews = world.Units.Select(PresentUnit).ToArray();
+        var (left,top,width,height) = world.ExtensionState.ContainsKey(CampaignLimit) ? CampaignEditorEdits.Bounds(world)
+            : (battle.Left,battle.Top,battle.Width,battle.Height);
         pendingUnits = unitViews.ToDictionary(u => u.Unit.Id, StringComparer.Ordinal);
         viewBuilt = true;
         pendingViewToken = Guid.NewGuid().ToString("N");
@@ -895,8 +919,8 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             theater = TheaterReport(world), stageIntro = StageIntro(world.ScenarioId), session.BattleId,
             battleResult = BattleResultView(session), story = StoryView(world),
             tutorialCheckpoint,
-            cameraBounds = new { left = battle.Left * 64 - 52, top = (battle.Top - 1) * 54 - 20,
-                width = battle.Width * 64 + 72, height = (battle.Height - 1) * 54 + 112 },
+            cameraBounds = new { left = left * 64 - 52, top = (top - 1) * 54 - 20,
+                width = width * 64 + 72, height = (height - 1) * 54 + 112 },
             movements = movementOverride ?? movements,
             combat,
             suppliedUnit,

@@ -259,7 +259,7 @@ public sealed partial class ExtensionLoader
                 if (skill.NativeEffects.Count > 0 && (m.ApiVersion < 3 || skill.Kind != "passive"))
                     throw new RuleViolation("extension.native_effects", "Native composition requires an API 3 passive skill: " + skill.Id);
                 if (skill.NativeSkills == null || skill.NativeSkills.Any(id => !id.StartsWith("ew4.skill.", StringComparison.Ordinal)
-                    || !int.TryParse(id[10..], out int native) || native is < 0 or > 39) || skill.NativeSkills.Distinct().Count() != skill.NativeSkills.Length)
+                    || !int.TryParse(id[10..], out int native) || native is < 0 or >= NativeSkillComposition.LegacySkillCount) || skill.NativeSkills.Distinct().Count() != skill.NativeSkills.Length)
                     throw new RuleViolation("extension.native_skills", skill.Id);
                 if (skill.NativeEffects.Any(e => skill.NativeSkills.Contains(e.Type)))
                     throw new RuleViolation("extension.native_effects", "Duplicate type across nativeEffects and nativeSkills: " + skill.Id);
@@ -456,7 +456,7 @@ public sealed partial class ExtensionLoader
                 UnitLayers = unitLayers, Construction = construction, Economy = economy, AiOrders = aiOrders, CommanderAbilities = commanderAbilities,
                 UnitRecruitment = unitRecruitment, CommanderSkins = commanderSkins, UnitTypes = unitTypes };
         bool Known(string id) => skills.ContainsKey(id) || id.StartsWith("ew4.skill.", StringComparison.Ordinal)
-            && int.TryParse(id[10..], out int value) && value is >= 0 and < 40 || BuiltinTraits.Contains(id);
+            && int.TryParse(id[10..], out int value) && value is >= 0 and < NativeSkillComposition.LegacySkillCount || BuiltinTraits.Contains(id);
     }
     public static readonly string[] BuiltinTraits = ["no_retaliation", "line_splash", "siege_gun", "coastal_gun", "consumed_on_attack",
         "ai.rocket", "ai.direct_artillery", "ai.counter_mounted"];
@@ -538,8 +538,6 @@ public sealed partial class ExtensionLoader
         Bus.RegisterUnitTemplates(runtime.Profiles.Values
             .Select(u => new SkillSummonTemplate(u.Profile, new UnitSupport { FoodConsumption = u.FoodConsumption })));
     }
-    private static IEnumerable<VictoryCondition> Conditions(VictoryCondition c)
-        => ExtensionVictory.Conditions(c);
     public void ValidateVictoryScripts(ExtensionVictoryRules rules)
     {
         foreach (var condition in ExtensionVictory.AllConditions(rules).Where(c => c.Type == "script"))

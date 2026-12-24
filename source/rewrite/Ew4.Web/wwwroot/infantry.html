@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%225%22%20fill%3D%22%23183137%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%2210%22%20fill%3D%22none%22%20stroke%3D%22%23c09759%22%20stroke-width%3D%221.6%22%2F%3E%3Cpath%20fill%3D%22%23f2d497%22%20d%3D%22M16%201l3%2012%2012%203-12%203-3%2012-3-12-12-3%2012-3z%22%2F%3E%3C%2Fsvg%3E">
+<title>步兵图鉴 · 平衡版 3D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1e9d7;color:#332921;font:15px "Microsoft YaHei","Segoe UI",sans-serif}
+header{padding:22px 4vw;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;background:linear-gradient(147deg,#233e40,#102b30);box-shadow:0 3px 8px #28231538;color:#fff4dc}
+h1,h2{font-family:Georgia,"Songti SC",SimSun,serif;margin:0;letter-spacing:.1em}
+h1{font-size:28px}small{font:11px Georgia,serif;letter-spacing:.26em;color:#dbc27f}
+nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+select,button,a{font:inherit;color:inherit;text-decoration:none;background:none;border:1px solid #dcc38970;border-radius:4px;padding:9px 13px;cursor:pointer}
+select{padding:8px 14px;color:#30291d;background:#f1dfb4}button:hover,button[aria-pressed=true],a:hover{color:#ffdc8a;background:#bda45729}
+main{position:relative;isolation:isolate;padding:0 3vw;max-width:1860px;margin:auto}
+#stage{display:grid;grid-template-columns:repeat(6,1fr);background:linear-gradient(#ecdfc485,#fffaef,#e5d8bc);border:1px solid #c1ae89;box-shadow:0 8px 25px #5e380f12;overflow:hidden}
+figure{margin:0;padding:0;display:flex;flex-direction:column;align-items:stretch;position:relative}
+figure+figure{border-left:1px solid #9a744931}
+.slot{width:100%;aspect-ratio:.53;min-height:185px;cursor:grab;touch-action:none;z-index:2}
+figcaption{text-align:center;padding:15px 4px 23px;border-top:1px solid #9a744941;background:#f7efdd9c;line-height:1.68}
+figcaption span{font:12px Georgia,serif;letter-spacing:.09em;color:#896744}
+figcaption b{display:block;letter-spacing:.11em;font-size:clamp(14px,1.28vw,21px);font-family:SimSun,serif}
+#view{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
+.row{display:flex;align-items:baseline;flex-wrap:wrap;justify-content:space-between;padding:24px 0 16px;gap:8px}
+h2{font-size:22px}p{color:#73604c;font-size:13px;margin:0}#desc{color:#816b4f;font-size:13px}
+@media(max-width:970px){#stage{grid-template-columns:repeat(3,1fr)}.slot{aspect-ratio:.93}header{padding:12px 3vw}h1{font-size:21px}nav{font-size:13px}.row{padding:15px 0}}
+@media(max-width:510px){.slot{aspect-ratio:.54}figcaption span{font-size:10px}figcaption{padding:9px 2px}button,select,a{padding:6px 7px}}
+</style>
+<header><div><small>GLORY · INFANTRY</small><h1>步兵图鉴</h1></div>
+<nav><select id="nation" aria-label="军服样式"></select><button id="face">正面</button><button id="back">背面</button><button id="spin" aria-pressed="false">旋转</button><button id="reset">复位</button><a href="cities.html">名城图鉴 ↗</a></nav></header>
+<main>
+<div class="row"><h2 id="title"></h2><p>拖动任一模型同步旋转　·　← → 切换国家</p></div>
+<div id="stage"></div><canvas id="view"></canvas>
+<div class="row"><p id="desc">同一军服样式下的六类步兵，使用实战模型和装备。</p></div>
+</main>
+<script src="three.min.js?v=51"></script>
+<script src="gunner-head.js?v=51"></script>
+<script src="gunner-uniform.js?v=51"></script>
+<script src="infantry-head.js?v=51"></script>
+<script src="infantry-kit.js?v=51"></script>
+<script src="infantry-arms.js?v=51"></script>
+<script src="mitrailleuse.js?v=51"></script>
+<script src="soldier.js?v=51"></script>
+<script>
+'use strict';
+const T=THREE,$=id=>document.getElementById(id);
+const styles=['英国','西班牙','通用','普鲁士','美国','法国','俄国','奥地利','奥斯曼'];
+const types=['民兵','线列步兵','轻步兵','掷弹兵','禁卫军','机枪组'];
+const roman=['Militia','Line Infantry','Light Infantry','Grenadiers','Guards','Mitrailleuse'];
+const select=$('nation'),slots=[];
+styles.forEach((s,i)=>select.add(new Option(s,i)));
+for(const [i,name] of types.entries()){
+ const card=document.createElement('figure');card.innerHTML='<div class="slot"></div><figcaption><span>'+roman[i]+'</span><b>'+name+'</b></figcaption>';
+ $('stage').appendChild(card);slots.push(card.firstChild);
+}
+const canvas=$('view'),r=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
+const cam=new T.OrthographicCamera(-60,60,60,-60,.1,1000);
+cam.position.set(0,53,340);cam.lookAt(0,43,0);
+const light=(t,x,y,z)=>{const l=new T.DirectionalLight(0xfff7e1,t);l.position.set(x,y,z);return l;};
+let figures=[],yaw=-1.01,pitch=.09,turn=false,raf=0,prior=0;
+function build(){
+ for(const f of figures)f.scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();for(const m of [].concat(o.material))m.dispose()}});
+ const variant=+select.value;
+ $('title').textContent=styles[variant]+' · 军服与装备';
+ figures=slots.map((slot,i)=>{
+  const scene=new T.Scene(),pivot=new T.Group(),base=new T.Group();
+  scene.add(new T.HemisphereLight(0xfffdfa,0xe1c6a1,1.54),light(1.86,-60,117,96),light(1.46,65,73,-105),pivot);
+  pivot.position.y=38;base.position.y=-38;pivot.add(base);
+  const group=new T.Group();
+  const team=GloryFoot.build(T,i,variant,1,false);
+  GloryFoot.pose(team,team.actors[0],[0,0,0],{walk:0,ready:0,aim:0,fall:0,load:0,recoil:0});team.commit();
+  group.add(team.mesh);
+  if(i===5){
+    const gun=GloryMitrailleuse.build(T);gun.position.x=29;group.add(gun);
+    group.position.x=-18;
+  }
+  const disk=(radius,y,h,color)=>{
+    const disc=new T.Mesh(new T.CylinderGeometry(radius,radius+.26,h,64),new T.MeshLambertMaterial({color}));
+    disc.position.y=y;base.add(disc);
+  };
+  const rad=i===5?34:21;
+  disk(rad,-2.41,2.72,0x384443);disk(rad-.26,-1.12,.48,0xc49858);disk(rad-.62,-.47,.87,0x736653);
+  base.add(group);
+  return {scene,pivot,slot,base,i};
+ });
+ request();
+}
+function request(){if(!raf)raf=requestAnimationFrame(draw)}
+function draw(t){
+ raf=0;if(turn){yaw+=Math.min(42,t-prior)*.00082;request()}prior=t;
+ const a=canvas.getBoundingClientRect();r.setScissorTest(false);r.clear();r.setScissorTest(true);
+ for(const f of figures){
+   const box=f.slot.getBoundingClientRect(),w=box.width,h=box.height,x=box.left-a.left,y=a.bottom-box.bottom;
+   const unit=Math.max(116/h,(f.i===5?78:54)/w);
+   cam.left=-w*unit/2;cam.right=-cam.left;cam.top=h*unit/2;cam.bottom=-cam.top;
+   cam.updateProjectionMatrix();f.pivot.rotation.x=pitch;f.base.rotation.y=yaw;
+   r.setViewport(x,y,w,h);r.setScissor(x,y,w,h);r.render(f.scene,cam);
+ }
+}
+function resize(){
+ r.setPixelRatio(Math.min(devicePixelRatio,2));r.setSize(canvas.clientWidth,canvas.clientHeight,false);request();
+}
+function spin(on){turn=on;$('spin').setAttribute('aria-pressed',String(on));request()}
+function point(angle){spin(false);pitch=.09;yaw=angle;request()}
+$('spin').onclick=()=>spin(!turn);$('face').onclick=()=>point(-Math.PI/2);$('back').onclick=()=>point(Math.PI/2);
+$('reset').onclick=()=>point(-1.01);
+let drag;
+for(const slot of slots){
+ slot.onpointerdown=e=>{spin(false);slot.setPointerCapture(e.pointerId);drag=e};
+ slot.onpointermove=e=>{if(!drag||!slot.hasPointerCapture(e.pointerId))return;
+  yaw+=(e.clientX-drag.clientX)*.014;pitch=Math.max(-.23,Math.min(.72,pitch+(e.clientY-drag.clientY)*.008));drag=e;request()};
+ slot.onlostpointercapture=()=>{drag=null};
+}
+select.onchange=build;
+document.onkeydown=e=>{if(e.target===select)return;const n=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;
+ if(n){select.value=(+select.value+n+styles.length)%styles.length;build()}};
+new ResizeObserver(resize).observe(canvas);
+select.value=5;resize();build();
+</script>
+</html>

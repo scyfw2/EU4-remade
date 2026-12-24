@@ -139,16 +139,16 @@ public static class PauseObjectiveProjection
         }
         else
         {
-            win = custom == null ? new("win", rules.ObjectivesEnabled ? "满足任一" : "全部满足", Relation: rules.ObjectivesEnabled ? "any" : "all",
-                Children: rules.ObjectivesEnabled ? [Describe(new() { Type = "enemy_factions_defeated" }, "win.enemies"),
+            win = custom == null ? new("win", rules.ObjectivesEnabled && rules.CaptureTargets ? "满足任一" : "全部满足", Relation: rules.ObjectivesEnabled && rules.CaptureTargets ? "any" : "all",
+                Children: rules.ObjectivesEnabled && rules.CaptureTargets ? [Describe(new() { Type = "enemy_factions_defeated" }, "win.enemies"),
                     new("win.objectives", "清除敌方全部目标", enemies.Sum(f => f.Objectives) == 0, $"尚余 {enemies.Sum(f => f.Objectives)} 个目标")]
                     : [Describe(new() { Type = "enemy_factions_defeated" }, "win.enemies")]) : Describe(custom.Win, "win");
             if (local == null)
             {
                 if (custom == null || custom.RequirePlayerSurvival)
                     limits.Add(new("limits.survival", "己方人类国家须保持存续", world.Factions.Any(f => f.Human && f.Camp == camp && !f.Defeated)));
-                if (custom == null && rules.ObjectivesEnabled)
-                    limits.Add(new("limits.targets", "敌方目标尚存时，不得失去全部己方目标", enemies.Sum(f => f.Objectives) == 0
+                if (custom == null && rules.ObjectivesEnabled && rules.DefendTargets)
+                    limits.Add(new("limits.targets", rules.CaptureTargets ? "敌方目标尚存时，不得失去全部己方目标" : "保住至少一个己方目标", rules.CaptureTargets && enemies.Sum(f => f.Objectives) == 0
                         || facts.Where(f => !f.Defeated && f.Combatant && f.Camp == camp).Sum(f => f.Objectives) > 0));
                 if (custom?.Lose != null)
                     limits.Add(new("limits.custom", "满足以下失败条件即告失败", Children: [Describe(custom.Lose, "lose")], Relation: "failure"));
@@ -184,13 +184,13 @@ public sealed partial class ClientGame
         {
             var battle = content.Battle(world.ScenarioId);
             var model = PauseObjectiveProjection.Build(world, current.Rules.Turns.Victory, current.Rules.Turns.NeutralCamps,
-                session.PlayerFaction, battle.Header[12], battle.Header[13], content.Label,
+                session.PlayerFaction, Setting(world,CampaignLimit,battle.Header[12]), Setting(world,CampaignFive,battle.Header[13]), content.Label,
                 id => world.Factions.SingleOrDefault(f => f.Id == id)?.Name is string name ? content.Label(name) : id);
             var screen = content.Extensions.PauseObjectivesPresentations.GetValueOrDefault(world.ScenarioId)
                 ?? content.Extensions.PauseObjectivesPresentations.GetValueOrDefault("*") ?? new();
             model = model with { Stages = PauseObjectiveProjection.Stages(world, screen.StageObjectives, content.Label) };
             var view = new { context, visible = scenario.Mode is 1 or 2, title = content.Label(screen.Title),
-                scenario = content.Label(scenario.Name), country = content.Label(world.Factions.Single(f => f.Id == session.PlayerFaction).Name),
+                scenario = customName ?? content.Label(scenario.Name), country = content.Label(world.Factions.Single(f => f.Id == session.PlayerFaction).Name),
                 model, presentation = screen };
             string version = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(view, Json))));
             if (version != pauseVersion || pauseContext != context) { pauseSnapshot = view; pauseVersion = version; }

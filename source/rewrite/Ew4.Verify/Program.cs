@@ -285,6 +285,12 @@ if (args.ElementAtOrDefault(1) == "--naval-relay-only")
     Console.WriteLine(JsonSerializer.Serialize(new { navalRelayChecks = NavalRelayChecks.Run(), errors = 0 })); return;
 }
 
+if (args.ElementAtOrDefault(1) == "--regional-grain")
+{
+    Console.WriteLine(JsonSerializer.Serialize(new { regional = RegionalSupplyChecks.Run(), display = SupplyDisplayChecks.Run(),
+        ai = AiRegionalFoodChecks.Run(), errors = 0 })); return;
+}
+
 if (args.ElementAtOrDefault(1) == "--food-supply-only")
 {
     string supplyRoot = Path.GetFullPath(args[0]);

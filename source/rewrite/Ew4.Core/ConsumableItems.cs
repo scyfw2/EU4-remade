@@ -55,9 +55,7 @@ public static class ConsumableItems
         else if (item.Effect == "ew4.item_effect.17")
         {
             int level = training.Stages.ToList().FindIndex(s => s.Id == unit.Veterancy) + 1;
-            changed = unit with { Veterancy = training.Stages[level].Id, Experience = 0,
-                Combatant = unit.Combatant with { Health = (int)Math.Min(unit.Combatant.MaximumHealth,
-                    (long)unit.Combatant.Health + training.Stages[level].HealingOnEntry) } };
+            changed = UnitPromotion.Train(unit, training.Stages[level], experience: 0);
         }
         var world = state.World with { Units = state.World.Units.Select(u => u.Id == unitId ? changed : u).ToArray() };
         if (item.UseSkill != null)

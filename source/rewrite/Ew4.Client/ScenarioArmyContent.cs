@@ -1,5 +1,4 @@
 using Ew4.Core;
-using Ew4.Legacy;
 
 namespace Ew4.Client;
 

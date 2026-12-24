@@ -23,8 +23,9 @@ public sealed partial class ClientGame
             int level = training.Stages.ToList().FindIndex(s => s.Id == unit.Veterancy);
             if (level >= 0 && level + 1 < training.Stages.Count)
             {
-                int healing = training.Stages[level + 1].HealingOnEntry;
+                var (healing, bonus) = UnitPromotion.Preview(unit, training.Stages[level + 1]);
                 result += $"升级恢复{healing}点生命，当前实际恢复{Math.Min(healing, unit.Combatant.MaximumHealth - unit.Combatant.Health)}点。";
+                if (bonus > 0) result += $"训练教学额外增加{bonus}点攻击和{bonus}点防御。";
             }
         }
         return result.Length == 0 ? original : original + "\n具体效果：" + result;

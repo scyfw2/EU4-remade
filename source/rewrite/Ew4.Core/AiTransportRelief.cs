@@ -10,6 +10,8 @@ internal sealed partial class AiSupplyRoute
     private readonly Dictionary<int,bool> beachMeals=new();
     private readonly Dictionary<int,long> fortRelief=new();
     private IReadOnlyDictionary<int,ReachableCell>? launchRange;
+    private IReadOnlyDictionary<int,ReachableCell> LaunchRange =>
+        launchRange ??= WorldActions.MovementRange(world, unit.Transport ? unit : unit with { Transport=true }, movement);
     // A transport with more than a land pack aboard can follow its existing expedition.
     private bool UseFieldRelief => embarked && need > 0 && unit.Rations <= RegionalFood.Capacity(unit,need,false);
 
@@ -51,7 +53,6 @@ internal sealed partial class AiSupplyRoute
                 field.Transfer(old.Cell,RegionalFood.Capacity(old,RegionalFood.BaseNeed(old)*meals.ConsumptionFactor,false),false,recipient:old.Id);
         }
         var routes = NavalSupplyRoutes.For(world,unit.Owner);
-        var reachable=WorldActions.MovementRange(world,unit with {Transport=true},movement);
         foreach (int i in donors)
         {
             bool afloat=RegionalFood.ShipCapacity(units[i])>0;
@@ -60,7 +61,7 @@ internal sealed partial class AiSupplyRoute
             long cargo=field.SpareFor(units[i],unit.Id);
             if (cargo<=0) continue;
             foreach (int cell in routes.RelayCoverage(units[i].Cell))
-                if (!afloat || (cell==unit.Cell || reachable.ContainsKey(cell)) &&
+                if (!afloat || (cell==unit.Cell || LaunchRange.ContainsKey(cell)) &&
                     (!world.Cells[cell].Terrain.Sea || unit.Rations<=2*need))
                 {
                     result[cell]=checked(result.GetValueOrDefault(cell)+cargo);
@@ -74,8 +75,7 @@ internal sealed partial class AiSupplyRoute
     {
         int cell=order switch { AiMoveCommand m=>m.Destination, AiStrategicCommand s=>s.Destination, _=>unit.Cell };
         if (embarked || need==0 || !world.Cells[cell].Terrain.Sea || unit.Rations>2*need) return true;
-        launchRange??=WorldActions.MovementRange(world,unit with {Transport=true},movement);
-        return launchRange.TryGetValue(cell,out var leg) && CanBoard(leg);
+        return LaunchRange.TryGetValue(cell,out var leg) && CanBoard(leg);
     }
 
     internal bool CanBoard(ReachableCell leg)
@@ -83,7 +83,7 @@ internal sealed partial class AiSupplyRoute
         if (embarked || need==0 || !world.Cells[leg.Cell].Terrain.Sea || unit.Rations>2*need) return true;
         if (departures.TryGetValue(leg.Cell,out bool permitted)) return permitted;
         long cargo=RegionalFood.VoyageRations(world,unit with {Transport=true},leg.Path,turns);
-        bool funded=cargo>2*need || budget.Available(leg.Cell)+relayFood.Value.GetValueOrDefault(leg.Cell)>=need;
+        bool funded=cargo>2*need || (decimal)budget.Available(leg.Cell)+relayFood.Value.GetValueOrDefault(leg.Cell)>=need;
         if (!funded)
         {
             // Boarding consumes this turn. An unpaid meal increases the existing hunger
@@ -110,7 +110,7 @@ internal sealed partial class AiSupplyRoute
             {
                 int cell=reached.Cell;
                 if (cell==entry.Cell || occupied.Contains(cell) || world.Cells[cell].Environment!=0) continue;
-                if (budget.Available(cell)+fortRelief.GetValueOrDefault(cell)>=need && cell!=unit.Cell) return true;
+                if ((decimal)budget.Available(cell)+fortRelief.GetValueOrDefault(cell)>=need && cell!=unit.Cell) return true;
                 if (!cells[cell].Sea)
                 {
                     if (cell!=unit.Cell && CanEatOnLanding(cell,entry.Cell)) return true;
@@ -150,7 +150,7 @@ internal sealed partial class AiSupplyRoute
         long from=Distance(unit.Cell,true);
         decimal days=(decimal)unit.Rations/need;
         if (days>2 && days>=(decimal)from/Day+1) return null;
-        var range=WorldActions.MovementRange(world,unit,movement);
+        var range=LaunchRange;
         var choices=range.Keys.Append(unit.Cell).Distinct()
             .Where(i=>!occupied.Contains(i)&&world.Cells[i].Environment==0).ToArray();
         // A hostile supply centre may become our best refuge on entering it. Confirm ownership

@@ -242,7 +242,7 @@ public sealed class LegacyCatalogFiles
         {
             if (string.IsNullOrWhiteSpace((string?)skill!["id"]) || !ids.Add((string)skill["id"]!))
                 throw new RuleViolation("legacy.catalog_skill", "Missing or duplicate skill ID");
-            if (skill["legacy_id"] is { } legacy && ((int)legacy is < 0 or > 39 || (string?)skill["id"] != "ew4.skill." + (int)legacy))
+            if (skill["legacy_id"] is { } legacy && ((int)legacy is < 0 or >= NativeSkillComposition.LegacySkillCount || (string?)skill["id"] != "ew4.skill." + (int)legacy))
                 throw new RuleViolation("legacy.catalog_skill", "Skill ID disagrees with legacy_id");
         }
     }

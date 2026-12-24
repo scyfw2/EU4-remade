@@ -51,46 +51,22 @@ public static partial class RegionalFood
     internal static WorldState AllocateOpeningFood(WorldState w)
     {
         if (w.Jurisdictions == null) return w;
-        var unissued = w.Factions.ToDictionary(f => f.Id, f => Math.Max(0, f.OpeningFoodBudget ?? f.Resources.Food));
+        var treasury = w.Factions.ToDictionary(f => f.Id, f => Math.Max(0, f.OpeningFoodBudget ?? f.Resources.Food));
         var factors = w.Factions.ToDictionary(f => f.Id, f => WorldArmyCapacity.IsOverLimit(w,f.Id) ? 2 : 1);
         var units = w.Units.Select(u =>
         {
             bool embarked = Carries(w,u) && w.Cells[u.Cell].Terrain.Sea;
             if (embarked) u = u with { VoyageDays = VoyageCapacityDays(w,u,u.Cell) };
             long rations = Warship(u) ? ShipCapacity(u) : Carries(w,u)
-                ? Capacity(u,checked(BaseNeed(u)*factors[u.Owner]),embarked) : 0;
-            unissued[u.Owner] = Math.Max(0, unissued[u.Owner] - rations);
+                ? Capacity(u,checked(BaseNeed(u)*factors[u.Owner]),embarked) : FortCapacity(u);
             return u with { Rations = rations, NavalReserveDays = null, HungryTurns = 0, HungerPenalty = 0,
                 SuppliedAtTurnStart = false, SupervisedFort = false };
         }).ToArray();
         var cells = w.Cells.Select(c => c.StoredFood == 0 ? c : c with { StoredFood=0 }).ToArray();
-        var centers = w.Jurisdictions!.CellCenters.Where(i => i >= 0).Distinct().OrderBy(i => i)
-            .Where(i => cells[i].Owner != null).ToLookup(i => cells[i].Owner);
-        var factions = w.Factions.Select(f =>
-        {
-            long remaining = unissued[f.Id];
-            var network = SupplyNetwork.For(w,f.Id);
-            var owned = centers[f.Id].ToArray();
-            long reserve = 0;
-            if (owned.Length == 0)
-            {
-                if (network.Capital >= 0) cells[network.Capital] = cells[network.Capital] with { StoredFood = remaining };
-                else reserve = remaining;
-            }
-            else
-            {
-                int capital = network.Capital >= 0 ? network.OwnedDistrict(network.Capital) : -1;
-                int weight = owned.Length + (owned.Contains(capital) ? 2 : 0);
-                long share = remaining / weight, remainder = remaining % weight;
-                int remainderStore = owned.Contains(capital) ? capital : owned[0];
-                foreach (int center in owned)
-                    cells[center] = cells[center] with { StoredFood = share * (center == capital ? 3 : 1)
-                        + (center == remainderStore ? remainder : 0) };
-            }
-            // The ledger mirrors the mainland subtotal after physical stores have been placed.
-            return f with { OpeningFoodBudget = f.OpeningFoodBudget ?? Math.Max(0,f.Resources.Food), ReserveFood = reserve,
-                Resources = f.Resources with { Food = 0 }, FoodMirror = 0 };
+        var factions = w.Factions.Select(f => f with {
+            OpeningFoodBudget = treasury[f.Id], Resources = f.Resources with { Food = treasury[f.Id] },
+            ReserveFood = 0, FoodMirror = 0, PortCargo = new System.Collections.Generic.Dictionary<int,long>()
         }).ToArray();
-        return Reconcile(w with { Units = units, Cells = cells, Factions = factions, PersistedSupplyStores = true });
+        return WithEmptyAccounts(w with { Units = units, Cells = cells, Factions = factions, PersistedSupplyStores = true });
     }
 }

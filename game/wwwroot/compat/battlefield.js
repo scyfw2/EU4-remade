@@ -1,6 +1,72 @@
 "use strict";
 (function(root) {
   const corners = [[0, -36], [32, -18], [32, 18], [0, 36], [-32, 18], [-32, -18]];
+  const supplyColors = Object.freeze({ normal: "#77eb99", short: "#ffcf5f", reserve: "#6bc8ff", blocked: "#ff7667", range: "#c5c9ca" });
+  const supplyTiles = /* @__PURE__ */ new Map();
+  function supplyTile(color) {
+    if (supplyTiles.has(color)) return supplyTiles.get(color);
+    const tile = document.createElement("canvas");
+    tile.width = 26 * 4;
+    tile.height = 16 * 4;
+    const c = tile.getContext("2d");
+    c.scale(4, 4);
+    c.translate(13, 8);
+    const vertices = [[-5.4, -6.8], [0.45, -6.8], [5.4, 0], [0.45, 6.8], [-5.4, 6.8], [-0.45, 0]];
+    c.beginPath();
+    for (const offset of [-4.55, 4.55]) {
+      c.moveTo(offset - 2.5, -6.8);
+      for (let i = 1; i <= vertices.length; i++) {
+        const [x, y] = vertices[i % 6], [nx, ny] = vertices[(i + 1) % 6];
+        c.arcTo(x + offset, y, nx + offset, ny, y === 0 ? 1.65 : 1.1);
+      }
+      c.closePath();
+    }
+    c.fillStyle = color;
+    c.fill();
+    c.strokeStyle = "#20302e";
+    c.lineWidth = 1.1;
+    c.stroke();
+    supplyTiles.set(color, tile);
+    return tile;
+  }
+  function supplyCurve(points) {
+    const steps = [];
+    let last = points[0], distance = 0;
+    function add(p, heading) {
+      const dx = p.x - last.x, dy = p.y - last.y, length = Math.hypot(dx, dy);
+      if (length < 1e-3) return;
+      const angle = heading === void 0 ? Math.atan2(dy, dx) : steps[steps.length - 1].heading;
+      const delta = (heading != null ? heading : angle) - angle;
+      steps.push({
+        a: last,
+        b: p,
+        length,
+        offset: distance,
+        angle,
+        heading: heading != null ? heading : angle,
+        turn: Math.atan2(Math.sin(delta), Math.cos(delta))
+      });
+      distance += length;
+      last = p;
+    }
+    for (let i = 1; i < points.length - 1; i++) {
+      const a = points[i - 1], b = points[i], c = points[i + 1];
+      if (Math.abs((b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)) < 1e-3) {
+        add(b);
+        continue;
+      }
+      const start = { x: b.x + 0.3 * (a.x - b.x), y: b.y + 0.3 * (a.y - b.y) };
+      const end = { x: b.x + 0.3 * (c.x - b.x), y: b.y + 0.3 * (c.y - b.y) };
+      add(start);
+      for (let k = 1; k <= 10; k++) {
+        const t = k / 10, u = 1 - t;
+        const heading = Math.atan2(u * (b.y - start.y) + t * (end.y - b.y), u * (b.x - start.x) + t * (end.x - b.x));
+        add({ x: u * u * start.x + 2 * u * t * b.x + t * t * end.x, y: u * u * start.y + 2 * u * t * b.y + t * t * end.y }, heading);
+      }
+    }
+    add(points[points.length - 1]);
+    return { steps, distance };
+  }
   function spritePixelRatio(sprite, fallback = 1) {
     const value = Number(sprite == null ? void 0 : sprite.pixelRatio);
     return Number.isFinite(value) && value > 0 ? value : fallback;
@@ -35,6 +101,90 @@
       levels.push([canvas, 0, 0, canvas.width, canvas.height]);
     }
     return levels[level];
+  }
+  function settlementRegion(state, cell, style) {
+    if (state.map === "america") return "west";
+    if (state.map !== "europe" || state.width !== 79) return style === 2 ? "east" : "west";
+    const x = cell % state.width, y = Math.floor(cell / state.width);
+    if (x >= 63 && y >= 39 || x >= 59 && y >= 42 || x >= 47 && y >= 60) return "east";
+    if (x <= 44 && y >= 52 && style === 2) return "east";
+    return "west";
+  }
+  const landmarkIds = {
+    europe: /* @__PURE__ */ new Map([
+      ["VIENNA", 0],
+      ["WIEN", 0],
+      ["维也纳", 0],
+      ["維也納", 0],
+      ["CAIRO", 3],
+      ["开罗", 3],
+      ["開羅", 3],
+      ["MADRID", 4],
+      ["马德里", 4],
+      ["馬德里", 4],
+      ["PARIS", 5],
+      ["巴黎", 5],
+      ["LONDON", 6],
+      ["伦敦", 6],
+      ["倫敦", 6],
+      ["ROME", 7],
+      ["ROMA", 7],
+      ["ROMAN", 7],
+      ["罗马", 7],
+      ["羅馬", 7],
+      ["BERLIN", 8],
+      ["柏林", 8],
+      ["MOSCOW", 9],
+      ["莫斯科", 9],
+      ["МОСКВА", 9],
+      ["ISTANBUL", 10],
+      ["CONSTANTINOPLE", 10],
+      ["伊斯坦布尔", 10],
+      ["伊斯坦堡", 10],
+      ["伊斯坦布爾", 10],
+      ["君士坦丁堡", 10]
+    ]),
+    america: /* @__PURE__ */ new Map([
+      ["OTTAWA", 1],
+      ["渥太华", 1],
+      ["渥太華", 1],
+      ["WASHINGTON", 11],
+      ["WASHINGTON DC", 11],
+      ["华盛顿", 11],
+      ["華盛頓", 11],
+      ["华盛顿特区", 11],
+      ["華盛頓特區", 11]
+    ])
+  };
+  function cityLandmark(state, site, capitals) {
+    var _a, _b, _c;
+    const names = landmarkIds[state.map];
+    const key = (site.name || "").trim().toUpperCase().replace(/İ/g, "I").replace(/[.,]/g, "").replace(/\s+/g, " ");
+    const id = names == null ? void 0 : names.get(key);
+    if (id != null && ((_a = capitals == null ? void 0 : capitals[id]) == null ? void 0 : _a.image)) return capitals[id].image;
+    if ((!names || !key) && ((_b = site.buildingImage) == null ? void 0 : _b.startsWith("capital_"))) return site.buildingImage;
+    return site.buildingLevel === 7 ? (_c = capitals == null ? void 0 : capitals[2]) == null ? void 0 : _c.image : null;
+  }
+  function buildingLayers(state, cell, site, capitals, portStyle) {
+    const level = Math.max(1, site.buildingLevel), region = settlementRegion(state, cell, site.buildingStyle);
+    const variant = portStyle != null ? portStyle : site.buildingStyle;
+    const style = variant >= 1 && variant <= 4 ? variant : 1;
+    switch (site.buildingKind) {
+      case "city": {
+        const landmark = cityLandmark(state, site, capitals);
+        return landmark ? [`city_${region}_lv7.png`, landmark, `city_${region}_lv7_up.png`] : [`city_${region}_lv${level}.png`];
+      }
+      case "industry":
+        return [`factory_${region}_lv${level}.png`];
+      case "stable":
+        return [`stable_${region}_lv${level}.png`];
+      case "port":
+        return [`port_${style}.png`];
+      case "farmland":
+        return [`farm_${style}_lv${level}.png`];
+      default:
+        return [site.buildingImage];
+    }
   }
   function point(cell, width) {
     const row = Math.floor(cell / width);
@@ -231,9 +381,10 @@
     return curve;
   }
   function pose(motion, width, time) {
+    var _a;
     const last = motion.path.length - 1;
     if (last < 1) return { ...point(motion.path[0], width), facing: 1, cell: motion.path[0], moving: false };
-    const progress = motion.pending ? 0 : Math.max(0, Math.min(last, (time - motion.started) / motion.stepMs));
+    const progress = motion.pending ? 0 : (_a = motion.travelProgress) != null ? _a : Math.max(0, Math.min(last, (time - motion.started) / motion.stepMs));
     const curve = movementCurve(motion, width), distance = curve.distance * progress / last, samples = curve.samples;
     let low = 1, high = samples.length - 1;
     while (low < high) {
@@ -512,20 +663,20 @@
       for (const [id, transition] of this.moraleTransitions) if (((_a = this.unitById.get(id)) == null ? void 0 : _a.morale) !== transition.morale || this.time >= transition.started + transition.duration) this.moraleTransitions.delete(id);
     }
     syncMotions() {
-      var _a, _b, _c, _d, _e, _f;
-      for (const [id, combat] of this.combatMotions || []) if (!this.stationedHasUnit(id) || this.time >= combat.started + (combat.delay || 0) + (((_a = combat.segments.at(-1)) == null ? void 0 : _a.end) || 0)) this.combatMotions.delete(id);
+      var _a, _b, _c, _d, _e, _f, _g;
+      for (const [id, combat] of this.combatMotions || []) if (!this.stationedHasUnit(id) || this.time >= combat.started + Math.max(((_a = combat.charge) == null ? void 0 : _a.duration) || 0, combat.volley ? combat.shot + (combat.volley.last + 1.42) * 1e3 / combat.speed : 0, (combat.delay || 0) + (((_b = combat.segments.at(-1)) == null ? void 0 : _b.end) || 0))) this.combatMotions.delete(id);
       for (const id of this.unitMotions.keys()) if (!this.stationedHasUnit(id)) this.unitMotions.delete(id);
-      const unit = this.selection && this.selected, eligible = unit && unit.owner === this.state.playerFaction && this.state.activeFaction === this.state.playerFaction && !unit.constructionTurns && !((_b = this.combatMotions) == null ? void 0 : _b.has(unit.id));
+      const unit = this.selection && this.selected, eligible = unit && unit.owner === this.state.playerFaction && this.state.activeFaction === this.state.playerFaction && !unit.constructionTurns && !((_c = this.combatMotions) == null ? void 0 : _c.has(unit.id));
       const token = eligible ? unit.id + ":" + this.selectedAt : null;
-      if (token === ((_c = this.motionSelection) == null ? void 0 : _c.token)) return;
-      const previous = (_d = this.motionSelection) == null ? void 0 : _d.id;
+      if (token === ((_d = this.motionSelection) == null ? void 0 : _d.token)) return;
+      const previous = (_e = this.motionSelection) == null ? void 0 : _e.id;
       if (previous === (unit == null ? void 0 : unit.id) && eligible) {
         this.motionSelection = { id: unit.id, token };
         return;
       }
-      if (previous && !((_e = this.combatMotions) == null ? void 0 : _e.has(previous))) this.changeSelectionMotion(previous, false);
+      if (previous && !((_f = this.combatMotions) == null ? void 0 : _f.has(previous))) this.changeSelectionMotion(previous, false);
       this.motionSelection = eligible ? { id: unit.id, token } : null;
-      if (eligible && !(((_f = this.unitMotions.get(unit.id)) == null ? void 0 : _f.until) > this.time)) this.changeSelectionMotion(unit.id, true);
+      if (eligible && !(((_g = this.unitMotions.get(unit.id)) == null ? void 0 : _g.until) > this.time)) this.changeSelectionMotion(unit.id, true);
     }
     changeSelectionMotion(id, forward) {
       var _a, _b, _c, _d, _e, _f;
@@ -690,7 +841,7 @@
         this.objectiveCells = [.../* @__PURE__ */ new Set([...this.siteObjectives, ...this.state.units.filter((u) => u.objectiveMarker || u.objective).map((u) => u.cell)])].sort((a, b) => a - b);
         this.indexMap(this.map);
         if (prior && prior.cells !== this.state.cells) {
-          const fields = ["active", "sea", "geographyType", "geographySprite", "buildingKind", "buildingLevel", "buildingMaximumLevel", "buildingImage", "buildingStyle", "fitPortToCoast", "buildingConstructionTurns", "installationKind", "facility", "bridgeEdges", "bridgeStyle0", "bridgeStyle1", "bridgeStyle2"];
+          const fields = ["active", "sea", "geographyType", "geographySprite", "buildingKind", "buildingLevel", "buildingMaximumLevel", "name", "buildingImage", "buildingStyle", "fitPortToCoast", "buildingConstructionTurns", "installationKind", "facility", "bridgeEdges", "bridgeStyle0", "bridgeStyle1", "bridgeStyle2"];
           const candidates = this.state.baseRevision === prior.revision && this.state.changedCells ? this.state.changedCells : this.state.cells.map((_, i) => i);
           const changed = candidates.filter((i) => fields.some((key) => {
             var _a2, _b2;
@@ -744,9 +895,11 @@
         var _a2, _b2;
         return site.active && (objectiveMarker(site, this.stationed.get(cell)) || !this.badgeOnly && facilityFlagAnimated(site, this.state) && ((_a2 = this.factions.get(site.owner)) == null ? void 0 : _a2.flag) && !((_b2 = this.factions.get(site.owner)) == null ? void 0 : _b2.flagImage) && !this.stationed.has(cell));
       });
+      if (this.glory) return this.glory.paint(this);
       this.staticGround();
       this.supplyArea();
       this.grid();
+      GloryWildfire.flat(this);
       this.objectives();
       this.units();
       this.flags();
@@ -758,7 +911,7 @@
       this.scheduleCityLabels();
       this.scheduleUnitMarkers();
     }
-    async prewarm(state, map, rect) {
+    async prewarm(state, map) {
       const generation = this.sceneGeneration || 0;
       const surface = new Ew4MapSurface.Surface(), factions = new Map(state.factions.map((f) => [f.id, f]));
       const rules = this.api.manifest.mapDrawing, texture = rules && this.api.image(rules.borderTexture);
@@ -1048,9 +1201,10 @@
       }
       if (!((_c = this.markerWarmQueue) == null ? void 0 : _c.length)) return;
       this.markerWarmTimer = setTimeout(() => {
-        var _a2, _b2;
+        var _a2, _b2, _c2;
         this.markerWarmTimer = 0;
-        if (this.api.cameraActive || this.api.warmingPaused || ((_a2 = this.motions) == null ? void 0 : _a2.size) || this.draw.lost || document.hidden || this.api.visible === false) return;
+        if (!((_a2 = this.draw) == null ? void 0 : _a2.gpu)) return;
+        if (this.api.cameraActive || this.api.warmingPaused || ((_b2 = this.motions) == null ? void 0 : _b2.size) || this.draw.lost || document.hidden || this.api.visible === false) return;
         const unit = this.markerWarmQueue.shift();
         if (!unit) return;
         const canvases = [this.healthArc(unit.health, unit.maxHealth)];
@@ -1063,7 +1217,7 @@
           } finally {
             this.draw = target;
           }
-          canvases.push((_b2 = this.commanderMarkers) == null ? void 0 : _b2.get(unit.commanderImage + ".png"));
+          canvases.push((_c2 = this.commanderMarkers) == null ? void 0 : _c2.get(unit.commanderImage + ".png"));
         }
         for (const canvas of canvases) if (canvas && !this.draw.sources.has(canvas)) {
           this.draw.warmSource(canvas);
@@ -1449,23 +1603,19 @@
       return offset ? { x: center.x + offset.dx, y: center.y + offset.dy } : center;
     }
     facilities(farms) {
-      var _a, _b, _c, _d, _e, _f, _g, _h;
+      var _a, _b, _c, _d, _e;
       for (const { cell, site: c, p: center } of this.visibleCells) {
         const p = this.buildingPoint(cell, c, center);
         if (!c.active || c.buildingKind === "farmland" !== farms) continue;
         if (c.buildingKind) {
-          const level = Math.max(1, c.buildingLevel), style = (_c = (_b = (_a = this.portPlacement(cell, c)) == null ? void 0 : _a.style) != null ? _b : c.buildingStyle) != null ? _c : 1, region = style === 1 ? "west" : "east";
-          const art = { city: `city_${region}_lv${level}.png`, industry: `factory_${region}_lv${level}.png`, stable: `stable_${region}_lv${level}.png`, port: `port_${style}.png`, farmland: `farm_${style}_lv${level}.png` }[c.buildingKind];
+          const level = Math.max(1, c.buildingLevel);
+          const layers = buildingLayers(this.state, cell, c, this.api.manifest.capitals, (_a = this.portPlacement(cell, c)) == null ? void 0 : _a.style);
           this.draw.save();
           this.draw.globalAlpha = c.buildingConstructionTurns > 0 && c.buildingKind !== "airfield" ? 0.45 : 0.85;
-          this.api.sprite("buildings", art || c.buildingImage, p.x, p.y, 1, this.draw);
-          if ((_d = c.buildingImage) == null ? void 0 : _d.startsWith("capital_")) {
-            this.api.sprite("buildings", c.buildingImage, p.x, p.y, 1, this.draw);
-            this.api.sprite("buildings", `city_${region}_lv${level}_up.png`, p.x, p.y, 1, this.draw);
-          }
+          for (const art of layers) this.api.sprite("buildings", art, p.x, p.y, 1, this.draw);
           this.draw.restore();
           if (c.buildingConstructionTurns > 0 && c.buildingKind !== "airfield") {
-            (_e = this.constructionLabels) != null ? _e : this.constructionLabels = /* @__PURE__ */ new Map();
+            (_b = this.constructionLabels) != null ? _b : this.constructionLabels = /* @__PURE__ */ new Map();
             const turns = c.buildingConstructionTurns;
             if (!this.constructionLabels.has(turns)) {
               const canvas = document.createElement("canvas");
@@ -1486,7 +1636,7 @@
           }
           if (!farms) {
             const levels = this.api.manifest.buildings[c.buildingKind];
-            const maximum = (_h = (_g = c.buildingMaximumLevel) != null ? _g : (_f = this.api.manifest.buildingUpgradeLimits) == null ? void 0 : _f[c.buildingKind]) != null ? _h : levels == null ? void 0 : levels.length;
+            const maximum = (_e = (_d = c.buildingMaximumLevel) != null ? _d : (_c = this.api.manifest.buildingUpgradeLimits) == null ? void 0 : _c[c.buildingKind]) != null ? _e : levels == null ? void 0 : levels.length;
             if (maximum && level >= maximum) this.api.sprite("buildings", "buildinglevel_max.png", p.x, p.y + 25, 1, this.draw);
             this.api.sprite("buildings", "buildinglevel_" + level + ".png", p.x, p.y + 25, 1, this.draw);
           }
@@ -1524,7 +1674,8 @@
         const tinted = this.objectiveLibraries.get(marker);
         this.draw.save();
         this.draw.translate(p.x, p.y);
-        this.draw.scale(0.5, 0.5);
+        const ringScale = this.glory ? 0.645 : 0.5;
+        this.draw.scale(ringScale, ringScale);
         this.api.animation(tinted, tinted.byName.get("circle"), this.time / 1e3 * tinted.fps, 0, this.draw);
         this.draw.restore();
       }
@@ -1552,7 +1703,7 @@
       }
     }
     units() {
-      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x;
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _A, _B, _C;
       const { draw, state, time } = this;
       this.visibleUnitMarkers = [];
       this.batchFarBadges = this.badgeOnly && this.visibleUnits.length >= 128;
@@ -1580,14 +1731,18 @@
               activeTrails.add(idAir);
               (_g = this.api.effects) == null ? void 0 : _g.trail(idAir, q.x + p.facing * Number(trail.x || 0), q.y + Number(trail.y || 0), 0, false, time, this.visible(q), this.arrivalSpeed || 1, { ...trail, facing: p.facing, layer: "air" });
             }
-          } else {
+          } else if (sea || !((_h = this.glory) == null ? void 0 : _h.model(unit, false))) {
             activeTrails.add(id);
-            (_h = this.api.effects) == null ? void 0 : _h.trail(id, p.x, p.y, Number((profile == null ? void 0 : profile.grade) || 0), sea, time, this.visible(p), this.arrivalSpeed || 1);
+            (_i = this.api.effects) == null ? void 0 : _i.trail(id, p.x, p.y, Number((profile == null ? void 0 : profile.grade) || 0), sea, time, this.visible(p), this.arrivalSpeed || 1);
           }
         }
       }
-      (_j = (_i = this.api.effects) == null ? void 0 : _i.finishTrails) == null ? void 0 : _j.call(_i, activeTrails, time, this.badgeOnly);
-      (_k = this.api.effects) == null ? void 0 : _k.frame(draw, time, "ground", this.visibleRect);
+      (_k = (_j = this.api.effects) == null ? void 0 : _j.finishTrails) == null ? void 0 : _k.call(_j, activeTrails, time, this.badgeOnly);
+      if (this.glory) this.glory.onGrid(draw, () => {
+        var _a2;
+        return (_a2 = this.api.effects) == null ? void 0 : _a2.frame(draw, time, "ground", this.visibleRect);
+      });
+      else (_l = this.api.effects) == null ? void 0 : _l.frame(draw, time, "ground", this.visibleRect);
       let units = this.visibleUnits;
       if (this.motions.size) {
         const activeUnits = new Set(units);
@@ -1597,12 +1752,14 @@
         }
         units = [...activeUnits].sort((a, b) => this.unitOrder.get(a.id) - this.unitOrder.get(b.id));
       }
+      const projected = this.glory ? /* @__PURE__ */ new Map() : null;
+      if (projected) units = this.glory.order(this, units, projected);
       if (state.unitLayers) units = [...units].sort((a, b) => Number(a.layer === "air") - Number(b.layer === "air"));
-      if (!this.badgeOnly) for (const unit of units) {
+      if (!this.glory && !this.badgeOnly) for (const unit of units) {
         const profile = this.api.manifest.profiles[unit.profile];
         if (!(profile == null ? void 0 : profile.groundShadow)) continue;
         const motion = this.motions.get(unit.id), p = motion ? pose(motion, state.width, time) : point(unit.cell, state.width);
-        const facing = motion ? p.facing : (_l = this.facings.get(unit.id)) != null ? _l : unit.facing === 0 ? -1 : 1;
+        const facing = motion ? p.facing : (_m = this.facings.get(unit.id)) != null ? _m : unit.facing === 0 ? -1 : 1;
         if (profile.groundShadowDirectional && facing < 0) {
           draw.save();
           draw.translate(p.x, p.y + 3);
@@ -1614,26 +1771,29 @@
         this.api.sprite("buildings", profile.groundShadow, p.x, p.y + 3, 1, draw);
       }
       for (const unit of units) {
-        const motion = this.motions.get(unit.id), p = unitPoint(state, unit, motion ? pose(motion, state.width, time) : null);
+        const motion = this.motions.get(unit.id), p = (_n = projected == null ? void 0 : projected.get(unit)) != null ? _n : unitPoint(state, unit, motion ? pose(motion, state.width, time) : null);
         if (!this.visible(p)) continue;
-        const profile = !this.badgeOnly && ((_m = this.api.effects) == null ? void 0 : _m.profile(unit.profile, this.factions.get(unit.owner))) || this.api.manifest.profiles[unit.profile];
+        const profile = !this.badgeOnly && ((_o = this.api.effects) == null ? void 0 : _o.profile(unit.profile, this.factions.get(unit.owner))) || this.api.manifest.profiles[unit.profile];
         if (!profile) continue;
-        const death = (_n = this.deaths) == null ? void 0 : _n.get(unit.id), deathProgress = death ? Math.max(0, Math.min(1, (time - death.started) / death.duration)) : 0;
+        const death = (_p = this.deaths) == null ? void 0 : _p.get(unit.id), deathProgress = death ? Math.max(0, Math.min(1, (time - death.started) / death.duration)) : 0;
         if (deathProgress >= 1) continue;
         if (this.badgeOnly) {
+          if ((_q = this.glory) == null ? void 0 : _q.hideBadge(unit, death)) continue;
           this.unitBadge(unit, p, profile, !!death, this.markerScale);
           if (!death) this.visibleUnitMarkers.push({ unit, p });
           continue;
         }
         draw.save();
-        const facing = motion ? p.facing : (_o = this.facings.get(unit.id)) != null ? _o : unit.facing === 0 ? -1 : 1, sea = (_q = state.cells[(_p = p.cell) != null ? _p : unit.cell]) == null ? void 0 : _q.sea;
+        const facing = motion ? p.facing : (_r = this.facings.get(unit.id)) != null ? _r : unit.facing === 0 ? -1 : 1, sea = (_t = state.cells[(_s = p.cell) != null ? _s : unit.cell]) == null ? void 0 : _t.sea;
         draw.save();
         if (death) draw.globalAlpha *= 1 - deathProgress;
+        if (this.glory) this.glory.figure(draw, p, unit);
         const arrival = this.arrivals.get(unit.id);
         if (arrival != null) draw.translate(0, recruitOffset(time - arrival, this.recruitSpeed || 1.15));
-        if (!this.badgeOnly && sea && unit.category !== "naval" && !(state.unitLayers && unit.layer === "air")) this.api.sprite("buildings", facing > 0 ? "transportship1.png" : "transportship2.png", p.x, p.y);
-        else if (!this.badgeOnly) for (const part of ((_s = (_r = this.api.effects) == null ? void 0 : _r.parts) == null ? void 0 : _s.call(_r, profile, sea)) || [profile]) {
-          const combat = (_t = this.combatMotions) == null ? void 0 : _t.get(unit.id), elapsed = combat ? time - combat.started - (combat.delay || 0) : 0;
+        if ((_u = this.glory) == null ? void 0 : _u.model(unit, sea)) {
+        } else if (!this.badgeOnly && sea && unit.category !== "naval" && !(state.unitLayers && unit.layer === "air")) this.api.sprite("buildings", facing > 0 ? "transportship1.png" : "transportship2.png", p.x, p.y);
+        else if (!this.badgeOnly) for (const part of ((_w = (_v = this.api.effects) == null ? void 0 : _v.parts) == null ? void 0 : _w.call(_v, profile, sea)) || [profile]) {
+          const combat = (_x = this.combatMotions) == null ? void 0 : _x.get(unit.id), elapsed = combat ? time - combat.started - (combat.delay || 0) : 0;
           const active = combat && combat.part === part.part, body = active && combat.profile ? combat.profile : part;
           const lib = this.api.libraries.get(body.library);
           if (!lib) {
@@ -1642,7 +1802,7 @@
           }
           const segment = active && elapsed >= 0 ? (combat == null ? void 0 : combat.segments.find((s) => elapsed < s.end)) || (combat == null ? void 0 : combat.segments.at(-1)) : null;
           if (combat) this.unitMotions.set(unit.id, { action: "ready", playing: false });
-          const idle = this.motionPose(unit, body, lib, facing, time, motion && p.moving), dying = death && body.motions.die ? (_u = this.api.effects) == null ? void 0 : _u.motion(body, "die", facing) : null;
+          const idle = this.motionPose(unit, body, lib, facing, time, motion && p.moving), dying = death && body.motions.die ? (_y = this.api.effects) == null ? void 0 : _y.motion(body, "die", facing) : null;
           const native = dying || idle.native, item = dying ? lib.byName.get(dying.name || body.motions.die) : segment ? lib.byName.get(segment.name) : idle.item;
           const tick = dying ? deathProgress * Math.max(0, ((item == null ? void 0 : item.duration) || 1) - 1) : segment ? Math.min((elapsed - segment.start) * segment.speed / 1e3 * lib.fps, Math.max(0, ((item == null ? void 0 : item.duration) || 1) - 1)) : idle.tick;
           const directional = !dying && segment ? segment.directional : (native == null ? void 0 : native.dir) === "left" || (native == null ? void 0 : native.dir) === "right";
@@ -1653,8 +1813,13 @@
           draw.restore();
         }
         draw.restore();
-        this.unitBadge(unit, { x: p.x - 13, y: p.y + 15 }, profile, !!death);
-        if (unit.transport && unit.category !== "naval" && unit.category !== "fort") this.api.sprite("buildings", "ship_mark.png", p.x + 19, p.y + 17);
+        if ((_z = this.glory) == null ? void 0 : _z.hideBadge(unit, death)) {
+          draw.restore();
+          continue;
+        }
+        if (this.glory) this.glory.marker(draw, p, unit);
+        this.unitBadge(unit, { x: p.x - 13, y: p.y + 15 }, profile, !!death, this.glory ? 0.82 : 1);
+        if (!this.glory && unit.transport && unit.category !== "naval" && unit.category !== "fort") this.api.sprite("buildings", "ship_mark.png", p.x + 19, p.y + 17);
         if (unit.burning > 0) {
           const fire = this.api.libraries.get("anim_fire"), item = fire == null ? void 0 : fire.byName.get(["1", "3", "2"][unit.burning - 1]);
           if (item) {
@@ -1667,14 +1832,18 @@
         }
         if (!death && unit.category === "fort" && unit.health > 0) {
           const damaged = Math.max(0, Math.min(3, Math.floor((unit.maxHealth - unit.health) / 80)));
-          if (damaged) (_w = (_v = this.api.effects) == null ? void 0 : _v.element) == null ? void 0 : _w.call(_v, "damaged " + damaged, p.x, p.y, time, draw);
+          if (damaged) (_B = (_A = this.api.effects) == null ? void 0 : _A.element) == null ? void 0 : _B.call(_A, "damaged " + damaged, p.x, p.y, time, draw);
         }
         const rank = Number(unit.veterancy);
-        if (rank > 0) this.api.sprite("buildings", "rank_" + rank + ".png", p.x + 8, p.y - 8);
+        if (rank > 0 && (!this.glory || this.zoom > 1.5)) this.api.sprite("buildings", "rank_" + rank + ".png", p.x + 8, p.y - 8);
         if (!death) this.visibleUnitMarkers.push({ unit, p });
         draw.restore();
       }
-      (_x = this.api.effects) == null ? void 0 : _x.frame(draw, time, "air", this.visibleRect);
+      if (this.glory) this.glory.onGrid(draw, () => {
+        var _a2;
+        return (_a2 = this.api.effects) == null ? void 0 : _a2.frame(draw, time, "air", this.visibleRect);
+      });
+      else (_C = this.api.effects) == null ? void 0 : _C.frame(draw, time, "air", this.visibleRect);
     }
     requestLibrary(name) {
       var _a, _b;
@@ -2013,6 +2182,7 @@
         }
         return;
       }
+      if (this.glory) return this.glory.markers(this);
       for (const { unit, p } of this.visibleUnitMarkers || []) {
         const morale = moraleSprite(unit.morale);
         const transition = this.moraleTransitions.get(unit.id);
@@ -2260,48 +2430,137 @@
       d.restore();
     }
     supplyRoute() {
-      var _a;
+      var _a, _b, _c;
       const s = (_a = this.selection) == null ? void 0 : _a.supply;
-      if (!s || this.pendingSelection) return;
-      const d = this.draw, routes = s.routes || [{ path: s.path || [], depots: s.source >= 0 ? [s.source] : [] }], z = this.zoom;
-      d.save();
-      d.lineCap = "round";
-      d.lineWidth = 2.5 / z;
-      d.strokeStyle = "#ffe093";
-      for (const { path } of routes) for (let i = 1; i < path.length; i++) {
-        const a = point(path[i - 1], this.state.width), b = point(path[i], this.state.width), dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy), step = 6 / z;
-        d.beginPath();
-        for (let n = 0; n < len; n += step * 2) {
-          const end = Math.min(len, n + step);
-          d.moveTo(a.x + dx * n / len, a.y + dy * n / len);
-          d.lineTo(a.x + dx * end / len, a.y + dy * end / len);
+      if (!s || this.pendingSelection || !((_b = s.routes) == null ? void 0 : _b.length)) return;
+      const d = this.draw, z = this.zoom, width = this.state.width;
+      if (((_c = this.supplyLines) == null ? void 0 : _c.selection) !== s || this.supplyLines.width !== width) {
+        const legs = /* @__PURE__ */ new Map(), depots2 = /* @__PURE__ */ new Set(), cuts2 = /* @__PURE__ */ new Set(), pins2 = /* @__PURE__ */ new Map();
+        for (const route of s.routes) {
+          const { path, blocker, status } = route;
+          if (!(path == null ? void 0 : path.length)) continue;
+          const color = supplyColors[status] || supplyColors.normal;
+          if (Number.isInteger(blocker)) cuts2.add(blocker);
+          for (const site of route.depots) depots2.add(site);
+          if (path.length === 1) pins2.set(path[0], color);
+          let ghost = false;
+          for (let i = path.length - 1; i > 0; i--) {
+            if (path[i] === blocker) ghost = true;
+            const a = point(path[i], width), b = point(path[i - 1], width);
+            if (a.x === b.x && a.y === b.y) continue;
+            const key = path[i] + ">" + path[i - 1];
+            if (!legs.has(key) || legs.get(key).ghost && !ghost)
+              legs.set(key, { from: path[i], to: path[i - 1], a, b, color, ghost });
+          }
         }
-        d.stroke();
+        const bands2 = [];
+        let band;
+        for (const leg of legs.values()) {
+          if (!band || band.end !== leg.from || band.color !== leg.color || band.ghost !== leg.ghost) {
+            band = { color: leg.color, ghost: leg.ghost, points: [leg.a] };
+            bands2.push(band);
+          }
+          band.end = leg.to;
+          band.points.push(leg.b);
+        }
+        for (const strip of bands2) Object.assign(strip, supplyCurve(strip.points));
+        this.supplyLines = { selection: s, width, bands: bands2, depots: depots2, cuts: cuts2, pins: pins2 };
       }
-      if (s.source >= 0) {
-        const icon = this.api.image("ui/image_ui_hd/marker_food.png");
-        const depots = /* @__PURE__ */ new Set();
-        for (const route of routes) for (const cell of route.depots) depots.add(cell);
-        if (icon.complete && icon.naturalWidth) for (const cell of depots) {
-          const p = point(cell, this.state.width);
-          d.drawImage(icon, p.x + 5, p.y - 22, 17, 17);
-        }
-      } else if (Number.isInteger(s.blocker)) {
-        const p = point(s.blocker, this.state.width);
-        d.strokeStyle = "#e66e55";
-        d.lineWidth = 3 / z;
-        d.beginPath();
-        d.moveTo(p.x - 7, p.y - 7);
-        d.lineTo(p.x + 7, p.y + 7);
-        d.moveTo(p.x + 7, p.y - 7);
-        d.lineTo(p.x - 7, p.y + 7);
+      if (this.glory) return this.glory.supply(this, this.supplyLines, supplyTile);
+      const { bands, depots, cuts, pins } = this.supplyLines;
+      d.save();
+      const stroke = (color, size) => {
+        d.strokeStyle = color;
+        d.lineWidth = size / z;
         d.stroke();
+      };
+      const bandWidth = Math.min(20, 8 + 14 * z), radius = bandWidth / (2 * z);
+      d.save();
+      for (const { points, color, ghost, steps, end } of bands) {
+        if (!points.some((p) => this.visible(p))) continue;
+        d.globalAlpha = ghost ? 0.1 : 0.33;
+        d.beginPath();
+        d.moveTo(points[0].x, points[0].y);
+        for (const step of steps) d.lineTo(step.b.x, step.b.y);
+        stroke(color, bandWidth);
+        d.fillStyle = color;
+        const cap = (p, angle) => {
+          d.beginPath();
+          d.arc(p.x, p.y, radius, angle - Math.PI / 2, angle + Math.PI / 2);
+          d.closePath();
+          d.fill();
+        };
+        if (!ghost) cap(steps[0].a, steps[0].angle + Math.PI);
+        const tail = steps[steps.length - 1];
+        if (ghost || !cuts.has(end)) cap(tail.b, tail.angle);
+      }
+      d.restore();
+      const scale = bandWidth / (20 * z), spacing = 27 * scale, travel = this.time * 0.036 / z;
+      for (const { steps, distance, color, ghost } of bands) {
+        if (ghost) {
+          d.save();
+          d.globalAlpha = 0.5;
+          d.beginPath();
+          for (const { a, b, offset, length } of steps) {
+            const dx = (b.x - a.x) / length, dy = (b.y - a.y) / length, gap = 11 / z;
+            for (let n = -(offset % gap); n < length; n += gap) {
+              const from = Math.max(0, n), to = Math.min(length, n + 6 / z);
+              if (from >= to) continue;
+              d.moveTo(a.x + from * dx, a.y + from * dy);
+              d.lineTo(a.x + to * dx, a.y + to * dy);
+            }
+          }
+          stroke("#401c17", 3.6);
+          stroke("#ffb6a6", 1.9);
+          d.restore();
+          continue;
+        }
+        const tile = supplyTile(color);
+        let index = 0;
+        for (let n = travel % spacing; n < distance; n += spacing) {
+          while (index + 1 < steps.length && n >= steps[index + 1].offset) index++;
+          const { a, b, offset, length, angle, turn } = steps[index], t = (n - offset) / length;
+          const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+          if (!this.visible({ x, y })) continue;
+          d.save();
+          d.globalAlpha = Math.min(1, n / (10 * scale), (distance - n) / (10 * scale));
+          d.translate(x, y);
+          d.rotate(angle + t * turn);
+          d.drawImage(tile, -13 * scale, -8 * scale, 26 * scale, 16 * scale);
+          d.restore();
+        }
+      }
+      for (const [site, color] of pins) {
+        const p = point(site, width);
+        d.beginPath();
+        d.arc(p.x + 13, p.y - 14, 9 + Math.sin(this.time * 5e-3), 0, Math.PI * 2);
+        d.save();
+        d.globalAlpha = 0.33;
+        stroke(color, Math.min(11, 9 * z));
+        d.restore();
+        stroke("#202521", 4);
+        stroke(color, 2);
+      }
+      const icon = this.api.image("ui/image_ui_hd/marker_food.png");
+      if (icon.complete && icon.naturalWidth) for (const cell of depots) {
+        const p = point(cell, width);
+        d.drawImage(icon, p.x + 5, p.y - 22, 17, 17);
+      }
+      for (const cell of cuts) {
+        const p = point(cell, width), k = Math.min(12, 9 / z);
+        d.beginPath();
+        d.moveTo(p.x - k, p.y - k);
+        d.lineTo(p.x + k, p.y + k);
+        d.moveTo(p.x + k, p.y - k);
+        d.lineTo(p.x - k, p.y + k);
+        stroke("#391811", 6);
+        stroke(supplyColors.blocked, 3.5);
       }
       d.restore();
     }
     highlights() {
       var _a, _b, _c, _d, _e;
-      this.supplyRoute();
+      if (!this.glory) this.supplyRoute();
       const range = new Set((_a = this.selection) == null ? void 0 : _a.range), targets = new Set((_b = this.selection) == null ? void 0 : _b.targets);
       for (const { site: c, cell: i, p } of this.visibleCells) {
         if (!c.active) continue;
@@ -2334,7 +2593,8 @@
             d.stroke();
             d.restore();
           }
-          this.api.sprite("buildings", "move.png", q.x, q.y);
+          if (this.glory) this.glory.moveTarget(this, i, q);
+          else this.api.sprite("buildings", "move.png", q.x, q.y);
         }
         if (targets.has(i) && !this.state.unitLayers) this.api.sprite("buildings", "attack.png", p.x, p.y);
       }
@@ -2391,5 +2651,5 @@
       return p.x >= r.left - padding && p.x <= r.left + r.width + padding && p.y >= r.top - padding && p.y <= r.top + r.height + padding;
     }
   }
-  root.Ew4Battlefield = Object.freeze({ point, unitPoint, interactionPoint, movementPoint, hitAirUnit, spritePixelRatio, spriteSample, neighbor, cameraBounds, hex, textPath, pathLettering, mapLabelBounds, advanceMotions, pose, badgeAlpha, badgeColor, selectionHostile, recruitSpeed, recruitDuration, recruitOffset, advanceTutorialArrow, flagFrame, flagAnimated, facilityFlagAnimated, healthColor, flagPosition, moraleSprite, objectiveMarker, terrainRows, animationBounds, SpatialIndex, Renderer });
+  root.Ew4Battlefield = Object.freeze({ buildingLayers, point, unitPoint, interactionPoint, movementPoint, hitAirUnit, spritePixelRatio, spriteSample, neighbor, cameraBounds, hex, textPath, pathLettering, mapLabelBounds, advanceMotions, pose, badgeAlpha, badgeColor, selectionHostile, recruitSpeed, recruitDuration, recruitOffset, advanceTutorialArrow, flagFrame, flagAnimated, facilityFlagAnimated, healthColor, flagPosition, moraleSprite, objectiveMarker, terrainRows, supplyColors, animationBounds, SpatialIndex, Renderer });
 })(globalThis);

@@ -22,7 +22,7 @@ internal static class NativeSkillCompositionChecks
             Category = category, MaxHealth = 100, Movement = 6, MinimumAttack = 10, MaximumAttack = 12,
             AttackBands = [new(60, 3), new(0, 1)], DamageMultipliers = new Dictionary<string, float> {
                 ["infantry"] = 1, ["cavalry"] = 1, ["artillery"] = 1, ["naval"] = 1, ["fort"] = 1 } } };
-        foreach (int id in Enumerable.Range(0, 40))
+        foreach (int id in Enumerable.Range(0, NativeSkillComposition.LegacySkillCount))
         {
             var native = new Commander { Skills = [Ew4Combat.Skill(id)] };
             var composed = new Commander { Skills = ["test.composed"], SkillSlots = [Slot(Effect(id))] };
@@ -86,7 +86,7 @@ internal static class NativeSkillCompositionChecks
             SkillSlots = [Slot(new NativeSkillEffect { Type = Ew4Combat.Skill(4), Parameters = mutable })] } }).ToArray() }).Copy();
         mutable["multiplier"] = 99;
         Check(NativeSkillComposition.Value(frozen.Units[0].Combatant, 4, "multiplier", 1.5) == 2, "world copies own parameter snapshots");
-        foreach (var bad in new[] { Effect(40), Effect(4, "bonus", 2), Effect(4, "multiplier", -1), Effect(4, "multiplier", double.NaN),
+        foreach (var bad in new[] { Effect(NativeSkillComposition.LegacySkillCount), Effect(4, "bonus", 2), Effect(4, "multiplier", -1), Effect(4, "multiplier", double.NaN),
             Effect(31, "percent", 101), Effect(7, "bonus", .5), Effect(3, "bonus", 1) })
             Reject(() => NativeSkillComposition.Validate([bad]), bad.Type);
         Reject(() => NativeSkillComposition.Validate([Effect(4), Effect(4)]), "duplicate types");
