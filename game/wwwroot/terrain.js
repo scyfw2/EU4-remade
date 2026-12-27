@@ -107,7 +107,15 @@ window.GloryTerrain=(()=>{
       return out;
     }
     function discard(root){
-      root.traverse(m=>{if(m.isMesh){m.geometry.dispose();if(!m.userData.sharedTexture)m.material.map?.dispose();m.material.dispose();}else if(m.isSprite)m.material.dispose();});
+      root.traverse(m=>{
+        if(m.isMesh){
+          m.geometry.dispose();
+          for(const mat of Array.isArray(m.material)?m.material:[m.material]){
+            if(!m.userData.sharedTexture)mat.map?.dispose();
+            mat.dispose();
+          }
+        }else if(m.isSprite)m.material.dispose();
+      });
       root.removeFromParent();
     }
     const hex=[[0,-36],[32,-18],[32,18],[0,36],[-32,18],[-32,-18]];
@@ -141,6 +149,22 @@ window.GloryTerrain=(()=>{
       box(W+32,22,H+32,-24,0x603b24);box(W+38,4,H+38,-35,0x3a2418);
       box(W+33,3,H+33,-12,0xa67941);box(W+26,8,H+26,-8,0x71472b);
       box(W+10,3,H+10,-4,0xe1b469);box(W+3,2,H+3,-2,0x473328);
+    }
+    function urban(kind){
+      return kind==='city'||kind==='industry'||kind==='factory'||kind==='stable';
+    }
+    function cityStyle(st,i,c){
+      const site=c.buildingKind==='factory'?{...c,buildingKind:'industry'}:c;
+      const layers=B.buildingLayers(st,i,site,manifest.capitals);
+      const row=Math.floor(i/st.width),col=i%st.width,europe=st.map==='europe'&&st.width===79;
+      // The flat renderer forces the Balkans west. Read the scenario's
+      // own city variant here. Other theatres reuse variant 2 (even Moscow).
+      const balkans=europe&&col>=45&&col<=62&&row>=30&&row<=58;
+      const eastern=(balkans&&c.buildingStyle===2)||/^(?:city|factory|stable)_east_/.test(layers?.[0]);
+      const special=c.buildingKind==='city'&&(GloryAsia.find(c.name)?.special||
+        layers?.find(file=>file?.startsWith('capital_')&&(!eastern||file!=='capital_common.png')));
+      const africa=europe&&(row>=60||row>=52&&col<=44);
+      return {special,region:eastern&&!special?(africa?'maghreb':'ottoman'):null};
     }
     function relief(s,map){
       const mask=stamp(),sea=stamp(),land=stamp();
@@ -199,21 +223,41 @@ window.GloryTerrain=(()=>{
         }
       }
       const ridge=GloryHighlands.build(tw,th,left,top,active,features,rand,GloryAtlas.noise,sample);
+      const {towns,grades,banks,spans}=GloryRiverTown.chart(active,{left,top,tw,th,sample,step,water,wet},
+        i=>urban(s.cells[i].buildingKind)&&{kind:s.cells[i].buildingKind,...cityStyle(s,i,s.cells[i])});
+      const waterTowns=GloryChannelTowns.survey(s,active,{left,top,tw,th,sample,water,wet,grades},towns,cityStyle);
       const coast=GloryAtlas.shore(tw,th,water);
+      const clearance=GloryDefenses.dryRadius(water,coast,clampIndex,left,top,W,H,sample);
       for(let i=0;i<ridge.length;i++){
         if(!ridge[i]||coast[i]*sample>=16)continue;
         const t=water[i]?0:coast[i]*sample/16;
         ridge[i]*=t*t*(3-2*t);
       }
       // Leave room for earthworks and streets on occupied ridges.
+      // One continuous grade under adjoining blocks. Use a coarse grid
+      // for the dry apron only. Detailed river levels and beaches win.
+      const stride4=Math.ceil(W/4)+2,aprons=new Uint8Array(stride4*(Math.ceil(H/4)+2));
+      const apronAt=(x,z)=>Math.round(z/4)*stride4+Math.round(x/4);
       const built=new Set(s.units.filter(u=>u.category==='fort').map(u=>u.cell));
       for(const {i,p} of active){
         const c=s.cells[i];
         if(!c.buildingKind&&!built.has(i)&&!c.installationKind)continue;
-        for(let z=-34;z<=34;z+=sample)for(let x=-34;x<=34;x+=sample){
-          const d2=x*x+z*z;if(d2>1156)continue;
+        // Preserve the uncut ridge for the reversible fortress terrace.
+        if(built.has(i)&&!c.buildingKind&&['mountain','hill'].includes(features.get(i)))continue;
+        const pad=urban(c.buildingKind)?30:21,edge=pad+13;
+        if(pad===30){
+          const cx=Math.round((p.x-left)/4),cz=Math.round((p.y-top)/4);
+          for(let u=-11;u<=11;u++)for(let v=-11;v<=11;v++){
+            if(cx+u<0||cx+u>=stride4||cz+v<0)continue;
+            const k=(cz+v)*stride4+cx+u;
+            const w=clamp((44-4*Math.hypot(u,v))/11,0,1);
+            aprons[k]=Math.max(aprons[k],Math.round(255*w*w*(3-2*w)));
+          }
+        }
+        for(let z=-edge;z<=edge;z+=sample)for(let x=-edge;x<=edge;x+=sample){
+          const d2=x*x+z*z;if(d2>edge*edge)continue;
           const at=clampIndex(p.x-left+x,p.y-top+z);
-          const t=clamp((d2-441)/715,0,1);
+          const t=clamp((d2-pad*pad)/(edge*edge-pad*pad),0,1);
           zone[at]*=.08+.92*t;
           ridge[at]*=t*t*(3-2*t);
         }
@@ -236,7 +280,27 @@ window.GloryTerrain=(()=>{
         const h=GloryAtlas.height(X,Z,zone[idx])+ridge[idx]*Math.max(0,1-2*wet);
         // Ease into the water. The midpoint stays on the native coastline.
         const shore=4*wet*(1-wet);
-        return (h*(1-wet)-wet*5)*(1-.39*shore)+shore*(rand(idx)-.5)*.8;
+        const raw=(h*(1-wet)-wet*5)*(1-.39*shore)+shore*(rand(idx)-.5)*.8;
+        const grade=grades.get(idx);
+        if(grade)return raw+grade.mix*(grade.y-raw);
+        const mix=aprons[apronAt(X,Z)]/255;
+        return mix&&wet===0&&coast[idx]*sample>4?raw+mix*(5-raw):raw;
+      }
+      // A bridge may be narrower than one terrain triangle. Subdivide the
+      // short urban reaches alone and mark adjoining edges for stitching.
+      const detail=new Uint8Array(cols*rows);
+      for(const {x,z} of [...spans,...waterTowns.values()]){
+        const col=Math.floor((x-left)/step),row=Math.floor((z-top)/step);
+        const n=Math.ceil(52/step);
+        for(let b=Math.max(0,row-n);b<=Math.min(rows-1,row+n);b++)
+          for(let a=Math.max(0,col-n);a<=Math.min(cols-1,col+n);a++){
+            const i=b*cols+a;
+            detail[i]|=16;
+            if(a>0)detail[i-1]|=4;
+            if(b>0)detail[i-cols]|=2;
+            if(a+1<cols)detail[i+1]|=1;
+            if(b+1<rows)detail[i+cols]|=8;
+          }
       }
       const corners=new Float32Array((cols+1)*(rows+1));
       for(let z=0;z<=rows;z++)for(let x=0;x<=cols;x++){
@@ -245,9 +309,11 @@ window.GloryTerrain=(()=>{
       function altitude(X,Z){
         const x=clamp((X-left)/step,0,cols-.001),z=clamp((Z-top)/step,0,rows-.001);
         const ix=x|0,iz=z|0,dx=x-ix,dz=z-iz,k=iz*(cols+1)+ix;
-        if(Math.max(corners[k],corners[k+1],corners[k+cols+1],corners[k+cols+2])>9){
-          const half=step/2,ix2=Math.floor(x*2),iz2=Math.floor(z*2);
-          const x0=half*ix2,z0=half*iz2,a=x*2-ix2,b=z*2-iz2;
+        const urbanReach=detail[iz*cols+ix]&16;
+        if(urbanReach||Math.max(corners[k],corners[k+1],corners[k+cols+1],corners[k+cols+2])>9){
+          const n=urbanReach?4:2;
+          const half=step/n,ix2=Math.floor(x*n),iz2=Math.floor(z*n);
+          const x0=half*ix2,z0=half*iz2,a=x*n-ix2,b=z*n-iz2;
           return Math.max(0,(heightAt(x0,z0)*(1-a)+heightAt(x0+half,z0)*a)*(1-b)+
             (heightAt(x0,z0+half)*(1-a)+heightAt(x0+half,z0+half)*a)*b);
         }
@@ -257,13 +323,44 @@ window.GloryTerrain=(()=>{
       const channels=GloryRivers.trace(tw,th,0,0,water,coast,rand);
       for(const c of channels){c.x=left+c.x*sample;c.y=top+c.y*sample;}
       const ocean=GlorySea.mask(tw,th,left,top,sample,water,coast,active,s.cells);
-      return {ocean,active,altitude,corners,heightAt,features,land,sea,wet,channels,continental:sample>1};
+      function quayside(x,z){
+        for(const b of spans){
+          const u=x-b.x,v=z-b.z;
+          if(Math.abs(u)>56||Math.abs(v)>56)continue;
+          for(const r of b.runs||[]){
+            if(r.tail)continue;
+            for(let j=0;j<r.line.length;j+=4){
+              const p=r.line[j];
+              if((p.x-x)**2+(p.z-z)**2<18*18)return true;
+            }
+          }
+          const d=u*b.nx+v*b.nz,t=Math.abs(u*b.nz-v*b.nx);
+          if(d>-b.width/2-10&&d<b.width/2+(t<13?17:11)&&t<22)return true;
+        }
+        return false;
+      }
+      function exposure(x,z){
+        if(!ocean)return 0;
+        const i=Math.floor((x-left)/(2*sample)),j=Math.floor((z-top)/(2*sample));
+        if(i<0||j<0||i>=ocean.cols||j>=ocean.rows)return 0;
+        return ocean.data[2*(j*ocean.cols+i)+1];
+      }
+      return {ocean,exposure,clearance,active,towns,waterTowns,banks,spans,quayside,detail,altitude,corners,heightAt,features,land,sea,wet,channels,continental:sample>1};
     }
     // Subdivide the uplands, coast and river edges. A regular fine grid would make
     // movement and camera rotation needlessly expensive on integrated graphics.
     function topography(r){
       const half=step/2,stride=cols*2+1;
       const layout=new Uint32Array(stride*(rows*2+1)),xyz=[],uv=[],indices=[];
+      const fine=new Map(),delta=step/4;
+      function vertex(x,z){
+        if(!(x%half||z%half))return at(x,z);
+        const key=z*(W+1)+x;
+        if(fine.has(key))return fine.get(key);
+        const index=xyz.length/3;fine.set(key,index);
+        xyz.push(x-W/2,r.heightAt(x,z),z-H/2);uv.push(x/W,1-z/H);
+        return index;
+      }
       function at(x,z){
         const k=z/half*stride+x/half;
         if(layout[k])return layout[k]-1;
@@ -272,25 +369,85 @@ window.GloryTerrain=(()=>{
         xyz.push(x-W/2,h,z-H/2);uv.push(x/W,1-z/H);
         return index;
       }
+      // Record where each east-west tile run starts. Generate vertices and normals in
+      // the original order so adjacent strips share precisely the same lighting.
+      const strip=32*step,bands=Math.ceil(W/strip);
+      const starts=new Uint32Array(rows*bands+1);
       for(let z=0;z<H;z+=step)for(let x=0;x<W;x+=step){
+        if(x%strip===0)starts[z/step*bands+x/strip]=indices.length;
+        const detail=r.detail[z/step*cols+x/step];
+        if(detail&16){
+          for(let j=z;j<z+step;j+=delta)for(let i=x;i<x+step;i+=delta){
+            const a=vertex(i,j),b=vertex(i+delta,j),c=vertex(i+delta,j+delta),d=vertex(i,j+delta);
+            indices.push(a,d,b,b,d,c);
+          }
+          continue;
+        }
         const a=at(x,z),b=at(x+step,z),c=at(x+step,z+step),d=at(x,z+step);
         const ha=xyz[a*3+1],hb=xyz[b*3+1],hc=xyz[c*3+1],hd=xyz[d*3+1];
         const upland=Math.max(ha,hb,hc,hd)>9;
-        if(!upland&&(Math.min(ha,hb,hc,hd)>3||Math.max(ha,hb,hc,hd)<-3)){
+        if(!detail&&!upland&&(Math.min(ha,hb,hc,hd)>3||Math.max(ha,hb,hc,hd)<-3)){
           indices.push(a,d,b,b,d,c);continue;
         }
         const centre=at(x+step/2,z+step/2);
-        function edge(i,j,hi,hj,X,Z){
+        function edge(i,j,hi,hj,X,Z,side){
+          if(detail&side){
+            const dx=side===2?delta:side===8?-delta:0,dz=side===1?delta:side===4?-delta:0;
+            const a=vertex(X-dx,Z-dz),b=at(X,Z),c=vertex(X+dx,Z+dz);
+            indices.push(centre,i,a,centre,a,b,centre,b,c,centre,c,j);return;
+          }
           if(Math.max(hi,hj)<=9&&(hi<0)===(hj<0)){indices.push(centre,i,j);return;}
           const mid=at(X,Z);indices.push(centre,i,mid,centre,mid,j);
         }
-        edge(a,d,ha,hd,x,z+step/2);edge(d,c,hd,hc,x+step/2,z+step);
-        edge(c,b,hc,hb,x+step,z+step/2);edge(b,a,hb,ha,x+step/2,z);
+        edge(a,d,ha,hd,x,z+step/2,1);edge(d,c,hd,hc,x+step/2,z+step,2);
+        edge(c,b,hc,hb,x+step,z+step/2,4);edge(b,a,hb,ha,x+step/2,z,8);
       }
       const geo=new T.BufferGeometry();
       geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-      geo.setIndex(indices);geo.computeVertexNormals();return geo;
+      geo.setIndex(indices);geo.computeVertexNormals();
+      // Pack the index buffer once in north-south strips. A zoomed camera can
+      // now draw just the visible rows of each strip, without re-uploading
+      // geometry or splitting any triangles along rivers or bridges.
+      const ix=geo.index.array,offsets=new Uint32Array(starts.length);
+      starts[starts.length-1]=ix.length;
+      let dest=0;
+      for(let b=0;b<bands;b++)for(let z=0;z<rows;z++){
+        const k=z*bands+b;
+        offsets[b*rows+z]=dest;
+        for(let j=starts[k];j<starts[k+1];j++)ix[dest++]=indices[j];
+      }
+      offsets[offsets.length-1]=dest;
+      geo.addGroup(0,dest,0);
+      return {geo,clipGround:groundClip(geo,offsets,strip,bands),
+        inkSurface:{ground:geo,offsets,bands,strip,rows,step,cx,cz,left,top}};
+    }
+    // Keep the render callback out of topography's scope so its temporary
+    // vertex arrays and construction maps can be collected after the build.
+    function groundClip(geo,offsets,strip,bands){
+      geo.computeBoundingBox();
+      const relief=Math.max(Math.abs(geo.boundingBox.min.y-4),Math.abs(geo.boundingBox.max.y-4));
+      let west=-1,east=-1,north=-1,south=-1;
+      return (rect,slope)=>{
+        // rect covers the viewport projected on y=4. Allow for the tallest
+        // summit at the current tilt, in any direction after rotation.
+        const extra=relief*slope;
+        const x0=clamp(Math.floor((rect.left-left-extra)/strip),0,bands);
+        const x1=clamp(Math.ceil((rect.left+rect.width-left+extra)/strip),0,bands);
+        const z0=clamp(Math.floor((rect.top-top-extra)/step),0,rows);
+        const z1=clamp(Math.ceil((rect.top+rect.height-top+extra)/step),0,rows);
+        if(west===x0&&east===x1&&north===z0&&south===z1)return;
+        west=x0;east=x1;north=z0;south=z1;
+        geo.clearGroups();
+        if(z0===0&&z1===rows){
+          geo.addGroup(offsets[x0*rows],offsets[x1*rows]-offsets[x0*rows],0);
+          return;
+        }
+        for(let b=x0;b<x1;b++){
+          const start=offsets[b*rows+z0];
+          geo.addGroup(start,offsets[b*rows+z1]-start,0);
+        }
+      };
     }
     function create(s,map){
       const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,10,8500);
@@ -306,8 +463,33 @@ window.GloryTerrain=(()=>{
       if(!wide){tex.canvas.width=W*2;tex.canvas.height=H*2;}
       tex.scale(tex.canvas.width/W,tex.canvas.height/H);
       const surface=texture(tex.canvas);
-      const ground=topography(r);
-      const island=new T.Mesh(ground,GloryAtlas.finish(T,new T.MeshLambertMaterial({map:surface,color:new T.Color(1.04,1.12,1.20)}),'earth'));
+      const {geo:ground,clipGround,inkSurface}=topography(r);
+      const terraces=GloryHighlands.terraces(T,r,inkSurface),summits=new Map();
+      let terraceKey='';
+      function fitSummits(st,forts){
+        // The owner, construction phase and damage never move the shelf.
+        const sites=[];
+        for(const [i,u] of forts){
+          const f=r.features.get(i);
+          if((f==='mountain'||f==='hill')&&!st.cells[i].buildingKind)
+            sites.push([i,u.profile.split('.').at(-2)]);
+        }
+        const key=sites.sort((a,b)=>a[0]-b[0]).join('/');
+        if(key===terraceKey)return;
+        terraceKey=key;terraces.restore();summits.clear();
+        for(const [i,kind] of sites){
+          const p=B.point(i,st.width),q=GloryDefenses.fitBank(r,p,anchor(p),kind,r.features.get(i));
+          const radius=kind==='small_fortress'?26:kind==='large_fortress'?30:29;
+          const feature=r.features.get(i);
+          const level=feature==='mountain'&&q.fit!==0?GloryDefenses.mountainLevel(kind,{
+            x:q.x,z:q.y,fit:q.fit,feature,angle:fortAngle(kind,q,i,st,true),altitude:r.altitude
+          }):null;
+          summits.set(i,{...q,radius,level});
+        }
+        terraces.grade(summits.values());
+      }
+      const soil=GloryAtlas.finish(T,new T.MeshLambertMaterial({map:surface,color:new T.Color(1.04,1.12,1.20)}),'earth');
+      const island=new T.Mesh(ground,[soil]);
       island.position.set(cx,0,cz);island.receiveShadow=true;scene.add(island);
       const water=new T.Mesh(new T.PlaneGeometry(W,H),GloryAtlas.finish(T,new T.MeshLambertMaterial({map:texture(r.sea.canvas),color:new T.Color(1.05,1.11,1.27)}),'sea'));
       water.position.set(cx,0,cz);water.rotation.x=-Math.PI/2;water.receiveShadow=true;scene.add(water);
@@ -324,30 +506,45 @@ window.GloryTerrain=(()=>{
       scene.add(new T.Mesh(rimGeo,new T.MeshLambertMaterial({color:0x906b45,side:T.DoubleSide})));
       const fleets=new Map(),positions=new Map(),fields=new Map();
       const landmarks=new Map(),defenses=new Map(),bridges=[],projection=new Ew4MapViews.Projection();
-      const plots=new Map(),bearings=new Map();
+      const plots=new Map(),shores=new Map(),wheels=new Set();
+      const districts=GloryDistricts.controller(T,r,anchor,waterfront,plots,scene,combine,discard,cityStyle);
+      const recruiting=window.GloryCorpsCamp?.(T,scene,r,plots,districts,combine,discard);
+      const barricades=GloryStreetBarricades.create(T,scene,combine,discard,r);
+      const breach=GloryBreach(T,scene,discard);
+      const streetSkirmish=GloryStreetSkirmish(T,scene,discard,r,districts,plots,positions,barricades);
       const upgrades=GloryUpgrade.controller(T);
-      const cityFlags=GloryCityFlags(T,scene,plots,upgrades,routeHeight);
+      const cityFlags=GloryCityFlags(T,scene,plots,upgrades,routeHeight,positions,fleets);
       const garrisonImpact=GloryGarrisonImpact(T,scene,routeHeight);
       const woods=GloryWoodland.create(T,scene,r,combine,settle,discard,rand);
-      const garrison=GloryGarrison.create(plots,positions,upgrades,routeHeight,woods);
-      const batteries=GloryBatteries.create(T,scene,plots,routeHeight,discard,bearings,upgrades,garrison,woods);
-      const cavalry=GloryCavalry.create(T,scene,routeHeight,discard,batteries.berth);
+      const modelFor=id=>fleets.get(id)??infantry.models.get(id)??cavalry.models.get(id)??batteries.models.get(id)??armor.models.get(id);
+      const garrison=GloryGarrison.create(plots,positions,upgrades,routeHeight,woods,
+        modelFor,r,districts,GloryStreetView(T,plots,districts),streetSkirmish);
+      const gateDetail=GloryWorkDetail.gateDetail(T,scene,routeHeight,r,discard,garrison,modelFor);
+      const fieldDrill=GloryFieldDrill.create();
+      const batteries=GloryBatteries.create(T,scene,plots,routeHeight,discard,upgrades,garrison,woods,fieldDrill.posts);
+      const cavalry=GloryCavalry.create(T,scene,routeHeight,discard,batteries.berth,r.wet);
       const armor=GloryArmor.create(T,scene,routeHeight,discard,batteries.berth);
       const keeps=new Map();
       const training=GloryTraining.create(T,garrison,fleets,keeps);
-      const fortWork=GloryFortWork.create(T,keeps,r.altitude);
-      const loss=GloryLoss.create(T,scene,discard);
+      const buildingWork=GloryBuildingWork.create(T,scene,plots,r.altitude,discard);
+      const fortWork=GloryFortWork.create(T,keeps,r.altitude,scene,discard,buildingWork.sites);
+      const loss=GloryLoss.create(T,scene,discard,r.wet);
       const shipPick=GloryNavy.selection();
       const broadside=GloryBroadside.create(T,scene,fleets,positions,routeHeight,discard);
-      const fieldDrill=GloryFieldDrill.create();
       const workDetail=GloryWorkDetail.create(T,scene,r.altitude,discard,positions,fieldDrill.posts);
       const wildfire=GloryWildfire.create(T,scene,r,positions,workDetail,rand);
       const infantry=GloryInfantry.create(T,scene,routeHeight,discard,batteries.berth);
+      const corps=window.GloryCorpsModel?.(T,scene,routeHeight,discard,
+        id=>infantry.models.get(id)??cavalry.models.get(id)??batteries.models.get(id)??armor.models.get(id),garrison);
+      const powder=GloryVolley.powder(T,scene,infantry.models);
       const marchDust=GloryMarchDust(T,scene,routeHeight,infantry.models,batteries.models,armor.models);
       let streams=[];
       // A farm, town or wood can make room for a battery without rebuilding the map.
       // The animated meshes keep separate draw ranges, but use the same baked
       // contact shadows and masonry shader as their neighbours at both ends.
+      const baseGround={kind:'map',texture:surface,tint:soil.color,
+        rect:new T.Vector4(cx,cz,1/W,-1/H)};
+      const blendSite=(mesh,parts)=>GloryArchitecture.blendSite(T,mesh,parts,baseGround);
       function sitePaint(group,item){
         group.position.copy(item.position);group.rotation.copy(item.rotation);group.scale.copy(item.scale);
         const colors=combine([group],'stone',true);
@@ -358,6 +555,7 @@ window.GloryTerrain=(()=>{
           part.geometry.setAttribute('color',new T.BufferAttribute(colors.subarray(offset,offset+n),3));
           part.material.vertexColors=true;part.material.color.setHex(0xffffff);
           GloryAtlas.finish(T,part.material,'stone');
+          blendSite(part,[part]);
           offset+=n;
         }
       }
@@ -369,6 +567,7 @@ window.GloryTerrain=(()=>{
       }
       function plot(i,p,item,style,kind,field,special){
         const mesh=localMesh(item,style),origin=item.position.clone();
+        if(urban(kind))blendSite(mesh,item.children);
         // The designer's coordinates are relative to the frontage. Keep
         // the market's own rotation and scale when baking its street plan.
         const court=kind&&!field&&GloryGarrisonPlots(item,kind,special);
@@ -390,12 +589,15 @@ window.GloryTerrain=(()=>{
           fieldPost={x:at.x,z:at.z};
         }
         const details=kind&&item.userData.site?GloryGarrison.details(T,item,mesh):null;
-        const mast=(kind==='city'||kind==='industry'||kind==='stable')&&GloryRoofPost.mast(item,special,mesh,kind);
+        const mast=urban(kind)&&GloryRoofPost.mast(item,special,mesh,kind==='factory'?'industry':kind);
         const watch=mast&&GloryFlagDetail.build(T,mast,GloryRoofPost.frame(T,mast));
         if(watch)mesh.add(watch.root);
         const streets=typeof special==='string'?special.slice(8,-4):kind;
         const columnSite=yard&&{posts:item.userData.site?.posts,angle:item.rotation.y,scale:item.scale.x};
-        plots.set(i,{mesh,origin,mast,watch,streets,weight:0,apron:batteries.layout(p),yard,fieldPost,details,columnSite});
+        const streetEnds=item.userData.avenues?.map(({to,from,width,artery})=>({artery,
+          to:item.localToWorld(new T.Vector3(...to)),from:item.localToWorld(new T.Vector3(...from)),width:width*item.scale.x
+        }));
+        plots.set(i,{mesh,origin,mast,watch,streets,streetEnds,program:item.userData.plan,region:item.userData.site?.region??item.userData.site?.workStyle,weight:0,apron:batteries.layout(p),yard,fieldPost,details,columnSite});
         scene.add(mesh);
         return mesh;
       }
@@ -411,9 +613,8 @@ window.GloryTerrain=(()=>{
       }
       // Fit the full frontage of the harbour to the coastline. The back of the
       // bonded stores belongs on land, the quay wall and the anchorage in water.
-      function waterfront(p,level){
+      function waterfront(p,neighbours=[]){
         let best,score=-Infinity;
-        const limit=12+2*(Math.min(5,level||1)-1);
         for(let n=0;n<48;n++){
           const angle=n*Math.PI/24,dx=Math.sin(angle),dz=Math.cos(angle);
           for(let lateral=-15;lateral<=15;lateral+=3)for(let normal=-24;normal<=24;normal+=2){
@@ -425,23 +626,37 @@ window.GloryTerrain=(()=>{
               quality+=4*wet(u,-6)+6*wet(u,3)+4*wet(u,12)-3*wet(u,-13)-8*wet(u,-19);
               if(Math.abs(u)<=18)quality+=5*wet(u,21);
             }
-            const berth={x:x+dx*limit,y:z+dz*limit};
+            for(const near of neighbours){
+              const vx=near.q.x-x,vz=near.q.y-z;
+              if(near.kind==='port'){
+                // On a shared waterfront place the quays end-to-end.
+                quality-=Math.max(0,64-Math.hypot(vx,vz))*4+Math.max(0,Math.abs(vx*dx+vz*dz)-8)*1.7;
+                if(near.q.angle!=null)quality-=24*(1-Math.cos(angle-near.q.angle));
+                continue;
+              }
+              // Keep the light station and the mooring on the seaward
+              // side of the settlement, including across a narrow inlet.
+              quality-=Math.max(0,vx*dx+vz*dz+7)*2.2;
+              const along=Math.max(0,Math.abs(vx*dz-vz*dx)-23);
+              const rear=Math.max(0,Math.abs(vx*dx+vz*dz+15)-7);
+              quality-=Math.max(0,38-Math.hypot(along,rear))*3.8;
+            }
             // Reserve space for the extended jetty from the start. Only the
             // berth advances when the pier grows, never the entire waterfront.
             const drift=Math.hypot(x+dx*16-p.x,z+dz*16-p.y);
             const value=quality-.75*Math.hypot(lateral,normal)-.47*drift-Math.max(0,drift-21)*6;
             if(value>score){
-              score=value;best={x,y:z,angle,berth,access:{x:x-19*dx,y:z-19*dz}};
+              score=value;best={x,y:z,angle,access:{x:x-19*dx,y:z-19*dz}};
             }
           }
         }
-        if(!best)best={...p,angle:0,berth:p,access:p};
+        if(!best)best={...p,angle:0,access:p,landlocked:true};
         return best;
       }
-      function anchor(p,margin=0){
+      function anchor(p,margin=0,drift=15){
         let best={x:p.x,y:p.y},score=-Infinity;
         for(let k=0;k<51;k++){
-          const angle=k*2.39996,rad=15*Math.sqrt(k/50);
+          const angle=k*2.39996,rad=drift*Math.sqrt(k/50);
           const x=p.x+Math.sin(angle)*rad,z=p.y+Math.cos(angle)*rad;
           const h=r.altitude(x,z);
           let value=Math.min(5,h)*1.65-rad*.18;
@@ -455,6 +670,58 @@ window.GloryTerrain=(()=>{
       }
       // Conform low, flexible features to the underlying land before batching.
       // Keep masonry, city buildings and hulls rigid.
+      // On islands, paving and houses can overhang the water. Build a
+      // retaining wall along their actual footprint, leaving the sea mask
+      // and the street raster (which drives the garrison) untouched.
+      function embankment(mesh,parts){
+        const o=mesh.position;
+        let exposed=false;
+        for(let a=0;a<2*Math.PI;a+=Math.PI/8){
+          if(r.altitude(o.x+30*Math.cos(a),o.z+30*Math.sin(a))<o.y-1.7){exposed=true;break;}
+        }
+        if(!exposed)return;
+        const v=mesh.geometry.attributes.position.array,points=new Map();
+        for(let j=0;j<v.length;j+=3){
+          if(v[j+1]<-.01||v[j+1]>1.5)continue;
+          const x=Math.round(4*v[j]),z=Math.round(4*v[j+2]);
+          points.set(x*1024+z,[x*.257,z*.257]);
+        }
+        const edge=[...points.values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+        function chain(list){
+          const line=[];
+          for(const p of list){
+            while(line.length>1){
+              const b=line[line.length-1],a=line[line.length-2];
+              if((b[0]-a[0])*(p[1]-a[1])>(b[1]-a[1])*(p[0]-a[0]))break;
+              line.pop();
+            }
+            line.push(p);
+          }
+          line.pop();
+          return line;
+        }
+        const rim=chain(edge).concat(chain(edge.reverse())),top=-.27,floor=-o.y-1;
+        if(rim.length<3||rim.every(([x,z])=>r.altitude(o.x+x,o.z+z)>o.y-1.7))return;
+        const faces=[];
+        // The retaining wall meets the water at a level quay. Slip its
+        // inland edge below the soil so it cannot draw a hard polygon
+        // outside the paved court on a gently sloping coast.
+        const crest=(x,z)=>{
+          const delta=r.altitude(o.x+x,o.z+z)-o.y;
+          return delta< -1.7?top:Math.min(top,delta-.45);
+        };
+        let [u,w]=rim[rim.length-1],prev=crest(u,w);
+        for(const [x,z] of rim){
+          const h=crest(x,z);
+          faces.push(0,top,0,x,h,z,u,prev,w,
+            u,prev,w,x,h,z,x,floor,z,u,prev,w,x,floor,z,u,floor,w);
+          u=x;w=z;prev=h;
+        }
+        const g=new T.BufferGeometry();
+        g.setAttribute('position',new T.Float32BufferAttribute(faces,3));
+        const wall=new T.Mesh(g,new T.MeshLambertMaterial({color:0x958977}));
+        wall.position.copy(o);parts.push(wall);
+      }
       function settle(group){
         group.updateMatrixWorld(true);
         const v=new T.Vector3(),foot=r.altitude(group.position.x,group.position.z);
@@ -479,13 +746,25 @@ window.GloryTerrain=(()=>{
         });
       }
       // +Z is the muzzle axis. Prefer broad stretches of water over a river behind the gun.
-      function seaward(q){
+      function fortAngle(kind,q,i,st,survey=false){
+        if(kind!=='coastal_fort')return (rand(i*34)-.5)*.52;
+        // Site elevation follows the coast, independent of later port construction.
+        return seaward(q,i,st,survey);
+      }
+      function seaward(q,i,st,survey){
+        const sectors=[];
+        if(!survey)for(let d=0;d<6;d++){
+          const p=positions.get(B.neighbor(i,d,st.width,st.height));
+          if(!p?.berth)continue;
+          sectors.push(Math.atan2(p.x-16*Math.sin(p.angle)-q.x,p.y-16*Math.cos(p.angle)-q.y));
+        }
         let best=-Infinity,angle=0;
         for(let j=0;j<32;j++){
           const a=Math.PI*j/16;
           let score=0;
           for(const offset of [-.38,0,.38])for(let d=12;d<76;d+=6)
             score+=r.wet(q.x+Math.sin(a+offset)*d,q.y+Math.cos(a+offset)*d)*(1-d/105);
+          for(const direction of sectors)score-=Math.max(0,Math.cos(a-direction)-.78)*36;
           if(score>best){best=score;angle=a;}
         }
         return angle;
@@ -508,41 +787,89 @@ window.GloryTerrain=(()=>{
         return item;
       }
       function landscape(st,forts,chunk){
-        const parts=[],wild=[],groves=[];
+        const parts=[],wild=[],groves=[],boats=[];
         if(upgrades.moving)for(const {i} of chunk.entries)upgrades.detach(i);
-        for(const mesh of chunk.meshes)discard(mesh);
+        for(const {i} of chunk.entries)buildingWork.remove(i);
+        for(const mesh of chunk.meshes){wheels.delete(mesh);seaMotion.forget(mesh);discard(mesh);}
         chunk.meshes.length=0;
         for(const {i,p} of chunk.entries){
           const old=plots.get(i);
           if(old){discard(old.mesh);plots.delete(i);}
-          positions.delete(i);landmarks.delete(i);fields.delete(i);woods.remove(i);
+          const wall=shores.get(i)?.mesh;
+          if(wall)discard(wall);
+          positions.delete(i);shores.delete(i);landmarks.delete(i);fields.delete(i);woods.remove(i);
           const c=st.cells[i],kind=c.buildingKind,feature=r.features.get(i);
           if(c.sea&&!kind)continue;
-          const q=kind==='port'?waterfront(p,c.buildingLevel):
+          // Give the enlarged forecourt a dry centre without letting the
+          // entire block drift across a shared edge on river banks.
+          const river=urban(kind)?r.towns.get(i):null;
+          const lot=districts.site(i),waterTown=kind==='city'&&r.waterTowns.get(i);
+          const q=waterTown?waterTown.q:lot?lot.q:river?river.q:kind==='port'?waterfront(p):
+            urban(kind)?anchor(p,25,r.altitude(p.x,p.y)<3?10:4):
             !kind&&!forts.has(i)&&GloryWoodland.valid(feature)?p:anchor(p,kind==='farmland'?23:0);
           if(kind){
-            const special=kind==='city'&&(GloryAsia.find(c.name)?.special||
-              B.buildingLayers(st,i,c,manifest.capitals).find(file=>file?.startsWith('capital_')));
+            if(kind==='port'){
+              const d=12+2*(Math.min(5,c.buildingLevel||1)-1);
+              q.berth=q.landlocked?p:{x:q.x+d*Math.sin(q.angle),y:q.y+d*Math.cos(q.angle)};
+            }
+            const {special,region}=urban(kind)?cityStyle(st,i,c):{};
             if(special)landmarks.set(i,special);
             const field=kind==='farmland'?GloryFields.plan(i,rand):null;
-            const item=kind==='airfield'?airfield():GloryArchitecture.build(T,kind,c.buildingLevel,i,c.name,special,field);
-            item.scale.setScalar(special?1.04:kind==='city'?.94:1);
-            item.rotation.y=kind==='port'?q.angle:special?0:(rand(i*34)-.5)*.72;
-            item.position.set(q.x,kind==='port'?0:r.altitude(q.x,q.y)+.25,q.y);
+            const angle=waterTown?waterTown.angle:special?0:river&&(kind==='city'||!lot)?Math.atan2(river.nx,river.nz):lot?.angle??(rand(i*34)-.5)*.72;
+            const plan=waterTown?{angle,exits:[],waterTown}:urban(kind)?GloryDistricts.design(lot,q,angle,river,i):null;
+            const item=kind==='airfield'?airfield():GloryArchitecture.build(T,kind,c.buildingLevel,i,c.name,special,field,0,region,river,plan,boats);
+            if(river)GloryRiverTown.place(item,river,special,kind,lot?.angle);
+            else{
+              item.rotation.y=kind==='port'?q.angle:angle;
+              item.scale.setScalar(GloryArchitecture.mapScale(item,kind,special,item.rotation.y));
+              item.position.set(q.x,waterTown?4.62:kind==='port'?0:r.altitude(q.x,q.y)+.25,q.y);
+            }
             if(field){
               item.rotation.y=field.angle;
               item.position.y-=.35;
               fields.set(i,GloryFields.paint(field,r,q,i));
               settle(item);
             }
+            const moored=boats.length>0;
+            if(kind==='port'&&moored&&!GloryHarbor.fitLaunch(q,r,boats[0]))boats.length=0;
+            if(boats.length)seaMotion.moor(boats,item,i,chunk.meshes);
             positions.set(i,q);
+            buildingWork.locate(i,item,field);
             const batched=kind==='port'||kind==='airfield';
             if(batched&&!upgrades.has(i))parts.push(item);
             else{
               const mesh=batched?localMesh(item,'stone'):plot(i,p,item,'stone',kind,field,special);
               if(batched)chunk.meshes.push(mesh);
+              if(urban(kind)&&!waterTown&&!river?.thames)embankment(mesh,parts);
+              const extensions=[];
+              if(urban(kind)&&!waterTown)shores.set(i,{rivers:r.banks.get(i)||[],sea:[]});
+              if(river){
+                let houses=0;
+                for(const bank of [river,...river.more]){
+                  if(bank.native){
+                    const outlet=GloryRiverTown.joins(T,bank,item);
+                    if(outlet)parts.push(outlet);
+                    continue;
+                  }
+                  const block=GloryRiverTown.make(T,{...bank,kind},c.buildingLevel,region,i,plots.get(i)?.streetEnds,boats);
+                  seaMotion.moor(boats,block.root,i,chunk.meshes);
+                  if(bank===river)houses=block.houses;
+                  if(kind==='industry'||kind==='factory'||bank.partner==='industry'||bank.partner==='factory'){
+                    const wheel=GloryRiverWorks.wheel(T,bank);
+                    chunk.meshes.push(wheel);wheels.add(wheel);
+                  }
+                  if(upgrades.has(i)&&block.root.userData.extension){
+                    const addition=localMesh(block.root,'stone');
+                    chunk.meshes.push(addition);
+                    extensions.push(GloryRiverTown.extension(item,addition,block.root));
+                  }else parts.push(block.root);
+                }
+                if(river.thames)mesh.userData.thames=true;
+                plots.get(i).river={...river,houses};
+              }
+              const extension=extensions.length?{fronts:extensions.map(x=>x.front),raise:t=>extensions.forEach(x=>x.raise(t))}:null;
               if(upgrades.has(i))upgrades.attach(i,mesh,item,{
-                kind,level:c.buildingLevel,seed:i,name:c.name,special,field,
+                kind,level:c.buildingLevel,seed:i,name:c.name,special,region,field,river,extension,moored,mapItem:item,
                 paint:group=>sitePaint(group,item),
                 ground:(x,z)=>{
                   const c=Math.cos(item.rotation.y),s=Math.sin(item.rotation.y),k=item.scale.x;
@@ -554,15 +881,20 @@ window.GloryTerrain=(()=>{
                 }:null
               });
             }
+            // Neighbours in the same render batch may be rebuilt even
+            // though their finished street infill did not change.
+            const current=plots.get(i);
+            if(old?.outskirts&&current)current.outskirts=old.outskirts;
           }else if(forts.has(i)){
-            positions.set(i,q);
+            const kind=forts.get(i).profile.split('.').at(-2);
+            positions.set(i,summits.get(i)||GloryDefenses.fitBank(r,p,q,kind,feature));
           }else if(feature==='mountain'){
             // Keep the summit bare. Conifers gather on benches below the tree line.
             for(let j=0;j<(r.continental?1:7);j++){
               const angle=j*2.4+rand(i),rad=17+rand(i*79+j)*16;
               const x=p.x+rad*Math.sin(angle),z=p.y+rad*Math.cos(angle);
               const h=r.altitude(x,z);
-              if(h<5||h>15||Math.abs(r.altitude(x-3,z)-r.altitude(x+3,z))>4)continue;
+              if(h<5||h>15||r.quayside(x,z)||Math.abs(r.altitude(x-3,z)-r.altitude(x+3,z))>4)continue;
               const trees=GloryNature.build(T,'timberline',i*14+j);
               trees.position.set(x,h-.14,z);settle(trees);wild.push(trees);
             }
@@ -577,7 +909,7 @@ window.GloryTerrain=(()=>{
           }
           if(!c.sea&&!feature&&!c.installationKind&&!positions.has(i)&&rand(i)>(r.continental?.97:.83)){
             const x=p.x+(rand(i+900)-.5)*47,z=p.y+(rand(i+300)-.5)*41;
-            const y=r.altitude(x,z);if(y<3||y>14)continue;
+            const y=r.altitude(x,z);if(y<3||y>14||r.quayside(x,z))continue;
             const group=GloryNature.build(T,'brush',i*7+1);group.position.set(x,y-.12,z);settle(group);wild.push(group);
           }
         }
@@ -597,6 +929,11 @@ window.GloryTerrain=(()=>{
           lo=Math.min(lo,d);hi=Math.max(hi,d);
         }
         const mid=(lo+hi)/2,x=p.x+dx*mid,z=p.y+dz*mid;
+        // A map bridge on this very crossing is represented by the city
+        // arch. Keep distant bridges over other branches of the river.
+        for(const id of [i,k]){
+          if(shores.get(id)?.rivers.some(b=>!b.native&&Math.hypot(b.x-x,b.z-z)<19))return;
+        }
         const length=clamp(hi-lo+13,26,43);
         const h=Math.max(5,r.altitude(x-length*dx/2,z-length*dz/2),r.altitude(x+length*dx/2,z+length*dz/2));
         const style=[0,1,2].find(s=>c['bridgeStyle'+s]&(1<<j))??0;
@@ -604,47 +941,50 @@ window.GloryTerrain=(()=>{
         m.position.set(x,h,z);m.rotation.y=-Math.atan2(dz,dx);parts.push(m);
         bridges.push({x,z,h,dx,dz,length});
       }
-      // Pick one stable bearing per site. Prefer a dry, level parapet and keep
-      // the rear of the work open for the garrison, even at river bends.
-      function parapet(i,p){
-        const seed=rand(i*1153+731)*Math.PI*2;
-        let best=seed,least=Infinity;
-        for(let k=0;k<16;k++){
-          const a=seed+k*2.399963;
-          const u=Math.sin(a),v=Math.cos(a);
-          let cost=k*.08;
-          for(const [x,z] of [[-24,11],[-14,15],[0,17],[14,15],[24,11],[0,-13],[-13,-9],[13,-9]]){
-            const h=r.altitude(p.x+x*v+z*u,p.y-x*u+z*v);
-            cost+=Math.max(0,3.5-h)*4;
-          }
-          if(cost<least){least=cost;best=a;}
-          if(cost===0)break;
+      // Coast links survey up to 110 units around each keep. The
+      // affected set includes the other plots in a connected street plan.
+      function nearKeep(changes){
+        for(const i of changes){
+          const q=positions.get(i);
+          if(!q)continue;
+          // An inland keep without a seawall does not plan service
+          // lanes. A berth change can, however, expose a new seawall.
+          for(const m of keeps.values())if((q.berth||m.userData.bastion||m.name==='coastal_fort')&&
+              Math.hypot(m.position.x-q.x,m.position.z-q.y)<116)return true;
         }
-        return best%(2*Math.PI);
+        return false;
       }
       function fieldworks(st,forts){
-        for(const post of fieldDrill.posts.values())discard(post.group);
-        const oldKeeps=new Map(keeps);
+        const oldPosts=new Map(fieldDrill.posts),oldKeeps=new Map(keeps);
         keeps.clear();
-        fieldDrill.posts.clear();bearings.clear();
+        fieldDrill.posts.clear();
         const parts=[];defenses.clear();bridges.length=0;
         for(const {i,p} of r.active){
           const c=st.cells[i],fort=forts.get(i);
           for(let j=0;j<3;j++)if(c.bridgeEdges&(1<<j))bridge(parts,st,c,i,p,j);
           const kind=fort?.profile.split('.').at(-2)||c.installationKind;
           if(!kind)continue;
-          const q=positions.get(i)||anchor(p);
-          const key=fort&&[i,kind,fort.level,fort.owner,q.x,q.y].join('/');
+          const field=['trench','fence','bunker'].includes(kind);
+          let q=positions.get(i)||anchor(p);
+          // Fitting to a river bank samples thousands of positions. The
+          // fit of a fieldwork depends on its kind and the fixed relief only.
+          const prior=field&&oldPosts.get(i);
+          if(prior&&prior.kind===kind){
+            oldPosts.delete(i);fieldDrill.posts.set(i,prior);defenses.set(i,kind);continue;
+          }
+          if(field||fort&&c.buildingKind)q=GloryDefenses.fitBank(r,p,q,kind,r.features.get(i));
+          if(q.fit===0)continue;
+          const aim=fortAngle(kind,q,i,st);
+          const key=fort&&[i,kind,fort.level,fort.owner,q.x,q.y,q.fit,aim,
+            summits.has(i)?ground.attributes.position.version:0].join('/');
           const existing=fort&&oldKeeps.get(fort.id);
           if(existing&&existing.userData.keepKey===key){
             defenses.set(i,kind);keeps.set(fort.id,existing);oldKeeps.delete(fort.id);continue;
           }
-          const item=GloryDefenses.build(T,kind,i,fort?.level||1,fort?.owner);
-          if(!fort){
-            item.rotation.y=parapet(i,q);
-            bearings.set(i,item.rotation.y);
-          }else item.rotation.y=kind==='coastal_fort'?seaward(q):(rand(i*34)-.5)*.52;
-          item.position.set(q.x,r.altitude(q.x,q.y)+.18,q.y);
+          const item=GloryDefenses.build(T,kind,i,fort?.level||1,fort?.owner,
+            {x:q.x,z:q.y,fit:q.fit,angle:aim,altitude:r.altitude,feature:r.features.get(i),terraced:summits.has(i)});
+          if(fort){item.rotation.y=aim;item.scale.multiplyScalar(q.fit||1);}
+          item.position.set(q.x,r.altitude(q.x,q.y)+.18+(item.userData.foundation?.rise||0),q.y);
           defenses.set(i,kind);
           if(fort){
             // Each stronghold is already one mesh. Keep its local pivots
@@ -655,9 +995,8 @@ window.GloryTerrain=(()=>{
             GloryAtlas.shelter(world.array,color.array,0,world.array.length,item.position);
             GloryAtlas.finish(T,m.material,'stone');
             item.userData.keepKey=key;keeps.set(fort.id,item);scene.add(item);
-          }else if(['trench','fence','bunker'].includes(kind)){
-            // Each mobile work is already one mesh. Keep it out of the
-            // static fort batches so it can turn without moving its neighbours.
+          }else if(field){
+            // A single four-sided mesh can be built or demolished in place.
             const {scale}=batteries.ground(i,p,kind);
             GloryAtlas.finish(T,item.children[0].material,'stone');
             fieldDrill.place(item,i,r.altitude,scale);
@@ -667,6 +1006,8 @@ window.GloryTerrain=(()=>{
             parts.push(item);
           }
         }
+        GloryCoastLinks(T,st,r,forts,keeps,positions,plots,parts,shores,districts.groups);
+        for(const post of oldPosts.values())discard(post.group);
         for(const keep of oldKeeps.values())discard(keep);
         if(works)discard(works);
         works=clusters(parts,'stone');scene.add(works);
@@ -674,13 +1015,20 @@ window.GloryTerrain=(()=>{
       }
       function routeHeight(x,z){
         let h=r.altitude(x,z);
+        for(const b of r.spans){
+          const u=x-b.x,v=z-b.z;
+          if(b.native||Math.abs(u)>19||Math.abs(v)>19)continue;
+          const t=Math.abs(u*b.nz-v*b.nx),a=Math.abs(u*b.nx+v*b.nz);
+          if(t<2.1&&a<b.width/2+1)h=Math.max(h,b.deck+.25-.21*(a/(b.width/2+1))**2);
+          else if(t<13&&a>=b.width/2&&a<b.width/2+5)h=Math.max(h,b.deck);
+        }
         for(const b of bridges){
           const u=x-b.x,v=z-b.z;
           if(Math.abs(u*b.dz-v*b.dx)>8)continue;
           const t=(u*b.dx+v*b.dz)*2/b.length;
           if(Math.abs(t)<1)h=Math.max(h,b.h+1.6*(1-t*t));
         }
-        return h;
+        return districts.height(x,z,h);
       }
       let seaCoverage;
       function paint(st,mode){
@@ -745,7 +1093,7 @@ window.GloryTerrain=(()=>{
             tex.fillStyle=dry;tex.fillRect(p.x-53,p.y-53,106,106);
           }
           if(positions.has(i)||r.features.has(i)&&r.features.get(i)!=='mountain'){
-            const rad=c.buildingKind==='city'?36:positions.has(i)?31:27;
+            const rad=urban(c.buildingKind)?(landmarks.has(i)?44:40):positions.has(i)?31:27;
             const shade=tex.createRadialGradient(spot.x+2,spot.y+4,3,spot.x+2,spot.y+4,rad);
             shade.addColorStop(0,'#171a12a8');shade.addColorStop(.56,'#1b1b134e');shade.addColorStop(1,'#26251100');
             tex.fillStyle=shade;tex.fillRect(spot.x-rad,spot.y-rad,rad*2+5,rad*2+7);
@@ -784,41 +1132,90 @@ window.GloryTerrain=(()=>{
         }
         tex.restore();surface.needsUpdate=true;
       }
-      function sync(st,mode,motions,facings,time,combat,deaths,selected,tour,skip,selectedAt){
+      function sync(st,mode,motions,facings,time,combat,deaths,selected,tour,skip,selectedAt,visibleRect){
+        // Only the 3D scene sees the temporary defenders. They never join
+        // the map state, action targets, supply, strength or event streams.
+        const entry=GloryCityEntry.frame(st);
+        if(entry&&!tour&&!skip){
+          st=entry.world;combat=entry.fire;deaths=entry.falls;selected=undefined;
+        }
         let dirty=false;
         if(priorState!==st||oldMode!==mode){
           const forts=new Map(st.units.filter(u=>u.category==='fort').map(u=>[u.cell,u]));
-          const colors=[mode,mode==='supply'?st.supplyCoverage?.join('.'):''],works=[];
+          const colors=[mode,mode==='supply'?st.supplyCoverage?.join('.'):''],works=[],lots=[];
           const newPalette=projection.sync(st,map,false);
           for(const {i} of r.active){
             const c=projection.display(st.cells[i],i),fort=forts.get(i);
             if(c.installationKind||fort||c.bridgeEdges)works.push([i,c.buildingKind,c.installationKind,fort?.id,fort?.profile,fort?.level,fort?.owner,c.bridgeEdges,c.bridgeStyle0,c.bridgeStyle1,c.bridgeStyle2]);
+            if(GloryDistricts.belongs(st.cells[i].buildingKind))lots.push(i,st.cells[i].buildingKind);
             colors.push(c.owner,mode==='district'?c.jurisdictionCenter:'');
           }
+          fitSummits(st,forts);
+          districts.prepare(st,lots.join(','));
           const palette=colors.join(','),defenseKey=JSON.stringify(works);
+          // Separate tier-only updates from changes to the layout. Tiers
+          // change the architecture, but not the land tint or roads underneath.
+          const tiers=new Set();
+          let tierOnly=!!priorState&&defenseKey===worksKey;
           for(const chunk of chunks.values()){
             const list=[];
             for(const {i} of chunk.entries){
               const c=st.cells[i];
-              if(c.buildingKind)list.push([i,c.buildingKind,c.buildingLevel,c.name,c.buildingImage,c.buildingStyle]);
-              if(forts.has(i))list.push([i,'fort']);
+              if(c.buildingKind)list.push([i,c.buildingKind,c.buildingLevel,c.name,c.buildingImage,c.buildingStyle,districts.site(i)?.stamp]);
+              if(forts.has(i))list.push([i,'fort',forts.get(i).profile]);
               if(c.installationKind&&r.features.has(i))list.push([i,'clearing']);
             }
             const key=JSON.stringify(list);
             if(chunk.key===key)continue;
-            landscape(st,forts,chunk);chunk.key=key;
-            paletteKey='';dirty=true;
+            // The 2D sprite usually changes with level as well. Compare
+            // the resolved 3D style, so capitals and regional variants
+            // invalidate the layout only when their actual model changes.
+            const shape=JSON.stringify(list.map(row=>{
+              if(row.length!==7)return row;
+              const [i,kind,,name,,style,stamp]=row;
+              return [i,kind,name,style,stamp,urban(kind)?cityStyle(st,i,st.cells[i]):null];
+            }));
+            const sameLayout=!!priorState&&shape===chunk.shape;
+            if(!sameLayout)tierOnly=false;
+            const changed=sameLayout?chunk.entries.filter(({i})=>
+              st.cells[i].buildingLevel!==priorState.cells[i]?.buildingLevel||
+              st.cells[i].buildingImage!==priorState.cells[i]?.buildingImage):[];
+            for(const {i} of changed)tiers.add(i);
+            // A farm owns a stand-alone plot. Its ground decal and neighbours
+            // are tier independent, so no batched woodland or quay needs rebaking.
+            if(changed.length&&changed.every(({i})=>st.cells[i].buildingKind==='farmland'))
+              landscape(st,forts,{entries:changed,meshes:[]});
+            else landscape(st,forts,chunk);
+            chunk.key=key;chunk.shape=shape;
+            dirty=true;
           }
-          if(defenseKey!==worksKey){fieldworks(st,forts);worksKey=defenseKey;paletteKey='';dirty=true;}
+          if(dirty){
+            districts.refresh(st);
+            GlorySeawall.refresh(T,st,r,shores,plots,positions,districts.groups,scene,combine,discard);
+          }
+          const local=tierOnly&&tiers.size?tiers:null;
+          if(dirty||defenseKey!==worksKey)districts.expand(st,shores,positions,forts,woods,local);
+          if(dirty&&!local)paletteKey='';
+          if(defenseKey!==worksKey||dirty&&forts.size&&(!local||nearKeep(local))){
+            fieldworks(st,forts);worksKey=defenseKey;dirty=true;
+            if(!local)paletteKey='';
+          }
+          // A city or a quay can change its footprint on a tier-only
+          // upgrade, even on a map with no batteries to rebuild.
+          if(dirty)seaMotion.breakwaters(keeps,shores,plots);
+          if(barricades.sync(st,districts.groups,plots,positions))dirty=true;
+          if(recruiting?.sync(st))dirty=true;
+          if(buildingWork.sync(st))dirty=true;
           if(!paletteKey)streams=GloryRivers.visible(r.channels,r,bridges,positions);
           if(newPalette||palette!==paletteKey){paint(st,mode);paletteKey=palette;dirty=true;}
-          wildfire.sites(st);
+          wildfire.sites(st,barricades.embers);
           priorState=st;oldMode=mode;
         }
         if(upgrades.sync(time))dirty=true;
         if(cityFlags.sync(st,time,skip,motions))dirty=true;
-        if(garrison.sync(st,time,motions,combat,deaths,selected,tour,skip,training))dirty=true;
+        if(garrison.sync(st,time,motions,combat,deaths,selected,tour,skip,training,visibleRect))dirty=true;
         if(garrisonImpact.sync(time))dirty=true;
+        woods.begin(time,selected);
         const afloat=new Set();
         for(const u of st.units){
           if(u.category==='fort'||u.layer==='air')continue;
@@ -848,7 +1245,7 @@ window.GloryTerrain=(()=>{
           // Keep the last firing bearing until the wreck is fully submerged.
           if(deaths?.has(u.id)&&priorYaw!=null)continue;
           const facing=motion?p.facing:facings.get(u.id)??(u.facing===0?-1:1);
-          let yaw=facing<0?Math.PI+.39:-.39,x=p.x,z=p.y,scale=1;
+          let yaw=facing<0?Math.PI+.39:-.39,x=p.x,z=p.y,scale=woods.scaleUnit(u.id,'sea',motion);
           let sideSign=facing<0?-1:1;
           if(sailing){
             // Keep the same hull and rig orientation through a turn. Changing
@@ -870,7 +1267,12 @@ window.GloryTerrain=(()=>{
             const a=dock.angle+(reverse?Math.PI:0)-yaw;
             yaw+=Math.atan2(Math.sin(a),Math.cos(a))*k;
             // Keep the rigging furled while inspecting the moored hull.
-            scale-=k*(1-garrison.show(u.id))*(1-Math.min(.81,34/ship.userData.waterline.length));
+            scale-=k*(1-garrison.show(u.id))*(scale-Math.min(.81,34/ship.userData.waterline.length));
+          }
+          if(!motion){
+            const pose={scale};
+            garrison.alignPose(u.id,pose);
+            scale=pose.scale;
           }
           if(moored&&priorSide)sideSign=priorSide;
           const mirror=sideSign*scale;
@@ -888,16 +1290,22 @@ window.GloryTerrain=(()=>{
         if(training.sync(st,time,motions,combat,deaths,tour||skip))dirty=true;
         if(workDetail.sync(st,time,skip))dirty=true;
         const garrisons=new Map();
-        woods.begin(time,selected);
         const riding=cavalry.sync(st,motions,facings,time,combat,deaths,garrisons,training);
         const driving=armor.sync(st,motions,facings,time,combat,deaths,garrisons,training);
         if(fieldDrill.update(st,time,motions,infantry.models,r.altitude))dirty=true;
         const marching=infantry.sync(st,motions,facings,time,combat,deaths,garrisons,fieldDrill.posts,training);
-        const firing=batteries.sync(st,motions,facings,time,combat,deaths,garrisons,training);
-        if(woods.sync(garrisons))dirty=true;
+        if(powder.sync(time,combat,tour||skip))dirty=true;
+        const firing=batteries.sync(st,motions,facings,time,combat,deaths,garrisons,training,tour||skip);
+        if(woods.sync(garrisons,garrison.lane))dirty=true;
+        if(woods.hospitals(st,{plots,keeps,fleets,groups:districts.groups},motions,combat,deaths,skip))dirty=true;
         if(marchDust(st,motions,time,skip||tour))dirty=true;
         const shooting=broadside.sync(time,combat,deaths,motions);
-        const dying=loss.sync(time,deaths,formations);
+        const dying=loss.sync(time,deaths,formations,tour||skip);
+        if(corps?.sync(st,motions,time,combat,deaths,selected,training))dirty=true;
+        if(gateDetail.sync(st,tour||skip))dirty=true;
+        if(streetSkirmish.sync(time,tour||skip))dirty=true;
+        if(breach.sync(time))dirty=true;
+        if(garrison.illuminate(motions,corps))dirty=true;
         return dying||shooting||firing||riding||marching||driving||dirty;
       }
       let animatedSites=false;
@@ -907,6 +1315,9 @@ window.GloryTerrain=(()=>{
         const redraw=animatedSites;animatedSites=cityFlags.animate(rect,time,near);
         animatedSites=woods.animate(rect,time,animate)||woods.moving||animatedSites;
         if(!redraw&&!animate)return animatedSites;
+        if(animate)for(const wheel of wheels)if(visible(wheel.position)){
+          wheel.rotation.x=-time*.00047;animatedSites=true;
+        }
         for(const [id,plot] of plots){
           if(!plot.details)continue;
           const show=animate&&visible(plot.origin)&&!plot.weight&&!upgrades.has(id);
@@ -918,6 +1329,7 @@ window.GloryTerrain=(()=>{
           if(!visible(model.position))continue;
           model.children[1].userData.flutter?.(time*.001,0);animatedSites=true;
         }
+        if(animate&&corps?.animate(visible,time))animatedSites=true;
         if(animate)for(const model of batteries.models.values()){
           const e=model.userData.escort;
           if(!e?.root.visible||e.weight!==1||e.actors[0].walk)continue;
@@ -928,15 +1340,17 @@ window.GloryTerrain=(()=>{
           const d=model.userData;
           if(d.guard!==1||d.onGate||!d.colours?.root.visible||d.impact)continue;
           if(!visible(model.position))continue;
-          d.colours.update({time:time*.001,cover:garrison.cover(id)});animatedSites=true;
+          const cover=garrison.cover(id);
+          if(!cover)infantry.patrol(d,time);
+          d.colours.update({time:time*.001,cover});animatedSites=true;
         }
         return animatedSites||redraw;
       }
-      const animations=[wildfire,workDetail,fortWork,training,shipPick,garrison,garrisonImpact,
+      const animations=[loss,powder,wildfire,workDetail,gateDetail,streetSkirmish,breach,fortWork,training,shipPick,garrison,garrisonImpact,
         batteries,cavalry,infantry,armor,fieldDrill,upgrades,broadside];
       function clearPresentation(){
-        training.clear();fortWork.clear();wildfire.clear();
-        garrison.clear();cityFlags.reset();garrisonImpact.clear();
+        batteries.clear();powder.clear();training.clear();fortWork.clear();wildfire.clear();loss.clear();
+        breach.clear();barricades.open(null);gateDetail.clear();garrison.clear();cityFlags.reset();garrisonImpact.clear();
       }
       const formations=[fleets,keeps,infantry.models,cavalry.models,armor.models,batteries.models];
       // Inspection hides only the unit meshes. Keep the original full-size site.
@@ -964,30 +1378,40 @@ window.GloryTerrain=(()=>{
         }
       }
       let lastLight='';
-      function illuminate(x,y,span){
+      function illuminate(x,y,span,rect){
         if(!wide)return false;
         const scale=Math.min(3.32*sample,Math.max(.66,Math.ceil(span/256)*256/1010));
         const ax=Math.round(x/192)*192,ay=Math.round(y/192)*192;
-        const key=[ax,ay,scale].join('/');
+        // Fit the directional shadow camera to the projected viewport.
+        // The old diagonal square covered distant towns and whole armies
+        // each time one soldier moved. Keep the light and its shadow map
+        // resolution unchanged. The extra margin covers the snapped centre
+        // and the displacement of towers and peaks above the board plane.
+        const distance=1010*scale,flat=Math.hypot(920,317);
+        const east=rect.width/2+96,south=rect.height/2+96;
+        const spanX=(317*east+920*south)/flat;
+        const spanY=(920*east+317*south)/flat*820/Math.hypot(flat,820)+64;
+        const limit=d=>Math.min(distance,Math.max(384,Math.ceil(d/64)*64));
+        const right=limit(spanX),top=limit(spanY);
+        const key=[ax,ay,scale,right,top].join('/');
         if(lastLight===key)return false;
         lastLight=key;
         sun.position.set(ax-920*scale,820*scale,ay+317*scale);
         sun.target.position.set(ax,0,ay);
-        const distance=1010*scale;
-        Object.assign(sun.shadow.camera,{left:-distance,right:distance,top:distance,bottom:-distance,far:2750*scale});
+        Object.assign(sun.shadow.camera,{left:-right,right,top,bottom:-top,far:2750*scale});
         sun.shadow.camera.updateProjectionMatrix();return true;
       }
       function working(cell,id){
         return workDetail.has(cell)||fortWork.pose(id)?.kind==='build';
       }
       function release(){
-        fortWork.clear();wildfire.dispose();workDetail.clear();seaMotion.dispose();
-        training.clear();cityFlags.clear();upgrades.clear();garrison.clear();garrisonImpact.clear();broadside.clear();loss.sync(0,null,[]);
+        batteries.clear();fortWork.clear();buildingWork.clear();wildfire.dispose();workDetail.clear();seaMotion.dispose();
+        training.clear();cityFlags.clear();upgrades.clear();breach.clear();gateDetail.clear();garrison.clear();garrisonImpact.clear();broadside.clear();loss.clear();
         sun.shadow.dispose();discard(scene);scene.clear();
       }
-      return {scenario:s.scenario,scene,camera,sync,clearPresentation,
-        get moving(){return animatedSites||animations.some(animation=>animation.moving);},
-        training,seaMotion,wildfire,fortWork,workDetail,working,get shipsMoving(){return shipPick.moving;},animateSites,get animatedSites(){return animatedSites;},renderTowns,garrison,cityFlags,garrisonImpact,plot:i=>plots.get(i),court:i=>plots.get(i)?.yard,illuminate,release,batteries,cavalry,infantry,armor,fieldDrill,upgrades,keeps,loss,broadside,get streams(){return streams;},altitude:r.altitude,active:r.active,positions,fleets,landmarks,defenses,bearings,bridges,routeHeight,projection};
+      return {scenario:s.scenario,scene,camera,inkSurface,shores,sync,corps,clearPresentation,get ensembles(){return districts.groups;},
+        get moving(){return animatedSites||woods.moving||animations.some(animation=>animation.moving);},
+        training,seaMotion,wildfire,fortWork,workDetail,working,buildingSite:i=>buildingWork.sites.has(i),get shipsMoving(){return shipPick.moving;},animateSites,get animatedSites(){return animatedSites;},clipGround,renderTowns,garrison,streetSkirmish,breach,barricades,cityFlags,garrisonImpact,plot:i=>plots.get(i),court:i=>plots.get(i)?.yard,illuminate,release,batteries,cavalry,infantry,armor,fieldDrill,upgrades,keeps,loss,broadside,get streams(){return streams;},altitude:r.altitude,active:r.active,positions,fleets,landmarks,defenses,bridges,routeHeight,projection};
     }
     return create(state,tiles);
   }

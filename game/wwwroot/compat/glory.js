@@ -173,8 +173,8 @@ window.Glory3D = (() => {
     return (_c = (_b = (_a2 = board.batteries.models.get(id)) != null ? _a2 : board.cavalry.models.get(id)) != null ? _b : board.infantry.models.get(id)) != null ? _c : board.armor.models.get(id);
   };
   function combatPoint(u) {
-    var _a2;
-    const model2 = (_a2 = formation(u.id)) != null ? _a2 : board.fleets.get(u.id);
+    var _a2, _b;
+    const model2 = (_b = (_a2 = formation(u.id)) != null ? _a2 : board.fleets.get(u.id)) != null ? _b : board.keeps.get(u.id);
     if (!model2) return B.unitPoint(state, u);
     return { x: model2.position.x, y: model2.position.z };
   }
@@ -182,7 +182,7 @@ window.Glory3D = (() => {
     var _a2, _b, _c, _d;
     if ((u == null ? void 0 : u.layer) === "air") return project(p);
     const sea = u && ((_b = state.cells[(_a2 = p.cell) != null ? _a2 : u.cell]) == null ? void 0 : _b.sea);
-    const gun = formation(u == null ? void 0 : u.id);
+    const gun = (u == null ? void 0 : u.category) === "fort" ? board.keeps.get(u.id) : formation(u == null ? void 0 : u.id);
     if (gun) {
       const { x: x2, y: h2, z } = gun.position;
       return project({ ...p, x: x2, y: z, depth: (x2 * sn + z * cs) * rise + h2 * foreshorten }, h2);
@@ -233,6 +233,7 @@ window.Glory3D = (() => {
     document.documentElement.classList.add("has-glory");
   }
   function release() {
+    playerOrders.skip();
     stopTurn();
     tour = null;
     ctl.clean = false;
@@ -280,6 +281,7 @@ window.Glory3D = (() => {
     wasOn = on;
   }
   function fallback(error) {
+    playerOrders.skip();
     fault = error.message || String(error);
     console.error("Glory 3D:", error);
     visibility(false);
@@ -289,14 +291,14 @@ window.Glory3D = (() => {
   let streaming = false;
   const stillWater = matchMedia("(prefers-reduced-motion: reduce)");
   function drawField(w, h, dpr, time, d, rect) {
-    var _a2, _b;
+    var _a2, _b, _c;
     const { camera, scene } = board;
     const density = Math.min(dpr, 1.6, Math.sqrt(34e5 / (w * h)));
     const key = [w, h, density, view.x, view.y, view.zoom, ctl.yaw, ctl.pitch].join(",");
     const unitsChanged = bareTowns !== (!!tour && !tour.units);
     const picked = (_b = (_a2 = battlefield.pendingSelection) == null ? void 0 : _a2.unit) != null ? _b : battlefield.selection && !battlefield.selection.groundOnly ? battlefield.selected : null;
     const changed = board.sync(
-      state,
+      battlefield.state,
       tour ? "scenery" : mapViews.mode,
       motions,
       facings,
@@ -306,15 +308,17 @@ window.Glory3D = (() => {
       picked == null ? void 0 : picked.id,
       !!tour,
       aiRunning && skipAi,
-      picked ? selectedAt : 0
+      picked ? selectedAt : 0,
+      rect
     );
     const ambient = !stillWater.matches && !(conquestEditor == null ? void 0 : conquestEditor.simulating) && !(aiRunning && skipAi);
     const animated = board.animateSites(rect, time, !!tour || view.zoom >= 3.3, !stillWater.matches);
     const waves = board.seaMotion.update(rect, time, view.zoom, ambient, requestRender);
     const labor = board.fortWork.animate(rect, time, ambient && view.zoom >= 0.67, requestRender);
     const fire = board.wildfire.update(rect, time, ambient);
-    if (key !== previous || changed || unitsChanged || animated || waves || labor || fire) {
-      if (board.illuminate(view.x, view.y, 0.53 * Math.hypot(w, h / foreshorten) / view.zoom + 165) || changed || unitsChanged)
+    const ink = (_c = window.CorpsMove) == null ? void 0 : _c.footprints(battlefield, board, !!tour);
+    if (key !== previous || changed || unitsChanged || animated || waves || labor || fire || ink) {
+      if (board.illuminate(view.x, view.y, 0.53 * Math.hypot(w, h / foreshorten) / view.zoom + 165, rect) || changed || unitsChanged)
         renderer.shadowMap.needsUpdate = true;
       camera.left = -w / 2 / view.zoom;
       camera.right = -camera.left;
@@ -329,8 +333,10 @@ window.Glory3D = (() => {
       camera.updateProjectionMatrix();
       if (layer.width !== Math.round(w * density) || layer.height !== Math.round(h * density))
         renderer.setSize(Math.round(w * density), Math.round(h * density), false);
+      board.clipGround(rect, rise / foreshorten);
       bareTowns = !!tour && !tour.units;
       if (bareTowns) board.renderTowns(renderer);
+      else if (board.corps) board.corps.render(renderer, camera);
       else renderer.render(scene, camera);
       previous = key;
     }
@@ -370,7 +376,8 @@ window.Glory3D = (() => {
     b.grid();
     if (!ctl.clean) b.objectives();
     if (!b.pendingSelection && b.selection) {
-      for (const [list, fill, edge] of [[b.selection.range, "#78e9c453", "#d5ffe4"], [b.selection.targets, "#f5382b5a", "#ff8969"]]) {
+      const moves = b.corpsMarch ? window.CorpsMove.bands(b.corpsMarch) : [[b.selection.range, "#78e9c453", "#d5ffe4"]];
+      for (const [list, fill, edge] of [...moves, [b.selection.targets, "#f5382b5a", "#ff8969"]]) {
         for (const i of list || []) {
           if (i === b.selection.cell || !((_a2 = state.cells[i]) == null ? void 0 : _a2.active)) continue;
           const p = point(i);
@@ -396,8 +403,9 @@ window.Glory3D = (() => {
     d.scale(size, size);
     d.translate(-p.x, -p.y);
   }
-  function marker(d, p, u) {
+  function marker(d, p, u, badge = false) {
     const compact = u && !motions.has(u.id) ? board.garrison.compact(u.id) : 0;
+    if (badge && compact && board.buildingSite(u.cell)) d.translate(-12 * compact, -2 * compact);
     around(d, p, clamp(foreshorten + 0.035, 0.64, 0.86) * (1 - 0.26 * compact));
   }
   function figure(d, p, u) {
@@ -421,7 +429,7 @@ window.Glory3D = (() => {
     return t == null ? 1 : 1 - 0.9 * clamp(Math.min(t, 1 - t) * 9, 0, 1);
   }
   function markers(b) {
-    var _a2, _b;
+    var _a2, _b, _c;
     const d = b.draw;
     for (const { unit: u, p } of b.visibleUnitMarkers) {
       d.save();
@@ -437,16 +445,16 @@ window.Glory3D = (() => {
       const anchor = gun ? { x: p.x - 11 * gun.scale.x - 21 * compact, y: p.y - 6 * gun.scale.x + 3 * compact } : p;
       const local = state.cells[u.cell], roof = local.owner === u.owner && board.cityFlags.has(u.cell);
       const center = roof && B.point(u.cell, state.width);
-      if (!roof || motions.has(u.id) || gun && Math.hypot(gun.position.x - center.x, gun.position.z - center.y) > 42)
+      if (!((_a2 = board.corps) == null ? void 0 : _a2.has(u.id)) && (!roof || motions.has(u.id) || gun && Math.hypot(gun.position.x - center.x, gun.position.z - center.y) > 42))
         b.flag(WatchFoot.flagCode(faction), anchor, B.flagAnimated(u, state), faction.flagImage);
       d.restore();
     }
     for (const { unit: u, p } of b.visibleUnitMarkers) {
-      if (!u.commanderImage || ((_a2 = board.cityFlags.get(u.cell)) == null ? void 0 : _a2.previous)) continue;
+      if (!u.commanderImage || ((_b = board.cityFlags.get(u.cell)) == null ? void 0 : _b.previous)) continue;
       const gun = formation(u.id);
       const badge = (gun ? 0.76 : 0.82) * (1 - 0.24 * board.garrison.compact(u.id));
       let x = p.x;
-      const y = p.y - 11 - (gun ? 14 * gun.scale.x : 0), roof = (_b = board.cityFlags.get(u.cell)) == null ? void 0 : _b.plot;
+      const y = p.y - 11 - (gun ? 14 * gun.scale.x : 0), roof = (_c = board.cityFlags.get(u.cell)) == null ? void 0 : _c.plot;
       if (roof) {
         const { mast, origin } = roof;
         const tip = project({ x: origin.x + mast.x + (mast.x < 0 ? -4 : 4), y: origin.z + mast.z - 0.48 }, origin.y + mast.y + 6);
@@ -485,7 +493,7 @@ window.Glory3D = (() => {
       const actor = deployed && position(p, u);
       const ahead = actor ? clamp((actor.y - pt.y) / 9, 0, 1) * deployed : 0;
       const shift = ahead ? clamp((pt.x - actor.x) / 13, -1, 1) * 18 * ahead : 0;
-      const x = pt.x + shift, y = pt.y + (u ? 21 : 17);
+      const x = pt.x + shift, y = pt.y + (board.buildingSite(cell2) ? 28 : u ? 21 : 17);
       const opacity = (1 - ahead * (1 - Math.abs(shift) / 18)) * labelWeight(u == null ? void 0 : u.id, cell2);
       const size = clamp(13 / zoom, 8, 16);
       d.font = "bold " + size + 'px Georgia, "Times New Roman", serif';
@@ -501,10 +509,11 @@ window.Glory3D = (() => {
     d.restore();
   }
   function paint(b) {
-    var _a2, _b, _c;
+    var _a2, _b, _c, _d;
     const d = b.draw;
     drawField(viewport.w, viewport.h, viewport.dpr, b.time, d, b.visibleRect);
     if (tour) return;
+    (_a2 = window.CorpsFog) == null ? void 0 : _a2.draw(d, b.state);
     onGrid(d, () => groundMarks(b));
     b.supplyRoute();
     b.units();
@@ -512,7 +521,7 @@ window.Glory3D = (() => {
       b.unitMarkers();
       titles(b);
     }
-    if (((_c = (_b = (_a2 = b.selection) == null ? void 0 : _a2.supply) == null ? void 0 : _b.routes) == null ? void 0 : _c.length) && !b.pendingSelection)
+    if (((_d = (_c = (_b = b.selection) == null ? void 0 : _b.supply) == null ? void 0 : _c.routes) == null ? void 0 : _d.length) && !b.pendingSelection)
       GlorySupply.pins(b, b.supplyLines, board, project);
     onGrid(d, () => {
       b.highlights();
@@ -597,7 +606,7 @@ window.Glory3D = (() => {
       battlefield.glory = api;
       battlefield.frame({
         draw: d,
-        state,
+        state: playerOrders.view(state),
         map: manifest.maps[state.map],
         visibleRect: rect,
         zoom: view.zoom,
@@ -638,15 +647,79 @@ window.Glory3D = (() => {
     }
   }
   const workNames = { city: "城镇", industry: "工厂", stable: "马场", farmland: "农田", port: "港口" };
+  function openDrills(source = "drills.html") {
+    if (document.getElementById("drill-viewer")) return;
+    const viewer = document.createElement("dialog");
+    viewer.id = "drill-viewer";
+    viewer.setAttribute("aria-label", "演练观摩");
+    const title = document.title, address = location.href, focused = document.activeElement, visible = appVisible;
+    const frame2 = document.createElement("iframe");
+    frame2.title = "演练观摩";
+    frame2.src = new URL(source, location.href).href;
+    function showAddress(url) {
+      const flagView = new URL(url).pathname.endsWith("/flags.html");
+      viewer.classList.toggle("flags", flagView);
+      document.title = frame2.title = flagView ? "换旗演示 · 演练观摩" : "演练观摩 · 平衡版 3D";
+      viewer.setAttribute("aria-label", frame2.title);
+      popout.href = url;
+      if (location.href !== url) history.replaceState(history.state, "", url);
+    }
+    const actions = document.createElement("div");
+    const back = document.createElement("button"), popout = document.createElement("a");
+    back.type = "button";
+    back.title = "退出演练观摩 · Esc";
+    back.setAttribute("aria-label", tour ? "返回近景" : "返回菜单");
+    back.onclick = () => viewer.close();
+    popout.target = "_blank";
+    popout.rel = "noopener";
+    popout.setAttribute("aria-label", "独立打开");
+    popout.title = "在新标签页打开当前演练";
+    frame2.onload = () => {
+      if (!viewer.open) return;
+      const preview = frame2.contentWindow;
+      const sync = () => {
+        if (viewer.open && preview.location.origin === location.origin) showAddress(preview.location.href);
+      };
+      preview.addEventListener("drillchange", sync);
+      sync();
+      preview.addEventListener("flagdrill", (e) => {
+        if (!tour) return;
+        const cell2 = tour.cells[tour.index], site = e.detail;
+        if (site.special ? site.special === board.landmarks.get(cell2) : site.cell === cell2 && site.level === state.cells[cell2].buildingLevel) {
+          site.url = GloryFlagLink.link(state, board, cell2);
+        }
+      });
+      preview.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !e.defaultPrevented) {
+          e.preventDefault();
+          viewer.close();
+        }
+      });
+      preview.focus();
+    };
+    actions.append(back, popout);
+    viewer.append(frame2, actions);
+    viewer.onkeydown = (e) => e.stopPropagation();
+    viewer.onclose = () => {
+      viewer.remove();
+      document.title = title;
+      history.replaceState(history.state, "", address);
+      if (visible) window.ew4SetAppVisible(true);
+      focused == null ? void 0 : focused.focus({ preventScroll: true });
+    };
+    document.body.appendChild(viewer);
+    viewer.showModal();
+    showAddress(frame2.src);
+    if (visible) window.ew4SetAppVisible(false);
+  }
   function training() {
-    var _a2;
+    var _a2, _b;
     const cell2 = tour.cells[tour.index], c = state.cells[cell2], capital = board.landmarks.get(cell2);
     const q = new URLSearchParams();
     if (c.buildingKind === "farmland" || c.buildingKind === "port") {
       q.set("site", c.buildingKind);
       q.set("level", Math.min(3, 1 + Number(c.buildingLevel || 1)));
-      window.open("garrison.html?" + q + "#upgrade", "_blank", "noopener");
-      return;
+      return openDrills("drills.html?" + q + "#upgrade");
     }
     const garrison = state.units.find((u) => u.cell === cell2 && !u.constructionTurns && u.layer !== "air");
     if ((garrison == null ? void 0 : garrison.category) === "artillery") q.set("branch", "gun");
@@ -654,16 +727,18 @@ window.Glory3D = (() => {
     if (capital) q.set("site", capital.slice(8, -4));
     else {
       const nations = { fra: "fr", gbr: "gb", pru: "pu", rus: "ru", spa: "es", koi: "it", aus: "au", ned: "common", tur: "tk", hre: "au", pie: "it", nap: "it", swe: "pu", den: "gb", por: "es", pol: "pu", mar: "tk", alg: "tk", tun: "tk" };
+      const region = (_a2 = board.plot(cell2)) == null ? void 0 : _a2.region;
+      if (region) q.set("region", region);
       q.set("kind", c.buildingKind);
       q.set("level", c.buildingLevel);
       q.set("cell", cell2);
       q.set("name", c.name || "");
-      q.set("home", nations[(_a2 = c.owner) == null ? void 0 : _a2.split(".").at(-1)] || "fr");
+      q.set("home", nations[(_b = c.owner) == null ? void 0 : _b.split(".").at(-1)] || "fr");
     }
-    window.open("garrison.html?" + q + "#garrison", "_blank", "noopener");
+    openDrills("drills.html?" + q + "#garrison");
   }
   function refresh() {
-    var _a2;
+    var _a2, _b;
     if (!panel) return;
     panel.dataset.flat = String(!enabled());
     const paris = panel.querySelector('[data-g="paris"]');
@@ -678,7 +753,7 @@ window.Glory3D = (() => {
     panel.querySelector("[data-g=flags]").hidden = !tour || !board.cityFlags.has(tour.cells[tour.index]);
     if (tour) {
       const c = state.cells[tour.cells[tour.index]], title = c.name || workNames[c.buildingKind];
-      drill.title = c.buildingKind === "farmland" || c.buildingKind === "port" ? "在新标签页查看建筑升级演练" : "在新标签页查看据点驻防与交战演练";
+      drill.title = c.buildingKind === "farmland" || c.buildingKind === "port" ? "观摩建筑升级" : "观摩据点驻防与城防交战";
       city.dataset.text = names[title.toUpperCase()] || ((_a2 = GloryAsia.find(title)) == null ? void 0 : _a2.zh) || title;
       city.setAttribute("aria-label", city.dataset.text);
       city.title = title;
@@ -694,12 +769,22 @@ window.Glory3D = (() => {
     const mode2 = panel.querySelector('[data-g="mode"]');
     mode2.dataset.text = enabled() ? "2D" : "3D";
     mode2.title = enabled() ? "切换为原版平面视图" : "切换为立体沙盘";
-    panel.querySelector('[data-g="tilt"]').dataset.text = ctl.pitch === 0 ? "俯视" : 90 - ctl.pitch + "°";
+    showElevation();
     panel.querySelector(".g-north").style.transform = "rotate(" + ctl.yaw + "deg)";
     mode2.setAttribute("aria-label", mode2.title);
+    (_b = window.CorpsHex) == null ? void 0 : _b.orient(active() ? ctl.yaw : 0);
     requestRender();
   }
-  const rotates = (k) => k === "left" || k === "right";
+  const vertical = (k) => k === "up" || k === "down";
+  const rotates = (k) => k === "left" || k === "right" || vertical(k);
+  const bearing = (k) => vertical(k) ? ctl.pitch : ctl.yaw;
+  const direction = (k) => k === "left" || k === "up" ? -1 : 1;
+  const limitPitch = (angle) => clamp(angle, 0, 80);
+  function showElevation() {
+    const badge = panel.querySelector("[data-g=tilt]");
+    const text = Math.round(90 - ctl.pitch) + "°";
+    if (badge.dataset.text !== text) badge.dataset.text = text;
+  }
   let turn = null;
   function stopTurn() {
     var _a2;
@@ -708,34 +793,46 @@ window.Glory3D = (() => {
     (_a2 = turn.button) == null ? void 0 : _a2.classList.remove("turning");
     turn = null;
   }
-  function turnTo(angle) {
+  function turnTo(key, angle) {
+    var _a2;
+    if (vertical(key)) {
+      const next = limitPitch(angle);
+      if (ctl.pitch === next) return;
+      ctl.pitch = next;
+      axes();
+      showElevation();
+      requestRender();
+      return;
+    }
     ctl.yaw = (angle % 360 + 360) % 360;
     axes();
+    (_a2 = window.CorpsHex) == null ? void 0 : _a2.orient(ctl.yaw);
     panel.querySelector(".g-north").style.transform = "rotate(" + ctl.yaw + "deg)";
     requestRender();
   }
   const canTurn = () => active() && !panel.hidden && !$("play").hidden && $("pause").hidden && $("settings").hidden && $("detail-modal").hidden;
   function tapTurn(key, remain = 0) {
-    const from = ctl.yaw, angle = (key === "left" ? -15 : 15) + remain;
+    const from = bearing(key), step = direction(key) * (vertical(key) ? 5 : 15) + remain;
+    const angle = vertical(key) ? limitPitch(from + step) - from : step;
+    if (!angle) return;
     if (!canTurn()) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return turnTo(from + angle);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return turnTo(key, from + angle);
     const start2 = performance.now(), duration = 215;
     turn = { key, remain: angle };
     function tick(time) {
       if (!canTurn()) return stopTurn();
       const t = clamp((time - start2) / duration, 0, 1), travel = angle * t * t * (3 - 2 * t);
       turn.remain = angle - travel;
-      turnTo(from + travel);
+      turnTo(key, from + travel);
       if (t < 1) turn.frame = requestAnimationFrame(tick);
       else stopTurn();
     }
     turn.frame = requestAnimationFrame(tick);
   }
   function beginTurn(key, button, id) {
-    var _a2;
-    const remain = (_a2 = turn == null ? void 0 : turn.remain) != null ? _a2 : 0;
+    const remain = turn && vertical(turn.key) === vertical(key) ? turn.remain : 0;
     stopTurn();
-    const start2 = performance.now() + 175, dir = key === "left" ? -1 : 1;
+    const start2 = performance.now() + 175, dir = direction(key);
     turn = { key, button, id, last: start2, remain, moved: false };
     button.classList.add("turning");
     function tick(time) {
@@ -744,8 +841,9 @@ window.Glory3D = (() => {
         const elapsed = Math.min(95, time - turn.last);
         turn.last = time;
         turn.moved = true;
-        const speed = 0.067 * clamp((time - start2) / 125, 0.22, 1);
-        turnTo(ctl.yaw + dir * speed * elapsed);
+        const speed = (vertical(key) ? 0.041 : 0.067) * clamp((time - start2) / 125, 0.22, 1);
+        turnTo(key, bearing(key) + dir * speed * elapsed);
+        if (vertical(key) && ctl.pitch === (dir < 0 ? 0 : 80)) return stopTurn();
       }
       turn.frame = requestAnimationFrame(tick);
     }
@@ -764,7 +862,8 @@ window.Glory3D = (() => {
   function visitCity(step) {
     tour.index = (tour.index + step + tour.cells.length) % tour.cells.length;
     const p = board.positions.get(tour.cells[tour.index]);
-    const zoom = step ? view.zoom : tour.units ? Math.min(innerWidth / 68, innerHeight / 59, 18) : Math.min(innerWidth / 85, innerHeight / 68, 14);
+    const london = board.landmarks.get(tour.cells[tour.index]) === "capital_gb.png";
+    const zoom = step ? view.zoom : london ? Math.min(innerWidth / 103, innerHeight / 78, 14) : tour.units ? Math.min(innerWidth / 68, innerHeight / 59, 18) : Math.min(innerWidth / 85, innerHeight / 68, 14);
     view.x = p.x;
     view.y = p.y;
     cityPivot(-1);
@@ -776,12 +875,14 @@ window.Glory3D = (() => {
     stopTurn();
     if (!isGlory() || fault) return;
     if (tour && k === "flags") {
-      return GloryFlagLink.open(state, board, tour.cells[tour.index]);
+      const link = GloryFlagLink.link(state, board, tour.cells[tour.index]);
+      if (link) openDrills(link);
+      return;
     }
     if (tour && k === "training") return training();
     if (k === "paris" || k === "cities") {
       if (tour) return leaveTour();
-      if (!active() || !board || aiRunning || busy || state.dialogue) return;
+      if (!active() || !board || aiRunning || busy || state.dialogue || playerOrders.size) return;
       const pick = k === "cities" ? editing() ? conquestEditor.cell : (_a2 = selection == null ? void 0 : selection.cell) != null ? _a2 : selected == null ? void 0 : selected.cell : null;
       const kind = (_b = state.cells[pick]) == null ? void 0 : _b.buildingKind;
       const minor = workNames[kind] && !board.landmarks.has(pick);
@@ -797,8 +898,9 @@ window.Glory3D = (() => {
       const yard = state.cells[pick] && !state.cells[pick].installationKind && board.court(pick);
       const occupied = (!!yard || kind === "port" || kind === "farmland") && state.units.some((u) => u.cell === pick && !u.constructionTurns && (formation(u.id) || board.fleets.has(u.id)));
       tour = { ...view, yaw: ctl.yaw, pitch: ctl.pitch, revision: state.revision, cells, index: Math.max(0, index), units: occupied };
-      ctl.pitch = occupied ? 25 : 54;
-      ctl.yaw = occupied && yard ? (yard.horse.angle * 180 / Math.PI + 347) % 360 : 351;
+      const london = board.landmarks.get(tour.cells[tour.index]) === "capital_gb.png";
+      ctl.pitch = london ? 43 : occupied ? 25 : 54;
+      ctl.yaw = occupied && yard && !london ? (yard.horse.angle * 180 / Math.PI + 347) % 360 : 351;
       axes();
       return visitCity(0);
     }
@@ -812,11 +914,12 @@ window.Glory3D = (() => {
       leaveTour();
     }
     if (k === "mode") {
+      playerOrders.skip();
       if (editing()) ctl.editor = !ctl.editor;
       else ctl.enabled = !ctl.enabled;
       visibility(active());
       clampView();
-    } else if (rotates(k)) ctl.yaw = (ctl.yaw + (k === "left" ? 345 : 15)) % 360;
+    } else if (rotates(k)) return turnTo(k, bearing(k) + direction(k) * (vertical(k) ? 5 : 15));
     else if (k === "tilt") ctl.pitch = (_c = { 0: 43, 43: 54, 54: 25, 25: 0 }[ctl.pitch]) != null ? _c : 43;
     else if (k === "navy") {
       const index = fleet();
@@ -840,7 +943,7 @@ window.Glory3D = (() => {
     panel.id = "glory-controls";
     panel.hidden = true;
     panel.setAttribute("aria-label", "沙盘视角");
-    panel.innerHTML = '<button data-g="left" title="向左旋转 · 长按连续旋转 · Q" aria-label="向左旋转">↶</button><button data-g="reset" title="回到初始视角 · R" aria-label="回到初始视角"><svg class="g-north" width="26" height="26" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" stroke="currentColor" fill="none"/><path d="M15 3 10 19 15 16 20 19Z" fill="#f0d498"/><path d="M15 27 11 18 15 20 19 18Z" fill="#b46549"/></svg></button><button data-g="right" title="向右旋转 · 长按连续旋转 · E" aria-label="向右旋转">↷</button><button data-g="tilt" title="调整俯角 · T" aria-label="调整俯角"></button><button data-g="prev" hidden title="上一个据点" aria-label="上一个据点">‹</button><span class="g-city" aria-live="polite" hidden></span><button data-g="next" hidden title="下一个据点" aria-label="下一个据点">›</button><button data-g="flags" hidden title="在新标签页回放据点换旗">换旗</button><button data-g="training" hidden title="在新标签页查看据点驻防与交战演练">演练</button><button data-g="paris" title="查看所选据点 · P 浏览名城">近景</button><button data-g="navy" title="定位所选舰艇、己方舰队或港口">舰队</button><button data-g="overview" title="缩放至全图 · F">全图</button><button data-g="detail" title="隐藏或显示旗帜、标记与地名 · H">标记</button><button data-g="mode" title="切换视图"></button>';
+    panel.innerHTML = '<button data-g="left" title="向左旋转 · 长按连续旋转 · Q" aria-label="向左旋转">↶</button><button data-g="reset" title="回到初始视角 · R" aria-label="回到初始视角"><svg class="g-north" width="26" height="26" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" stroke="currentColor" fill="none"/><path d="M15 3 10 19 15 16 20 19Z" fill="#f0d498"/><path d="M15 27 11 18 15 20 19 18Z" fill="#b46549"/></svg></button><button data-g="right" title="向右旋转 · 长按连续旋转 · E" aria-label="向右旋转">↷</button><button data-g="up" title="升高视角 · 长按连续调节 · W" aria-label="升高视角">▲</button><button data-g="tilt" title="切换预设俯角 · T" aria-label="切换预设俯角"></button><button data-g="down" title="降低视角 · 长按连续调节 · S" aria-label="降低视角">▼</button><button data-g="prev" hidden title="上一个据点" aria-label="上一个据点">‹</button><span class="g-city" aria-live="polite" hidden></span><button data-g="next" hidden title="下一个据点" aria-label="下一个据点">›</button><button data-g="flags" hidden title="观摩当前据点的换旗过程">换旗演示</button><button data-g="training" hidden title="打开演练观摩">演练观摩</button><button data-g="paris" title="查看所选据点 · P 浏览名城">近景</button><button data-g="navy" title="定位所选舰艇、己方舰队或港口">舰队</button><button data-g="overview" title="缩放至全图 · F">全图</button><button data-g="detail" title="隐藏或显示旗帜、标记与地名 · H">标记</button><button data-g="mode" title="切换视图"></button>';
     for (const button of panel.querySelectorAll("button")) {
       if (button.dataset.g === "reset") continue;
       button.dataset.text = button.textContent;
@@ -886,7 +989,7 @@ window.Glory3D = (() => {
         command(e.key === "ArrowLeft" ? "prev" : "next");
         return;
       }
-      const key = { q: "left", e: "right", p: "paris", r: "reset", t: "tilt", f: "overview", h: "detail", v: "mode" }[e.key.toLowerCase()];
+      const key = { q: "left", e: "right", w: "up", s: "down", p: "paris", r: "reset", t: "tilt", f: "overview", h: "detail", v: "mode" }[e.key.toLowerCase()];
       if (key && (active() || key === "mode")) {
         e.preventDefault();
         if (!rotates(key)) command(key);
@@ -934,6 +1037,12 @@ window.Glory3D = (() => {
   }
   function ready() {
     makePanel();
+    const drills = document.createElement("button");
+    drills.id = "drills-open";
+    drills.className = "native-command blue";
+    drills.textContent = "演练观摩";
+    drills.onclick = () => openDrills();
+    $("main-menu").appendChild(drills);
     if (!demo) return;
     function entry(id, text, target) {
       const button = document.createElement("button");
@@ -954,7 +1063,8 @@ window.Glory3D = (() => {
     const tilt = (m.y - 4) * rise / foreshorten;
     return { x: m.x - sn * tilt, y: m.z - cs * tilt, rot: -yaw * 180 / Math.PI };
   }
-  function salvo(id, q) {
+  function salvo(id, q, charge, assault, guardCover) {
+    var _a2, _b;
     if (!active()) return;
     const column = board == null ? void 0 : board.armor.models.get(id);
     if (column) return (i) => {
@@ -966,7 +1076,9 @@ window.Glory3D = (() => {
     const ranks = board == null ? void 0 : board.infantry.models.get(id);
     if (ranks) {
       const emit = (i) => {
+        if (assault) i = assault.cover[i];
         const m = GloryInfantry.muzzle(ranks, i);
+        if (m === null) return false;
         if (!m) return;
         return muzzlePoint(m, ranks.rotation.y + (ranks.userData.squad.actors[i].facing || 0));
       };
@@ -976,12 +1088,13 @@ window.Glory3D = (() => {
     const squad = board == null ? void 0 : board.cavalry.models.get(id);
     if ((squad == null ? void 0 : squad.name) === "guards_cavalry") {
       const emit = (i) => {
-        const horse = squad.children[i], rider = horse == null ? void 0 : horse.userData.rider;
+        var _a3, _b2, _c, _d;
+        const horse = squad.children[(_c = (_b2 = guardCover == null ? void 0 : guardCover.index) != null ? _b2 : (_a3 = charge == null ? void 0 : charge.marksmen) == null ? void 0 : _a3[i]) != null ? _c : i], rider = horse == null ? void 0 : horse.userData.rider;
         if (!(rider == null ? void 0 : rider.userData.muzzle)) return;
         const m = rider.localToWorld(rider.userData.muzzle.clone());
-        return muzzlePoint(m, squad.rotation.y + horse.rotation.y);
+        return muzzlePoint(m, guardCover ? -Math.atan2(q.y - m.z, q.x - m.x) : squad.rotation.y + horse.rotation.y + (((_d = charge == null ? void 0 : charge.marksmen) == null ? void 0 : _d.length) ? 0.05 : 0));
       };
-      emit.soldiers = squad.userData.slots.length;
+      emit.soldiers = (_b = (_a2 = charge == null ? void 0 : charge.marksmen) == null ? void 0 : _a2.length) != null ? _b : squad.userData.slots.length;
       return emit;
     }
     const gun = board == null ? void 0 : board.batteries.models.get(id);

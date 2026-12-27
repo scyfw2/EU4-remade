@@ -44,18 +44,18 @@ function path(points){
   // Allocate a timetable before the first frame so a column leaving a narrow
   // street also works in reverse. Nearer posts move out first. The following
   // file waits until its path is clear, instead of passing through that file.
-  function schedule(plan,grid){
+  function schedule(plan,grid,through=false){
     const n=86,occupied=[];
     const span=Math.max(...plan.map(a=>a.path.total));
     const sep=a=>a.role==='gun'?3.2:.95;
     const ordered=plan.slice().sort((a,b)=>a.path.total-b.path.total);
     for(const a of ordered){
       const m=a.path.total,ratio=m/span;
-      const length=Math.ceil(10+ratio*51);
+      const length=Math.ceil(through?58+ratio*26:10+ratio*51);
       let best=Infinity,points;
       const vars=sep(a);
       for(let d=length-6;d<=Math.min(n,length+14);d+=4)for(let t=0;t<=n-d;t+=2){
-        let cost=(t-ratio*15)**2*.022+.025*(d-length)**2;
+        let cost=(t-(through?(1-ratio)*9:ratio*15))**2*.022+.025*(d-length)**2;
         const candidate=[];
         for(let i=0;i<=n;i++){
           const f=clamp((i-t)/d);
@@ -73,7 +73,7 @@ function path(points){
     }
     // Project the paths apart near corners. Constrain displacements by the
     // clearance field, then fair each path in time to keep footsteps smooth.
-    const space=(x,z)=>grid.clear[grid.id(x,z)]/grid.K;
+    const space=(x,z)=>grid.inside&&!grid.inside(x,z,1.2)?0:grid.clear[grid.id(x,z)]/grid.K;
     function nudge(a,p,dx,dz){
       const room=a.role==='gun'?2.5:.57;
       const [x,z]=p;
@@ -200,6 +200,9 @@ function positions({kind,nation,town,grid:g,plan,branch,compact}){
   const big=branch==='gun'?g.field(exit,2.05):null;
   for(const actor of plan){
     const {i,role}=actor,gun=role==='gun';
+    // The London file passes below the two tower arches. Carry its street
+    // scale through the portals, then dress out normally beyond the quay.
+    if(nation==='gb'&&!gun)actor.courtScale=.53;
     const assembly=muster(i,role);
     // Protect barrels and wheels by selecting an unobstructed frontage.
     let home,route;
@@ -263,8 +266,8 @@ function frame(actor,{branch,raw,gathering,exitAngle,direction,returning,reverse
   }
   const openScale=gun?.92:horse?.96:flag?1.2:1.08;
   const depth=pt[0]*Math.sin(exitAngle)+pt[1]*Math.cos(exitAngle);
-  const scale=legacy?(gun||horse?1.84:2.26):!actor.courtScale||!gathering?openScale:
-    mix(actor.courtScale,openScale,ease((depth-20)/9));
+  const scale=legacy?(gun||horse?1.84:2.26):actor.streetScale??(!actor.courtScale||!gathering?openScale:
+    mix(actor.courtScale,openScale,ease((depth-20)/9)));
   return {pt,backing,face,scale};
 }
 
@@ -305,7 +308,7 @@ function streetModel(plot){
     local[i+1]=world[i+1]/scale;
     local[i+2]=(sn*world[i]+cs*world[i+2])/scale;
   }
-  return {userData:{site:{posts}},traverse(visit){
+  return {userData:{site:{posts},thames:plot.river?.thames},traverse(visit){
     visit({isMesh:true,geometry:{attributes:{position:{array:local}}}});
   }};
 }
@@ -322,22 +325,21 @@ function sampler(table){
   };
 }
 
+const clearance=a=>a.role==='gun'?1.88:a.role==='horse'?1.24:.6;
 // The isolated study has a dry plinth. On the real coast the same street
 // can face water. Keep the posts and order, but find a dry exit and schedule
 // each actor independently across the actual street grid.
-function coast(plan,g,route,dry,frontage,radius){
+function coast(plan,g,route,dry,frontage,radius,station,replan){
   const base=route.clock;
   const fits=(clock,d=0)=>[-frontage,0,frontage].every(w=>dry(...polar(clock,radius-d,w)));
-  if(fits(base)&&plan.every(a=>dry(...a.muster)))return route;
-  const x=g.x,z=g.z;
+  if(!replan&&fits(base)&&plan.every(a=>dry(...a.muster)&&station(...a.home)))return route;
   for(let i=0;i<g.clear.length;i++){
-    if(g.clear[i]&&!dry(x(i),z(i)))g.clear[i]=0;
+    if(g.clear[i]&&!dry(g.x(i),g.z(i)))g.clear[i]=0;
   }
   const lanes=plan.map(a=>{
     const [p,q]=a.muster;
     return [p*Math.sin(base)+q*Math.cos(base),p*Math.cos(base)-q*Math.sin(base)];
   });
-  const clearance=a=>a.role==='gun'?1.88:a.role==='horse'?1.24:.6;
   let clock,targets,inset;
   // On an island shorten the last steps only if the whole frontage fits.
   search:for(const pull of [0,2,4,6,8])for(let j=0;j<48;j++){
@@ -348,14 +350,36 @@ function coast(plan,g,route,dry,frontage,radius){
     clock=candidate;targets=ends;inset=pull;break search;
   }
   if(clock===undefined)return null;
-  const busy=[];
+  return guide(plan,g,targets,clock,inset,station);
+}
+
+// On the Thames approach, move in single file under the two towers.
+// Everywhere else reserve room for both wheels where the battery waits.
+function fileRoom(grid,actor,station){
+  if(grid.thames)return Math.min(.66,clearance(actor));
+  return !station&&actor.role==='gun'?1.24:clearance(actor);
+}
+function guide(plan,g,targets,clock,inset,station){
+  const busy=[],{x,z}=g;
   for(const [i,a] of plan.entries()){
-    const end=targets[i],room=clearance(a),flow=g.field(g.id(...end),room);
-    const spot=g.nearest(...a.home,room,j=>Number.isFinite(flow.dist[j])&&
+    const end=targets[i],room=fileRoom(g,a,station),flow=g.field(g.id(...end),room);
+    const spot=g.nearest(...a.home,room,j=>Number.isFinite(flow.dist[j])&&(!station||station(x(j),z(j)))&&
       busy.every(([k,r])=>Math.hypot(x(j)-x(k),z(j)-z(k))>=room+r+.42));
     if(spot===undefined)return null;
+    // The original post can sit in a tighter space than the whole file.
+    // Roll the gun out along a clear approach before joining the main lane.
+    let lead=[];
+    if(!station&&distance(a.home,[x(spot),z(spot)])>1.8){
+      if(room<1)return null;
+      const home=g.id(...a.home);
+      if(!g.clear[home])return null;
+      const approach=g.field(spot,.62);
+      if(!(approach.dist[home]<g.K*22))return null;
+      lead=g.trace(home,approach,.62).slice(0,-1).map(j=>[x(j),z(j)]);
+    }
     busy.push([spot,room]);
     const via=g.trace(spot,flow,room).map(j=>[x(j),z(j)]);
+    if(!station)via.unshift(a.home,...lead);
     a.home=via[0];a.muster=end;a.backtrack=0;
     a.path=path([...via,end]);
   }
@@ -363,7 +387,7 @@ function coast(plan,g,route,dry,frontage,radius){
   return {clock,inset,duration:clamp(Math.max(...plan.map(a=>a.path.total))/6.35+.6,3,7.5)};
 }
 
-function forPlot(plot,branch,count,height){
+function forPlot(plot,branch,count,height,inside){
   if(!plot?.columnSite)return null;
   const code=plot.streets,nation=entries[code]?code:null,kind=nation?'capital':code;
   if(!nation&&!['city','industry','stable'].includes(code))return null;
@@ -373,18 +397,220 @@ function forPlot(plot,branch,count,height){
   const roles=horse?['officer','flag',...Array(count-2).fill('horse')]:
     ['flag','officer',...Array(count).fill(battery?'gun':'soldier')];
   const plan=roles.map((role,i)=>({role,i}));
-  const town=streetModel(plot),grid=WatchStreets(town,code,1.5);
+  const town=streetModel(plot),water=plot.program?.waterTown,grid=WatchStreets(town,code,1.5,water);
   let route;
   try{route=create({branch,kind,nation,town,grid,plan,compact:true});}
   catch(e){if(e instanceof BlockedLane)return null;throw e;}
   const cs=Math.cos(angle),sn=Math.sin(angle);
-  const dry=(x,z)=>height(origin.x+scale*(cs*x+sn*z),origin.z+scale*(cs*z-sn*x))>=2.8;
+  const banks=plot.river?[plot.river,...(plot.river.more||[])]:[];
+  const dry=(x,z)=>{
+    const u=scale*(cs*x+sn*z),v=scale*(cs*z-sn*x);
+    // Form ranks on the city side, clear of houses across the bridge.
+    for(const b of banks)if(!b.native&&u*b.nx+v*b.nz>b.d-b.width/2-.75)return false;
+    return water?.crossing?.(x,z)||(code==='gb'&&grid.surface(x,z)>.1)||height(origin.x+u,origin.z+v)>=2.8;
+  };
   const reach=horse?31.35:battery?31.4:30.5;
-  route=coast(plan,grid,route,dry,horse?7:5,reach);
+  // A large model may put the traditional sentry posts outside its own hex.
+  // London's column begins north of the first ramp. No sentry already
+  // on the deck can substitute for a unit emerging from the city.
+  const station=(x,z)=>(code!=='gb'||z<GloryThames.bridgeZ-GloryThames.edge-GloryThames.ramp)&&
+    (!inside||inside(origin.x+scale*(cs*x+sn*z),origin.z+scale*(cs*z-sn*x)));
+  // A canal's posts are set back from the quay. The standard market
+  // fan would put its horses in the canal or in the bathhouse.
+  if(water)for(const a of plan){
+    a.home=posts[a.i];a.courtScale=horse||a.role==='gun'?.68:.82;
+  }
+  const approach=code==='gb';
+  if(approach){
+    const file=southwark(branch,plan.length);
+    for(const [j,{i}] of file.entries()){
+      const a=plan[i];
+      a.home=[GloryThames.bridgeX,3.21-j*(horse?3.68:battery?4.19:1.98)];
+      a.homeYaw=0;a.courtScale=horse||a.role==='gun'?.65:.53;
+    }
+  }
+  route=coast(plan,grid,route,dry,horse?7:5,reach,station,!!water||approach);
   if(!route)return null;
+  return bake(plot,branch,height,route,(reach-(route.inset||0))*scale,grid,plan);
+}
+
+// Form two ranks on a narrow apron instead of squeezing all the files
+// into one another. Coordinates are measured in the building's own frame.
+function rank(branch,count,narrow){
+  if(branch==='gun')return [[-4,-.64],[4,-.64],[0,0]];
+  if(branch==='horse')return Array.from({length:count},(_,i)=>{
+    const lane=i%2?1:-1;
+    if(!narrow)return [lane*((count-1)*.5-Math.floor(i/2))*3.38,0];
+    return [i===2&&count===3?0:lane*1.62,i<2?1.91:-2.19];
+  });
+  const front=narrow?Math.ceil(count/2):count-2,back=count-front;
+  // Place the colour party on the wings of the second rank.
+  return Array.from({length:count},(_,i)=>{
+    const j=i-2,row=j>=0&&j<front;
+    const index=row?j:i===0?0:i===1?back-1:j-front+1;
+    return [(index-((row?front:back)-1)/2)*2.24,row?1.13:-1.13];
+  });
+}
+// Front rank first, far end before near end. Flags and officers dress
+// on the flanks behind them without crossing an already occupied rank.
+function southwark(branch,n){
+  const [x,z]=GloryThames.stand;
+  const file=rank(branch,n,true).map(([w,d],i)=>{
+    const front=branch==='gun'?false:d>0;
+    const u=w*(branch==='horse'?1.03:.87),v=d*(branch==='horse'?.72:.85);
+    return {i,front,end:[x+.898*u+.44*v,z-.44*u+.898*v]};
+  });
+  return file.sort((a,b)=>b.front-a.front||a.end[0]-b.end[0]);
+}
+function crossThames(plot,branch,height,grid,spots,area){
+  const {bridgeX,bridgeZ,edge,ramp,turn,stand}=GloryThames;
+  const file=southwark(branch,spots.length),clock=Math.atan2(...stand);
+  const paths=file.map(({i,end,front})=>{
+    const a=spots[i],via=[a.home,[bridgeX,bridgeZ-edge-ramp],...turn];
+    // Keep the column on a single centreline between the towers. The
+    // two ranks diverge only beyond the lanterns at the south landing.
+    if(end[0]<9)via.push([10.84,branch==='gun'?17.72:front?18.28:16.96]);
+    via.push(end);
+    return {a,via,length:path(via).total};
+  });
+  const span=Math.max(...paths.map(p=>p.length));
+  for(const {a,via,length} of paths){
+    timedRoute(a,via,0,length/span,0);
+    if(a.track.some(([x,z])=>!area.inside(x,z,1)||!grid.clear[grid.id(x,z)]))return;
+  }
+  const route={clock,duration:clamp(span/5.8+.85,5,7.5)};
+  return bake(plot,branch,height,route,Math.hypot(...stand)*plot.columnSite.scale,grid,spots);
+}
+function departure(plot,column,survey){
+  const {angle,scale}=plot.columnSite,o=plot.origin,c=Math.cos(angle),s=Math.sin(angle);
+  const area=survey(angle,scale),water=plot.program?.waterTown;
+  const grid=WatchStreets(streetModel(plot),plot.streets,1.5,water?{
+    extent:area.extent,crossing:water.crossing,blocked:(x,z,bridge)=>water.blocked(x,z)||area.blocked(x,z,bridge)
+  }:area);
+  const spots=column.plan.map(({i,role})=>{
+    const a=column.sample(i,0);
+    const dx=(a.x-o.x)/scale,dz=(a.z-o.z)/scale;
+    return {i,role,home:[dx*c-dz*s,dx*s+dz*c],homeYaw:a.yaw-angle+PI/2,streetScale:a.scale/scale};
+  });
+  return {grid,area,spots};
+}
+function muster(plot,branch,height,column,survey){
+  const {angle,scale}=plot.columnSite;
+  const {grid,area,spots}=departure(plot,column,survey);
+  // A sub-cell separation nudge can cross the outer line even while
+  // its nearest street sample is still on land. Test the exact coordinates.
+  grid.inside=area.inside;
+  if(grid.thames){
+    const crossing=crossThames(plot,branch,height,grid,spots,area);
+    if(crossing)return {...crossing,cell:area.cell};
+  }
+  const broad=rank(branch,spots.length,false),narrow=rank(branch,spots.length,true);
+  const options=[];
+  for(const option of area.choices(grid)){
+    const clock=PI/2-option.a-angle;
+    for(const [line,fan,penalty] of [[broad,1,0],[narrow,1,1.9],[narrow,.87,6],[narrow,.72,11]]){
+      const targets=line.map(([w,d])=>polar(clock,option.radius/scale+d*fan,w*fan));
+      if(targets.some((p,i)=>!area.inside(...p,1.45)||grid.clear[grid.id(...p)]<fileRoom(grid,spots[i])*grid.K))continue;
+      options.push({option,clock,targets,score:option.score+penalty});
+      break;
+    }
+  }
+  for(const {option,clock,targets} of options.sort((a,b)=>a.score-b.score)){
+    const plan=spots.map(a=>({...a}));
+    const route=guide(plan,grid,targets,clock,0);
+    if(route)return {...bake(plot,branch,height,route,option.radius,grid,plan),cell:option.cell};
+  }
+}
+
+// On split riverbanks the best looking clearing can be cut off from
+// the street. For a second survey only, flood from the actual home file.
+function reachable(plot,column,survey){
+  const {angle,scale}=plot.columnSite,o=plot.origin,c=Math.cos(angle),s=Math.sin(angle);
+  const {grid:g,spots}=departure(plot,column,survey);
+  const start=g.nearest(...spots[0].home,.57);
+  if(start==null)return ()=>false;
+  const {dist}=g.field(start,.57);
+  return (x,z)=>{
+    const u=((x-o.x)*c-(z-o.z)*s)/scale,v=((x-o.x)*s+(z-o.z)*c)/scale;
+    return Math.hypot(u,v)*g.K<g.N/2-1&&Number.isFinite(dist[g.id(u,v)]);
+  };
+}
+// One unbroken timetable per man, all the way from his post to a spot
+// in the clearing. The flag and officer use the same streets as the file.
+// The reverse samples bring each man home along his own route.
+function march(plot,height,column,survey,{end,face}){
+  const {angle,scale}=plot.columnSite,o=plot.origin,c=Math.cos(angle),s=Math.sin(angle);
+  const {grid:g,area,spots}=departure(plot,column,survey);
+  g.inside=area.inside;
+  const x=((end.x-o.x)*c-(end.z-o.z)*s)/scale,z=((end.x-o.x)*s+(end.z-o.z)*c)/scale;
+  const clock=PI/2+face-angle;
+  const toPoint=j=>[g.x(j),g.z(j)];
+  const dest=g.nearest(x,z,.7);
+  if(dest==null)return;
+  const flow=g.field(dest,.57),lanes=rank('foot',spots.length,true);
+  for(const [i,a] of spots.entries()){
+    const start=g.nearest(...a.home,.57,j=>Number.isFinite(flow.dist[j]));
+    if(start==null||distance(toPoint(start),a.home)*scale>2)return;
+    const [w,d]=lanes[i],offset=polar(clock,d,w);
+    const via=g.trace(start,flow,.57).map(toPoint);
+    const target=[x+offset[0],z+offset[1]];
+    if(!area.inside(...target,1.2))return;
+    // Turn off the common path only where the space to dress is open.
+    const prev=via.at(-2);
+    if(prev&&distance(prev,via.at(-1))>6){
+      const k=5/distance(prev,via.at(-1));
+      via[via.length-1]=[mix(x,prev[0],k),mix(z,prev[1],k)];
+    }
+    a.path=path([a.home,...via,target]);
+  }
+  schedule(spots,g,true);
+  const duration=clamp(Math.max(...spots.map(a=>a.path.total))*scale/13+1,3.15,5.7);
+  return bake(plot,'foot',height,{clock,duration},Math.hypot(x,z)*scale,g,spots,end);
+}
+
+// Reserve places for the full-size figures while the street clearance map
+// is available. Keep the feet on the apron, including the narrow quay at
+// Southwark. Only the final coordinates survive the route calculation.
+function frontage(plot,branch,grid,height,table,gate){
+  const {angle,scale}=plot.columnSite,o=plot.origin,c=Math.cos(angle),s=Math.sin(angle);
+  const horse=branch==='horse',gap=horse?8.6:6.6,room=horse?2.1:1.35;
+  const places=table.map(row=>row.at(-1));
+  const start=horse?0:1; // The colour bearer fades as the field formation appears.
+  for(let i=start;i<places.length;i++){
+    const a=places[i],dx=a.x-o.x,dz=a.z-o.z;
+    const u=(dx*c-dz*s)/scale,v=(dx*s+dz*c)/scale;
+    const spread=horse?1.8:2.35;
+    const gx=gate.x+(a.x-gate.x)*spread,gz=gate.z+(a.z-gate.z)*spread;
+    let best=Infinity,point=a;
+    for(let j=0;j<grid.clear.length;j++){
+      if(!grid.clear[j])continue;
+      const p=grid.x(j),q=grid.z(j);
+      if(Math.abs(p-u)*scale>10||Math.abs(q-v)*scale>10||!grid.inside(p,q,1))continue;
+      if(grid.thames&&q<GloryThames.southGate+.2)continue;
+      const x=o.x+scale*(p*c+q*s),z=o.z+scale*(q*c-p*s);
+      let cost=(x-gx)**2+(z-gz)**2+10*Math.max(0,room-grid.clear[j]*scale/grid.K)**2;
+      if(cost>=best)continue;
+      for(let k=start;k<places.length;k++)if(k!==i){
+        const b=places[k],d=Math.hypot(x-b.x,z-b.z);
+        cost+=(k<i?14:2)*Math.max(0,gap-d)**2;
+      }
+      if(cost>=best)continue;
+      // Let a file fan out only where it can do so without crossing a wall.
+      const n=Math.ceil(Math.hypot(p-u,q-v)*grid.K*1.5);
+      let clear=true;
+      for(let k=1;k<n;k++)if(!grid.clear[grid.id(mix(u,p,k/n),mix(v,q,k/n))]){clear=false;break;}
+      if(!clear)continue;
+      best=cost;point={x,z,y:Math.max(height(x,z),o.y+grid.surface(p,q)*scale)};
+    }
+    places[i]=point;
+  }
+  return places;
+}
+function bake(plot,branch,height,route,radius,grid,plan,end){
+  const {angle,scale}=plot.columnSite,origin=plot.origin,cs=Math.cos(angle),sn=Math.sin(angle);
+  const nation=entries[plot.streets],horse=branch==='horse';
   const {duration,clock:exitAngle}=route,clock=exitAngle+angle;
-  const radius=(reach-(route.inset||0))*scale;
-  const gate={x:origin.x+Math.sin(clock)*radius,z:origin.z+Math.cos(clock)*radius};
+  const gate=end??{x:origin.x+Math.sin(clock)*radius,z:origin.z+Math.cos(clock)*radius};
   const ticks=96,dt=duration/ticks;
   const table=plan.map(actor=>{
     const poses=[];
@@ -417,8 +643,9 @@ function forPlot(plot,branch,count,height){
     poses[ticks].walk=0;
     return poses;
   });
-  return {duration,clock,a:PI/2-clock,radius,gate,plan:roles.map((role,i)=>({role,i})),sample:sampler(table)};
+  const line=!end&&grid.inside&&branch!=='gun'?frontage(plot,branch,grid,height,table,gate):null;
+  return {duration,clock,a:PI/2-clock,radius,gate,line,plan:plan.map(({role,i})=>({role,i})),sample:sampler(table)};
 }
 
-return {create,access,path,frame,forPlot};
+return {create,access,path,frame,forPlot,muster,march,reachable};
 })();

@@ -246,7 +246,7 @@ async function showMain(immediate=false) {
   mapViews.close();
   diplomacyUi.reset();
   if(sessionTransition)return;
-  sessionTransition=true;
+  sessionTransition=true;playerOrders.skip();
   cancelBattlePreload();
   const wasBusy=busy&&!aiRunning;
   try {
@@ -623,7 +623,220 @@ function battleLibraries(next,center){
   const nearby=unit=>{const p=Ew4Battlefield.point(unit.cell,next.width);return involved.has(unit.id)||Math.abs(p.x-camera.x)<=width/camera.zoom/2+512&&Math.abs(p.y-camera.y)<=height/camera.zoom/2+512;};
   return [...new Set([...next.units,...(state?.units||[])].filter(nearby).flatMap(u=>{const p=visualProfile(u,next);return p?(effects?.profileLibraries(p)||[p.library]):[];}).filter(Boolean))];
 }
-async function installState(next, center = false, move = null, measurement = null) {
+// The server owns the turn. Only the presentation of committed orders can overlap.
+// Jobs never install a snapshot and never clear another order's animation maps.
+const playerOrders=(()=>{
+  const active=new Set(),supported=new Set(['move','attack','train','upgrade','installation','building','recruit']);
+  const limits={orders:3,battles:2};
+  const battles=()=>[...active].filter(job=>job.combat&&!job.settled).length;
+  // A reload can outlive its order. Remember the clip, never its unit ID:
+  // a subsequent counter-shot on that unit has a new owner.
+  const reloads=new WeakSet(),waiting=new Set();
+  let cached;
+  function release(){
+    cached=null;
+    for(const wake of waiting)wake();
+    waiting.clear();
+    requestRender();
+  }
+  function view(current){
+    if(!active.size||!current)return current;
+    if(cached?.source===current&&cached.units===current.units)return cached.display;
+    // Keep defeated models until their last frame, without making them selectable
+    // or giving the next delta an obsolete unit list.
+    const actors=new Map();
+    for(const j of active)if(j.combat)
+      for(const u of j.actors)actors.set(u.id,u);
+    if(!actors.size)return current;
+    const units=current.units.map(u=>{
+      const original=actors.get(u.id);actors.delete(u.id);
+      return original||u;
+    });
+    units.push(...actors.values());
+    const display={...current,units};
+    cached={source:current,units:current.units,display};
+    return display;
+  }
+  function locked(id,cell){
+    for(const j of active)if(j.ids.has(id)||j.cells.has(cell))return true;
+    return false;
+  }
+  function blocked(op,extra){
+    if(!active.size||!supported.has(op))return false;
+    const id=extra.unit??selected?.id;
+    return locked(id,extra.cell)||locked(extra.target,null);
+  }
+  function plan(before,next,order,entries){
+    if(!order||!supported.has(order.op)||!before||!Glory3D.active()||!Glory3D.scene||
+      aiRunning||skipAi||sessionTransition||conquestEditor?.active||tutorial||entries?.length||
+      next.phase!=='Active'||next.activeFaction!==next.playerFaction||next.activeFaction!==before.activeFaction||
+      next.round!==before.round||next.dialogue||next.story||next.scenarioPopup||next.orderReaction||
+      next.revision<=before.revision||next.suppliedUnit||battleDialogues.length)return;
+    const combat=next.combat,moves=next.movements||[],recruited=next.recruited||[];
+    if(combat){
+      if(order.op!=='attack'||moves.length||combat.movements?.length||
+        next.notices?.some(n=>n.kind==='battle.kill_dialogue'||n.kind==='battle.kill_context'&&
+          catalog.commanderDialogues?.[before.units.find(u=>u.id===n.subject)?.commanderDefinitionId]?.killRules?.length))return;
+    }else if(order.op==='attack')return;
+    if(order.op==='move'&&(!moves.length||moves.some(m=>m.instant||m.path.length<2)))return;
+    if(moves.length&&order.op!=='move')return;
+    const ids=new Set(),cells=new Set(),gone=new Set(),actors=[];
+    if(order.unit!=null)ids.add(order.unit);
+    if(order.cell!=null)cells.add(order.cell);
+    if(combat)for(const id of [combat.attacker,combat.defender,combat.splashTarget])if(id!=null)ids.add(id);
+    for(const move of moves){
+      ids.add(move.unit);
+      for(const i of move.path)cells.add(i);
+    }
+    for(const id of recruited)ids.add(id);
+    for(const n of next.notices||[]){
+      if(n.kind==='unit.trained'||n.kind==='installation.built'||n.kind==='building.constructed')ids.add(n.subject);
+      if(n.kind==='building.upgraded')cells.add(Number(n.subject));
+    }
+    const alive=new Set(next.units.map(u=>u.id));
+    for(const u of before.units){
+      if(ids.has(u.id)){
+        cells.add(u.cell);
+        if(combat)actors.push(u);
+      }
+      if(!alive.has(u.id)){
+        if(combat&&ids.has(u.id))gone.add(u.id);
+        else if(next.notices?.some(n=>n.kind==='unit.destroyed'&&n.subject===u.id))return;
+      }
+    }
+    for(const u of next.units)if(ids.has(u.id))cells.add(u.cell);
+    if(combat&&(!actors.some(u=>u.id===combat.attacker)||!actors.some(u=>u.id===combat.defender)))return;
+    if(!ids.size&&!cells.size)return;
+    const timers=new Set();
+    const j={ids,cells,gone,actors,combat,moves,recruited,
+      sleep(ms){
+        if(j.cancelled)return Promise.resolve();
+        return new Promise(resolve=>{
+          const finish=()=>{clearTimeout(timer);timers.delete(finish);resolve();};
+          const timer=setTimeout(finish,Math.max(0,ms));timers.add(finish);
+        });
+      },
+      cancel(){j.cancelled=true;for(const finish of timers)finish();}
+    };
+    return j;
+  }
+  function intersects(a,b){
+    for(const id of a.ids)if(b.ids.has(id))return true;
+    for(const i of a.cells)if(b.cells.has(i))return true;
+    return false;
+  }
+  async function wait(job){
+    // Paths and splash victims are known only after the RPC. Recheck on
+    // each partial release, even if a casualty is still falling elsewhere.
+    while(active.size&&(!job||active.size>=limits.orders||job.combat&&battles()>=limits.battles||
+          [...active].some(other=>intersects(other,job))))
+      await new Promise(wake=>waiting.add(wake));
+  }
+  async function fight(j,before,measurement){
+    try{await playCombat(j.combat,j.gone,measurement,j,before);}
+    finally{if(!j.cancelled)Glory3D.scene?.garrison.finish(j.combat);}
+    if(j.cancelled)return;
+    // Both hits (including counterfire) and any shared melee have resolved.
+    // Hand the remaining clips to the battlefield clock without reserving
+    // either principal, their cells, or a combat slot for the reload.
+    for(const u of j.actors){
+      const clip=combatMotions.get(u.id);
+      if(clip)reloads.add(clip);
+    }
+    if(!j.gone.size)return;
+    for(const id of j.gone){
+      const c=j.combat,source=id===c.attacker?c.defender:c.attacker;
+      beginDeath(id,j.actors.find(u=>u.id===source),undefined,before);
+    }
+    // Only falling models still need the old snapshot. Several layers can
+    // occupy one cell, so rebuild its lock from the remaining casualties.
+    j.settled=true;
+    j.ids=j.gone;
+    function retainCasualties(){
+      j.actors=j.actors.filter(u=>j.gone.has(u.id));
+      j.cells=new Set(j.actors.map(u=>u.cell));
+      release();
+    }
+    retainCasualties();
+    await Promise.all(j.actors.map(async u=>{
+      const d=deaths.get(u.id),left=d.started+d.duration-performance.now();
+      if(left>0)await j.sleep(left);
+      if(j.cancelled)return;
+      if(deaths.get(u.id)===d)deaths.delete(u.id);
+      j.gone.delete(u.id);
+      if(j.gone.size)retainCasualties();
+    }));
+  }
+  async function until(j,pending,bound){
+    const deadline=performance.now()+bound;
+    while(!j.cancelled&&!document.hidden&&appVisible&&performance.now()<deadline&&pending()){
+      requestRender();await j.sleep(32);
+    }
+  }
+  async function animate(j,before,next,measurement,construction){
+    if(j.combat)return fight(j,before,measurement);
+    const board=Glory3D.scene;
+    let travel=0;
+    const paths=j.moves.map(m=>motions.get(m.unit)).filter(Boolean);
+    const arrival=j.recruited.some(id=>arrivals.has(id))?Ew4Battlefield.recruitDuration(Ew4Battlefield.recruitSpeed(settings.speed,false)):0;
+    for(const m of paths)travel=Math.max(travel,(m.path.length-1)*m.stepMs);
+    const duration=Math.max(travel,arrival,construction);
+    if(duration>0)await j.sleep(duration);
+    if(j.cancelled)return;
+    if(paths.length)await until(j,()=>paths.some(m=>m.pending||m.frameTime==null||
+      m.frameTime-m.started<(m.path.length-1)*m.stepMs),travel+1700);
+    if(!board||j.cancelled)return;
+    await until(j,()=>{
+      for(const id of j.ids)if(board.training.has(id))return true;
+      for(const cell of j.cells)if(board.upgrades.has(cell))return true;
+      return false;
+    },9700);
+  }
+  function start(j,before,next,measurement,construction,keepUnit,keepCell,move){
+    const stamp=selectionRequest;
+    active.add(j);cached=null;
+    // Interrupt an old pose only on actors involved in this new order.
+    for(const id of j.ids)if(reloads.has(combatMotions.get(id)))combatMotions.delete(id);
+    animate(j,before,next,measurement,construction).catch(error=>{
+      console.error('3D animation',error);
+    }).finally(()=>{
+      if(j.cancelled)return;
+      for(const m of j.moves)motions.delete(m.unit);
+      for(const id of j.recruited)arrivals.delete(id);
+      for(const id of j.gone)deaths.delete(id);
+      active.delete(j);
+      if(move?.measurement)movementDiagnostics.mark(move.measurement,'arrived');
+      release();
+      // Never let a late arrival take focus from a later tap or order.
+      if(busy||sessionTransition||state!==next||stamp!==selectionRequest||pendingSelection||
+         selection||!$('pause').hidden||!$('detail-modal').hidden||$('play').hidden)return;
+      const unit=keepUnit&&next.units.find(u=>u.id===keepUnit);
+      const cell=unit?.cell??(keepUnit?null:keepCell);
+      if(cell!=null&&!locked(unit?.id,cell))selectCell(cell,true,false,unit?.id).catch(()=>{});
+    });
+    requestRender();
+  }
+  function skip(){
+    let pending=active.size>0;
+    for(const [id,clip] of combatMotions)if(reloads.has(clip)){
+      combatMotions.delete(id);pending=true;
+    }
+    if(!pending)return;
+    for(const j of active){
+      j.cancel();
+      for(const id of j.ids){
+        motions.delete(id);combatMotions.delete(id);deaths.delete(id);arrivals.delete(id);
+      }
+    }
+    active.clear();
+    const board=Glory3D.scene;
+    board?.clearPresentation();board?.upgrades.clear();board?.fieldDrill.clear();
+    effects?.clear();damageNumbers?.clear();release();
+  }
+  return {view,locked,blocked,plan,wait,start,skip,get size(){return active.size;},get battles(){return battles();}};
+})();
+
+async function installState(next, center = false, move = null, measurement = null, parallelMarch = false, order = null, outside = false) {
   if(center)storyPlayer.reset();
   if(center)diplomacyUi.reset();
   skillTargeting.close();
@@ -635,6 +848,11 @@ async function installState(next, center = false, move = null, measurement = nul
   center=center||!!(state&&(state.map!==next.map||state.scenario!==next.scenario||state.width!==next.width||state.height!==next.height||state.playerFaction!==next.playerFaction));
   if(center){Glory3D.release();effects?.clear();damageNumbers?.clear();facings.clear();deaths.clear();combatMotions.clear();battlefield.releaseScene();sceneResources.begin();libraryLoads.clear();ctx?.resetScene?.();battlefield.resetMotions();battleDialogues.length=0;unitNavigation.reset();}
   const keepUnit=center?null:selected?.id,keepCell=center?null:selection?.cell;
+  if(!center&&order&&(move||next.movements?.length||next.combat?.movements?.length)){
+    selectionRequest++;pendingSelection=selection=selected=undefined;
+    $('selection').hidden=true;resetSelectionActions();refreshSelectionControls();requestRender();
+  }
+  if(next.dialogue&&!next.story&&!next.scenarioPopup)prepareDialogue(next);
   const simpleMove=move&&!center&&next.phase==='Active'&&next.activeFaction===state.activeFaction
     &&!next.combat&&!next.dialogue&&!next.story&&!next.scenarioPopup&&!next.orderReaction
     &&!next.suppliedUnit&&!next.recruited?.length&&next.movements?.length===1&&next.movements[0].unit===move.unit
@@ -645,7 +863,7 @@ async function installState(next, center = false, move = null, measurement = nul
     const profile=visualProfile(next.units.find(u=>u.id===move.unit),next);
     const missing=(profile?(effects?.profileLibraries(profile)||[profile.library]):[]).filter(name=>name&&!libraries.has(name));
     if(missing.length)await Promise.all(missing.map(loadLibrary));
-  }else{
+  }else if(!outside){
     const used=battleLibraries(next,center);
     await performanceLog.stage('libraries',()=>Promise.all([...used, 'choose', 'maptext', 'anim_fire', 'anim_upgrade', 'anim_smoke'].map(loadLibrary)));
   }
@@ -653,21 +871,30 @@ async function installState(next, center = false, move = null, measurement = nul
   if(measurement)movementDiagnostics.mark(measurement,'presentationAssetsReady');
   if(center||fastSkipping())Glory3D.scene?.fieldDrill.clear();
   if(!center)focusAiAction(next);
-  if(!center&&next.combat&&!(aiRunning&&skipAi)){
+  const streetEntries=!center&&!parallelMarch&&!fastSkipping()&&Glory3D.active()&&Glory3D.scene&&
+    GloryCityEntry.find(previous,next);
+  let job=!center&&playerOrders.plan(previous,next,order,streetEntries);
+  if(playerOrders.size){
+    await playerOrders.wait(job);
+    // Mode changes may have cancelled the earlier animations while waiting.
+    if(!Glory3D.active()||!Glory3D.scene)job=null;
+  }
+  const presentedEntry=!!streetEntries?.length&&await GloryCityEntry.play(previous,next,streetEntries);
+  if(!outside&&!job&&!center&&next.combat&&!(aiRunning&&skipAi)){
     selection=undefined;$('selection').hidden=true;
     // A combined AI command must arrive at its firing position while both
     // combatants still exist in the presentation scene.
     const moves=next.combat.movements?.length?next.combat.movements:next.movements||[];
     if(moves.length){
       state={...state,units:state.units.map(u=>{const move=moves.find(m=>m.unit===u.id);return move?{...u,cell:move.path.at(-1)}:u;})};
-      await playMovements(moves);
+      if(!presentedEntry)await playMovements(moves);
       playOccupationSound(next,moves);
     }
     try{
       await playCombat(next.combat,new Set(state.units.filter(u=>!nextUnitIds.has(u.id)).map(u=>u.id)),measurement);
-    }finally{Glory3D.scene?.garrison.finish();}
+    }finally{Glory3D.scene?.garrison.finish(next.combat);}
   }
-  if(!center&&!(aiRunning&&skipAi)){
+  if(!outside&&!job&&!center&&!(aiRunning&&skipAi)){
     const destroyed=(next.notices||[]).filter(n=>n.kind==='unit.destroyed').map(n=>n.subject);
     const destroyedIds=new Set(destroyed);
     const victims=state.units.filter(u=>!nextUnitIds.has(u.id)&&(next.combat||destroyedIds.has(u.id)));
@@ -677,7 +904,7 @@ async function installState(next, center = false, move = null, measurement = nul
       beginDeath(unit.id,src&&state.units.find(u=>u.id===src));
     }await presentationDelay(Math.max(0,...victims.map(u=>{const d=deaths.get(u.id);return d.started+d.duration-performance.now();})));}
   }
-  deaths.clear();
+  if(!job)deaths.clear();
   if(!center&&!(aiRunning&&skipAi)&&state&&next.revision>state.revision){
     const units=[...next.units,...state.units],handled=new Set();
     for(const notice of next.notices||[]){
@@ -738,12 +965,12 @@ async function installState(next, center = false, move = null, measurement = nul
     await performanceLog.stage('templates',()=>battlefield.prewarm(state,map));
   }
   if(!simpleMove)refreshHud();
-  motions.clear(); arrivals.clear();
+  if(!job){if(!parallelMarch)motions.clear();arrivals.clear();}
   const navigationSource=next.navigationPending?state:null;
   const now=performance.now(), stepMs=movementStepMs(next.combat?.movements?.length?next.combat.movements:next.movements), recruitSpeed=Ew4Battlefield.recruitSpeed(settings.speed,aiRunning);
-  if (!center && !fastSkipping()) {
+  if (!outside && !center && !fastSkipping()) {
     const moves=skipAi&&next.combat?.movements?.length?next.combat.movements:next.movements||[];
-    if(!next.combat||skipAi)for(const move of moves)if(!move.instant&&move.path.length>1){combatMotions.delete(move.unit);motions.set(move.unit,{path:move.path,started:now,stepMs,pending:true});const a=point(move.path.at(-2)),b=point(move.path.at(-1));facings.set(move.unit,b.x<a.x?-1:1);if(!skipAi)playMovementSound(move);}
+    if(!presentedEntry&&(!next.combat||skipAi))for(const move of moves)if(!move.instant&&move.path.length>1){combatMotions.delete(move.unit);motions.set(move.unit,{path:move.path,started:now,stepMs,pending:true});const a=point(move.path.at(-2)),b=point(move.path.at(-1));facings.set(move.unit,b.x<a.x?-1:1);if(!skipAi)playMovementSound(move);}
     if(move?.measurement&&motions.has(move.unit)){
       const record=move.measurement;
       record.steps=motions.get(move.unit).path.length-1;
@@ -753,7 +980,7 @@ async function installState(next, center = false, move = null, measurement = nul
     if(!skipAi)for(const id of next.recruited || []){const unit=state.units.find(u=>u.id===id);if(!unit||unit.category==='fort'||!next.notices?.some(n=>n.kind==='unit.recruited'&&n.subject===id))continue;arrivals.set(id,now);const p=point(unit.cell);effects?.sound('sfx_draft.wav');effects?.effect('effect_recruit.xml',p.x,p.y,{speed:recruitSpeed});}
     const duration=Math.max(...[...motions.values()].map(m=>(m.path.length-1)*stepMs),arrivals.size?Ew4Battlefield.recruitDuration(recruitSpeed):0);
     updateAiCamera(now);
-    if(duration){
+    if(duration&&!parallelMarch&&!job){
       const settled=presentationDelay(duration);
       const unit=keepUnit&&state.units.find(u=>u.id===keepUnit);
       const restoring=unit&&moves.some(move=>move.unit===keepUnit)&&state.activeFaction===state.playerFaction&&!state.dialogue&&!state.story;
@@ -761,9 +988,14 @@ async function installState(next, center = false, move = null, measurement = nul
     }
     if(!next.combat&&!skipAi)playOccupationSound(next,moves);
   }
-  motions.clear();arrivals.clear();
+  if(!job){if(!parallelMarch)motions.clear();arrivals.clear();}
   if(!center&&!fastSkipping()&&Glory3D.active()){
-    const construction=Glory3D.scene?.fieldDrill.construct(previous,next,Math.sqrt(settings.speed));
+    const construction=Glory3D.scene?.fieldDrill.construct(previous,next,Math.sqrt(settings.speed))||0;
+    if(job){
+      playerOrders.start(job,previous,next,measurement,construction,keepUnit,keepCell,move);
+      if(navigationSource)scheduleMovementNavigation(navigationSource);
+      return;
+    }
     if(construction){requestRender();await presentationDelay(construction);}
   }
   if(move?.measurement)movementDiagnostics.mark(move.measurement,'arrived');
@@ -832,6 +1064,103 @@ function movementStepMs(moves){
   const step=Glory3D.active()?Glory3D.travelTime(moves):255;
   return step/Math.sqrt(settings.speed);
 }
+'use strict';
+// The host still resolves and delivers one command at a time. Only the
+// presentation of a plain march may outlive installation of its snapshot.
+const GloryAi=(()=>{
+  // No sound, camera pan or travel clock for a unit hidden both before
+  // and after the command. Keep an engagement if even one side was seen.
+  function observed(next){
+    if(!state.corps||!next.corps)return next;
+    const seen=new Set(state.units.map(u=>u.id));
+    for(const u of next.units)seen.add(u.id);
+    let combat=next.combat;
+    if(combat&&![combat.attacker,combat.defender,combat.splashTarget].some(id=>seen.has(id)))combat=null;
+    const movements=(next.movements||[]).filter(m=>seen.has(m.unit));
+    if(combat?.movements?.length)combat={...combat,movements:combat.movements.filter(m=>seen.has(m.unit))};
+    return {...next,combat,movements};
+  }
+  function independent(m){
+    if(m.instant||m.path.length<2||motions.has(m.unit)||motions.size>=3)return false;
+    if(!state.units.some(u=>u.id===m.unit&&u.cell===m.path[0]))return false;
+    for(const prior of motions.values()){
+      for(const cell of prior.path){
+        if(m.path.includes(cell))return false;
+        // Following the new actor must also keep its companions in shot.
+        if(settings.followAi){
+          const a=point(cell);
+          for(const i of m.path){
+            const b=point(i);
+            if((Math.hypot(a.x-b.x,a.y-b.y)+52)*view.zoom>Math.min(viewport.w,viewport.h)*.42)return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+  async function drain(){
+    if(!motions.size)return;
+    // The existing waiter accounts for late first frames, suspension and
+    // capped movement dt. Skip and stop resolve it via clearAiPresentation.
+    await presentationDelay(0);
+    motions.clear();
+    requestRender();
+  }
+  // Only omit the wait when the entire action, including every transit
+  // hex and possible return fire, lies beyond the same side of the view.
+  // A conservative padded rectangle also protects long weapons and riders.
+  function outsideView(next,plain){
+    const c=next.combat;
+    if(!plain&&!c||settings.followAi||!Glory3D.rendered||!Glory3D.active()||fastSkipping()||
+      state.activeFaction===state.playerFaction||!viewport.w||!viewport.h||pointers.size||
+      next.phase!=='Active'||next.round!==state.round||next.activeFaction!==state.activeFaction||
+      next.scenario!==state.scenario||next.map!==state.map||next.story||next.dialogue||
+      next.scenarioPopup||next.orderReaction||battleDialogues.length||next.suppliedUnit||
+      next.recruited?.length||next.notices?.some(n=>n.kind==='battle.kill_dialogue'||
+        n.kind==='battle.kill_context'||n.kind==='battle.medal_dropped'))return false;
+    const moves=c?.movements?.length?c.movements:next.movements||[];
+    if(!moves.length&&!c||moves.length&&GloryCityEntry.find(state,next,moves).length)return false;
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    function add(cell){
+      if(!Number.isInteger(cell)||!state.cells[cell]?.active)return false;
+      const p=Glory3D.screen(point(cell));
+      minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
+      minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);
+      return true;
+    }
+    if(c)for(const id of [c.attacker,c.defender,c.splashTarget]){
+      if(id==null)continue;
+      const u=state.units.find(v=>v.id===id),v=next.units.find(v=>v.id===id);
+      if(!add(u?.cell)||v&&!add(v.cell))return false;
+    }
+    for(const m of moves)if(!m.path?.length||!m.path.every(add))return false;
+    const margin=112*view.zoom+60;
+    return minX!==Infinity&&(maxX<-margin||minX>viewport.w+margin||maxY<-margin||minY>viewport.h+margin);
+  }
+  async function step(snapshot){
+    // Retire only after the renderer has shown the arrival frame. This
+    // also frees a lane while a longer route is still in progress.
+    for(const [id,m] of motions)
+      if(!m.pending&&m.frameTime-m.started>=(m.path.length-1)*m.stepMs)motions.delete(id);
+    const next=observed(snapshot),moves=next.movements||[];
+    const plain=Glory3D.active()&&!fastSkipping()&&next.phase==='Active'&&next.round===state.round&&
+      next.activeFaction===state.activeFaction&&next.scenario===state.scenario&&next.map===state.map&&
+      !next.combat&&!next.story&&!next.dialogue&&!next.scenarioPopup&&!next.orderReaction&&
+      !next.suppliedUnit&&!next.recruited?.length&&!battleDialogues.length&&
+      next.notices?.every(n=>['unit.moved','ai.unit_held','ai.strategy_goal'].includes(n.kind));
+    const quiet=plain&&!moves.length;
+    const parallel=plain&&moves.length===1&&!GloryCityEntry.find(state,next,moves).length&&independent(moves[0])&&
+      next.units.some(u=>u.id===moves[0].unit&&u.cell===moves[0].path.at(-1));
+    const continuing=(quiet||parallel)&&[...motions.keys()].every(id=>
+      next.units.some(u=>u.id===id&&u.cell===motions.get(id).path.at(-1)));
+    if(!continuing)await drain();
+    const outside=outsideView(next,plain);
+    await installState(next,false,null,null,continuing,null,outside);
+    return !quiet&&!outside;
+  }
+  return {step,drain};
+})();
+
 function clearAiPresentation(){
   Glory3D.scene?.clearPresentation();
   Glory3D.scene?.fieldDrill.clear();
@@ -847,6 +1176,11 @@ function focusAiAction(next){
 }
 function updateAiCamera(time){
   if(!followingAi())return;
+  const entry=GloryCityEntry.frame(state);
+  if(entry?.focus&&Glory3D.active()&&Glory3D.scene){
+    const q=Glory3D.combatPoint(entry.focus);
+    view.x=q.x;view.y=q.y;clampView();return;
+  }
   const motion=motions.get(aiFocus.unit),unit=state.units.find(u=>u.id===aiFocus.unit);
   const p=motion?Ew4Battlefield.pose(motion,state.width,time):point(unit?.cell??aiFocus.cell);
   view.x=p.x;view.y=p.y;clampView();
@@ -866,10 +1200,10 @@ function presentationDelay(duration){
     presentationWaiters.add(done);finishPresentation=()=>{for(const finish of [...presentationWaiters])finish();};
   });
 }
-function beginDeath(id,source,profile){
+function beginDeath(id,source,profile,snapshot=state){
   if(deaths.has(id))return;
   const speed=Math.sqrt(settings.speed),started=performance.now();
-  deaths.set(id,Glory3D.active()?GloryLoss.begin(state,id,source,profile,speed,started):{started,duration:500/speed});
+  deaths.set(id,Glory3D.active()?GloryLoss.begin(snapshot,id,source,profile,speed,started):{started,duration:500/speed});
 }
 function playMovementSound(move){const unit=state.units.find(u=>u.id===move.unit);if(unit)effects?.moveSound(visualProfile(unit),unit.category,state.cells[move.path.at(-1)]?.sea);}
 function playOccupationSound(next,moves){
@@ -881,17 +1215,22 @@ async function playMovements(moves){
   for(const move of moves)if(!move.instant&&move.path.length>1){combatMotions.delete(move.unit);motions.set(move.unit,{path:move.path,started,stepMs,pending:true});playMovementSound(move);}
   await presentationDelay(Math.max(0,...moves.filter(m=>!m.instant).map(m=>(m.path.length-1)*stepMs)));motions.clear();
 }
-async function playCombat(combat,destroyed=new Set(),measurement=null){
+async function playCombat(combat,destroyed=new Set(),measurement=null,job=null,snapshot=state){
+  const delayFor=job?job.sleep:presentationDelay;
   selection=undefined;$('selection').hidden=true;requestRender();
   // The backend has already resolved both hits. Animation timing cannot change the outcome.
   const pairs=[[combat.attacker,combat.defender,combat.damage,combat.critical,combat.attackLayer]];
-  if(combat.counterattack)pairs.push([combat.defender,combat.attacker,combat.counterDamage,combat.counterCritical,combat.counterLayer]);
+  const burstUnit=Glory3D.active()&&Glory3D.scene&&destroyed.has(combat.defender)&&
+    snapshot.units.find(u=>u.id===combat.attacker);
+  const directBurst=!!burstUnit&&GloryArmor.isCar(burstUnit)&&!snapshot.cells[burstUnit.cell].sea;
+  if(directBurst)combatMotions.delete(combat.defender);
+  if(combat.counterattack&&!directBurst)pairs.push([combat.defender,combat.attacker,combat.counterDamage,combat.counterCritical,combat.counterLayer]);
   if(aiRunning&&skipAi)return;
   const speed=Math.sqrt(settings.speed),plans=[];
   for(const [id,targetId,damage,critical,layer] of pairs){
-    const unit=state.units.find(u=>u.id===id),target=state.units.find(u=>u.id===targetId);
+    const unit=snapshot.units.find(u=>u.id===id),target=snapshot.units.find(u=>u.id===targetId);
     if(!unit||!target)continue;
-    const base=visualProfile(unit),parts=effects.parts(base,state.cells[unit.cell].sea);
+    const base=visualProfile(unit),parts=effects.parts(base,snapshot.cells[unit.cell].sea);
     const part=parts.find(p=>p.partLayer===layer)||parts.find(p=>p.partLayer==null);if(!part)continue;
     const profile=effects.attackProfile(part,layer),lib=libraries.get(profile?.library);if(!lib)continue;
     const facing=unitPoint(target).x<unitPoint(unit).x?-1:1;
@@ -903,76 +1242,117 @@ async function playCombat(combat,destroyed=new Set(),measurement=null){
   const scene3D=Glory3D.active()&&Glory3D.scene;
   if(scene3D&&!fastSkipping()){
     const attack=plans.find(p=>p.id===combat.attacker);
-    const wait=scene3D.garrison.begin(state,combat,performance.now(),speed,attack?.profile);
-    if(wait>0){requestRender();await presentationDelay(wait+24);}
+    const wait=scene3D.garrison.begin(snapshot,combat,performance.now(),speed,attack?.profile,directBurst);
+    if(wait>0){requestRender();await delayFor(wait+24);}
+    if(job?.cancelled)return;
     if(fastSkipping()){scene3D.garrison.clear();return;}
     // On a slow frame the timer can resolve just before the final step.
-    if(scene3D.garrison.pending)scene3D.sync(state,mapViews.mode,motions,facings,performance.now(),combatMotions,deaths,undefined,false,false);
+    if(scene3D.garrison.pending){
+      const pick=pendingSelection?.unit??(selection&&!selection.groundOnly?selected:null);
+      scene3D.sync(playerOrders.view(state),mapViews.mode,motions,facings,performance.now(),combatMotions,deaths,pick?.id,false,false,pick?selectedAt:0);
+    }
   }
   // Lock the deployment positions after the march out, before aiming.
   // They remain in map space. Only the renderer projects them to the screen.
   if(scene3D)for(const plan of plans){
+    GloryVolley.dress(plan,scene3D.infantry.models,effects.data.timelines,speed);
     plan.origin=Glory3D.combatPoint(plan.unit);
     plan.aim=Glory3D.combatPoint(plan.target);
   }
-  const guards=scene3D?scene3D.fieldDrill.incoming(state,combat):[];
+  const guards=scene3D&&!directBurst?scene3D.fieldDrill.incoming(snapshot,combat):[];
   const alert=scene3D&&(scene3D.garrison.takingCover||plans.some(p=>scene3D.armor.models.has(p.id)));
   const windup=guards.length?630:alert?460:0;
-  const wheel=scene3D?scene3D.broadside.prepare(plans,state,effects.data.timelines):0;
+  const wheel=scene3D?Math.max(scene3D.broadside.prepare(plans,snapshot,effects.data.timelines),scene3D.fortWork.prepare(plans)):0;
   const firstShot=Math.max(windup/speed,wheel/speed,...plans.map(p=>p.firstShot));
   for(const plan of plans)plan.delay=firstShot-plan.firstShot;
-  const charge=Glory3D.active()&&GloryCavalry.plan(plans,combat,Glory3D.scene?.cavalry,speed,state,destroyed);
+  const charge=Glory3D.active()&&GloryCavalry.plan(plans,combat,Glory3D.scene?.cavalry,speed,snapshot,destroyed);
   if(scene3D&&!charge)GlorySkirmish.schedule(plans,combat,scene3D.infantry.models,speed);
+  const assault=scene3D&&!charge&&GloryAssault.schedule(plans,combat,scene3D.infantry.models,speed,snapshot,destroyed);
+  if(assault)for(const p of plans){
+    if(p.targetId!==combat.attacker)continue;
+    p.aim=assault.contact;
+    if(p.fortFire)Object.assign(p.fortFire.target,{x:p.aim.x,z:p.aim.y,y:scene3D.altitude(p.aim.x,p.aim.y)+3.5});
+  }
+  if(scene3D)GloryVolley.schedule(plans,scene3D.infantry.models,effects.data.timelines);
   const impactAt=Math.max(0,...plans.map(p=>p.delay+p.hitAt));
+  if(scene3D){
+    GloryShot.prepare(plans,snapshot,speed,impactAt);
+    for(const p of plans)if(p.gunfire?.kind==='canister'){
+      p.gunfire.origin=p.origin??unitPoint(p.unit);
+      p.gunfire.canisterHit=p.damage>0&&!destroyed.has(p.targetId);
+      if(p.gunfire.canisterHit)p.gunfire.end=Math.max(p.gunfire.end||0,impactAt+1600/speed);
+    }
+  }
   const started=performance.now();
-  if(scene3D)scene3D.garrison.brace(started,speed,firstShot,impactAt);
+  if(scene3D)scene3D.garrison.brace(started,speed,firstShot,impactAt,combat);
   if(guards.length)scene3D.fieldDrill.defend(guards,started,speed,impactAt,plans,charge);
+  if(charge?.flank){
+    const flank=charge.flank;
+    delayFor(flank.fire*1000/speed).then(()=>{
+      if(!fastSkipping()&&combatMotions.get(combat.attacker)?.charge?.flank===flank)
+        effects?.sound('sfx_fire.wav');
+    });
+  }
   await Promise.all(plans.map(async plan=>{
     const {id,targetId,damage,critical,unit,target,profile,facing,timeline,segments,delay}=plan;
     facings.set(id,facing);
     if(plan.charge?.volleyEnd!=null){
       const hoofAt=started+(plan.charge.contact-plan.charge.lead+.12)*1000/speed;
       const ride=plan.charge;
-      presentationDelay(Math.max(0,hoofAt-performance.now())).then(()=>{
+      delayFor(Math.max(0,hoofAt-performance.now())).then(()=>{
         if(!fastSkipping()&&combatMotions.get(id)?.charge===ride)effects?.moveSound(profile,unit.category,false);
       });
     }else if(plan.charge)effects?.moveSound(profile,unit.category,false);
     const origin=plan.origin??unitPoint(unit),p={x:origin.x+(profile.partX||0),y:origin.y+(profile.partY||0)},q=plan.aim??unitPoint(target);
-    const throwing=Glory3D.active()&&GloryInfantry.isThrow(Glory3D.scene?.infantry.models.get(id),target);
-    if(!throwing)effects?.timeline(timeline,p.x+facing*profile.x,p.y+profile.y,{speed,scale:profile.scale,started:started+delay,single:plan.volley?.axial,skirmish:plan.skirmish,muzzles:Glory3D.salvo(id,q)});
-    combatMotions.set(id,{started,delay,speed,segments,profile,part:profile.part,aim:q,timeline,throwing,impact:impactAt,shot:delay+plan.firstShot,skirmish:plan.skirmish,volley:plan.volley,charge:plan.charge,braced:!!charge&&!plan.charge});
-    if(scene3D)scene3D.garrisonImpact.shot(state,unit,target,combatMotions.get(id));
+    const throwing=!!plan.mountedThrow||!!plan.assault?.bombs;
+    // Grenade bursts and musket smoke precede the one resolved close hit.
+    const burst=plan.mountedThrow?plan.charge.burst:plan.assault?.burst;
+    const blast=plan.assault?.blastPoint??q;
+    if(burst)effects?.timeline('strike1',blast.x,blast.y,{speed,scale:plan.mountedThrow?.72:.68,started:started+burst*1000/speed});
+    const shoot=plan.guardCover|| (plan.assault?plan.assault.cover.length>0:!throwing&&!(plan.charge?.guard&&!plan.charge.shooters));
+    if(shoot)effects?.timeline(timeline,p.x+facing*profile.x,p.y+profile.y,{speed,scale:profile.scale,started:started+delay,audioOnly:!!(plan.fortFire||plan.gunfire),single:plan.volley?.axial,shots:plan.guardCover?[plan.guardCover.at]:(plan.assault??plan.skirmish??plan.militia)?.shots,shooters:plan.guardCover?1:plan.assault?.cover.length||plan.charge?.shooters||undefined,muzzles:Glory3D.salvo(id,q,plan.charge,plan.assault,plan.guardCover)});
+    combatMotions.set(id,{started,delay,speed,segments,profile,part:profile.part,aim:q,timeline,throwing,directBurst,impact:impactAt,shot:delay+plan.firstShot,assault:plan.assault,militia:plan.militia,guardCover:plan.guardCover,skirmish:plan.skirmish,volley:plan.volley,fortFire:plan.fortFire,gunfire:plan.gunfire,charge:plan.charge,braced:!!plan.halt||!!charge&&!plan.charge});
+    if(scene3D&&!plan.gunfire)scene3D.garrisonImpact.shot(snapshot,unit,target,combatMotions.get(id));
     if(measurement&&id===combat.attacker){
       measurement.windupMs=plan.firstShot+delay;
       measurement.impactDelayMs=impactAt;
-      measurement.counterattack=!!combat.counterattack;
+      measurement.counterattack=!!combat.counterattack&&!directBurst;
       Object.defineProperty(measurement,'shotTime',{value:started+delay+plan.firstShot});
       movementDiagnostics.mark(measurement,'attackQueued');
     }
     if(profile.aircraftFire==='gun')effects?.effect('effect_gunfire.xml',origin.x+facing*28,origin.y-20,{speed,scale:.5,started:started+delay+100/speed});
-    await presentationDelay(Math.max(0,started+impactAt-performance.now()));
-    if(!(aiRunning&&skipAi)){
-      const contact=charge&&targetId===combat.attacker&&Glory3D.active()?Glory3D.scene?.cavalry.models.get(targetId)?.position:null;
+    await delayFor(Math.max(0,started+impactAt-performance.now()));
+    if(!job?.cancelled&&!(aiRunning&&skipAi)){
+      const contact=charge&&(charge.raid?targetId===charge.raidId:targetId===combat.attacker||charge.duel)&&Glory3D.active()?Glory3D.scene?.cavalry.models.get(targetId)?.position:null;
       const hit=contact?{x:contact.x,y:contact.z}:q;
+      const impactProfile=(plan.assault&&!plan.assault.volleyOnly)||plan.charge?.guard?{...profile,stats:{...profile.stats,weapon:'cold'}}:profile;
       damageNumbers?.add(damage,critical,hit.x,hit.y,speed);
       if(measurement&&id===combat.attacker)movementDiagnostics.mark(measurement,'damageQueued');
-      if(destroyed.has(targetId))beginDeath(targetId,unit,profile);
-      playImpact(profile,target,damage,facing,speed,hit);
+      if(destroyed.has(targetId))beginDeath(targetId,unit,impactProfile,snapshot);
+      // Let the pursuer's blade and the victim's fall show the impact
+      // without a second slash across the entire square.
+      if(!plan.gunfire&&!plan.assault&&!plan.mountedThrow&&!plan.charge?.works&&!charge?.chase&&!plan.charge?.corner)playImpact(impactProfile,target,damage,facing,speed,hit);
       if(scene3D){
         const now=performance.now();
-        scene3D.infantry.hit(target,unit,damage,now,speed);
-        scene3D.garrisonImpact.hit(state,target,unit,damage,now,speed);
+        if(!directBurst)scene3D.infantry.hit(target,unit,damage,now,speed);
+        if(!plan.gunfire)scene3D.garrisonImpact.hit(snapshot,target,unit,damage,now,speed);
       }
-      if(id===combat.attacker&&combat.splashTarget){const splash=state.units.find(u=>u.id===combat.splashTarget);if(splash){const hit=scene3D?Glory3D.combatPoint(splash):unitPoint(splash);damageNumbers?.add(combat.splashDamage,false,hit.x,hit.y,speed);playImpact(profile,splash,combat.splashDamage,facing,speed,hit);if(destroyed.has(splash.id))beginDeath(splash.id,unit,profile);}}
+      if(id===combat.attacker&&combat.splashTarget){const splash=snapshot.units.find(u=>u.id===combat.splashTarget);if(splash){const hit=scene3D?Glory3D.combatPoint(splash):unitPoint(splash);damageNumbers?.add(combat.splashDamage,false,hit.x,hit.y,speed);playImpact(profile,splash,combat.splashDamage,facing,speed,hit);if(destroyed.has(splash.id))beginDeath(splash.id,unit,profile,snapshot);}}
     }
     // Commit the resolved hit now; reload/finish clips retire in the renderer
     // while the player can command the next unit.
   }));
+  // Ground troops return to the square after one resolved melee hit.
+  if(assault&&(!assault.lethal||assault.casualty||assault.blastCasualty)&&!fastSkipping()){
+    const left=started+assault.duration-performance.now();
+    if(left>0)await delayFor(left);
+  }
   // Preserve the return leg in the old scene. Skip-AI can interrupt it
   // through the same presentation waiter as an ordinary move.
-  if(charge&&!charge.lethal&&combatMotions.get(combat.attacker)?.charge===charge&&!(aiRunning&&skipAi)){
-    const remaining=started+charge.duration-performance.now();
-    if(remaining>0)await presentationDelay(remaining);
+  const returning=plans.find(q=>q.charge&&!q.charge.lethal&&combatMotions.get(q.id)?.charge===q.charge);
+  if(returning&&!fastSkipping()){
+    const remaining=started+returning.charge.duration-performance.now();
+    if(remaining>0)await delayFor(remaining);
   }
 }
 function playImpact(profile,target,damage,facing,speed,p=unitPoint(target)){
@@ -1052,20 +1432,27 @@ function updateHudText(host,value,font,color,size) {
   host.ew4HudText=text;host.ew4HudRenderer=originalTextRenderer;host.ew4HudSize=size;
   return true;
 }
+let preparedTalk;
+function prepareDialogue(next){
+  const text=next.dialogue,talk=next.dialoguePresentation,name=talk?.name||'';
+  const key=JSON.stringify([text,name,talk?.portrait,talk?.left]);
+  if(preparedTalk?.key===key)return preparedTalk;
+  const portrait=talk?.portrait?menus.portrait(talk.portrait):document.createElement('img');
+  portrait.id='dialogue-portrait';portrait.alt=name;portrait.hidden=!talk?.portrait;
+  const ready=Promise.all([Ew4OriginalUI.prepareText(text+name),talk?.portrait?portrait.decode().catch(()=>{portrait.hidden=true;}):null]);
+  return preparedTalk={key,text,name,portrait,ready};
+}
 function refreshDialogue(){
   const host=$('dialogue'),talk=state?.dialoguePresentation;
   if(!state?.dialogue||state.scenarioPopup||state.story||stageIntroOpen){
-    host.hidden=true;dialoguePresentationKey=null;dialoguePresentationTask=null;return;
+    host.hidden=true;preparedTalk=null;dialoguePresentationKey=null;dialoguePresentationTask=null;return;
   }
-  const key=JSON.stringify([state.dialogue,talk?.name,talk?.portrait,talk?.left]);
+  const {key,text,name,portrait,ready}=prepareDialogue(state);
   if(dialoguePresentationKey===key)return;
-  dialoguePresentationKey=key;host.hidden=true;
-  const text=state.dialogue,name=talk?.name||'',portrait=talk?.portrait?menus.portrait(talk.portrait):document.createElement('img');
-  portrait.id='dialogue-portrait';portrait.alt=name;portrait.hidden=!talk?.portrait;
-  // Keep a cold portrait and newly requested font subsets out of the visible panel.
-  const ready=Promise.all([Ew4OriginalUI.prepareText(text+name),talk?.portrait?portrait.decode().catch(()=>{portrait.hidden=true;}):null]);
+  dialoguePresentationKey=key;$('dialogue-ok').disabled=true;
   const task=ready.then(()=>{
     if(dialoguePresentationTask!==task||dialoguePresentationKey!==key)return;
+    $('dialogue-ok').disabled=false;
     $('dialogue-ok').classList.toggle('speaker-right',talk?.left===false);
     $('dialogue-text').replaceChildren(originalTextRenderer.element(text,'font_text_1_cn_hd','#404040',216));
     $('dialogue-speaker').replaceChildren(originalTextRenderer.element(name,'font_text_2_cn_hd','#646464',216,'center'));
@@ -1201,6 +1588,8 @@ function refreshOrderReaction(){
 }
 async function act(op, extra = {}, touchStarted = null) {
   if (busy || !state || stageIntroOpen || turnUi.open) return;
+  if(playerOrders.blocked(op,extra))return;
+  if(op==='end'||op==='undo'||op.startsWith('player_ai_'))playerOrders.skip();
   const timedTurn=op==='end';
   const turnMeasurement=timedTurn?performanceLog.beginTurn(state,settings):null;
   const measurement=(op==='move'||op==='attack')&&touchStarted!==null?movementDiagnostics.begin(op,touchStarted,movementTestContext()):null;
@@ -1231,14 +1620,15 @@ async function act(op, extra = {}, touchStarted = null) {
     refreshSelectionControls();
     requestRender();
   }else if(storyCommand)storyPlayer.sync(state.story,stageIntroOpen,true);
-  else refreshHud();
+  else if(op!=='dialogue')refreshHud();
   try {
-    const next = await rpc('action', {op, revision:state.revision, unit:selected?.id, ...extra,
+    const order={op,unit:selected?.id,...extra};
+    const next = await rpc('action', {revision:state.revision,...order,
       ...(op==='move'?{deferMoveNavigation:true}:{})},measurement);
     if(op==='recruit'||op==='building'||op==='installation')closeDetail();
     presentationOnly=!!next.presentationOnly;
     if(presentationOnly){state=next;await storyPlayer.sync(state.story,stageIntroOpen,true);}
-    else await installState(next,false,move,measurement);
+    else await installState(next,false,move,measurement,false,order);
   } finally {
     busy=false;
     if(storyCommand&&presentationOnly)storyPlayer.sync(state.story,stageIntroOpen,false);
@@ -1267,6 +1657,8 @@ async function act(op, extra = {}, touchStarted = null) {
 function runAi() {
   if(aiTask)return aiTask;
   if(sessionTransition||aiControl.mode||autoBattle.opened||diplomacyUi.opened||turnUi.open||!$('pause').hidden)return Promise.resolve();
+  if(!aiCanContinue(state))return Promise.resolve();
+  if(playerOrders.size)playerOrders.skip();
   aiTask=runAiLoop().finally(()=>{aiTask=null;});
   return aiTask;
 }
@@ -1307,17 +1699,22 @@ async function runAiLoop() {
         if(batch.error)throw Error(failure(batch.error.code,batch.error.message));
       }else {
         if(progressOnly){await installState(await rpc('action',{op:'state'}));progressOnly=false;}
-        await installState(await rpc('action', {op:'ai', revision:state.revision}));
+        const animate=await GloryAi.step(await rpc('action', {op:'ai', revision:state.revision}));
+        if(!animate)continue;
       }
-      if(!skipAi&&$('pause').hidden)await new Promise(resolve => setTimeout(resolve, 180/settings.speed));
+      if(!skipAi&&$('pause').hidden&&aiCanContinue(state))await new Promise(resolve => setTimeout(resolve, 180/settings.speed));
     }
   } catch (error) {
     if(performanceLog.turn)performanceLog.turn.failed=true;
+    await GloryAi.drain();
     try{await installState(await rpc('action',{op:'state'}));progressOnly=false;}catch(_){}
     notice(error.message);
   }
   finally {
-    try{if(progressOnly)await installState(await rpc('action',{op:'state'}));}
+    try{
+      await GloryAi.drain();
+      if(progressOnly)await installState(await rpc('action',{op:'state'}));
+    }
     finally{busy = false; aiRunning = false; skipAi = false; aiStopRequested=false; aiFocus=null; if(state)refreshHud();requestRender();}
   }
 }
@@ -1431,6 +1828,7 @@ async function selectCell(cell,restore=false,selectOnly=false,unitId=null,publis
   if ((!restore&&busy) || !state || cell < 0 || cell >= state.cells.length || !state.cells[cell].active) return;
   closeSingleAction();
   if(!restore&&tutorial?.wait?.name==='wait area'&&Number(tutorial.wait.id)!==cell)return;
+  if(playerOrders.locked(unitId,cell))return;
   const occupants=state.units.filter(u=>u.cell===cell).sort((a,b)=>Number(a.layer==='air')-Number(b.layer==='air'));
   const same=!restore&&!selectOnly&&!pendingSelection&&selection?.cell===cell;
   const nextIndex=occupants.findIndex(u=>u.id===selected?.id)+1;
@@ -1560,10 +1958,13 @@ async function findNextUnit(){
   try{
     if(source.navigationPending)await refreshMovementNavigation(source);
     if(state!==source||state.navigationPending)return;
-    const unit=unitNavigation.next(state);
+    const unit=unitNavigation.next(!playerOrders.size?state:{
+      ...state,units:state.units.filter(u=>!playerOrders.locked(u.id,u.cell))
+    });
     if(!unit)return;
     // Selecting a different friendly cell must never execute the previous unit's move/attack.
     await selectCell(unit.cell,true,true,unit.id);
+    if(selected?.id!==unit.id)return;
     selectedAt=performance.now();
     const p=point(unit.cell);view.x=p.x;view.y=p.y;clampView();requestRender();
   }catch(error){unitNavigation.reset();throw error;}
@@ -2094,7 +2495,9 @@ function render(time,forceBattlefield=false) {
   const menuVisible=!$('menu').hidden;
   if(playVisible&&!conquestEditor?.active)turnUi.tick();
   const diplomacyModal=$('diplomacy-modal');
-  const covered=['pause','settings','detail-modal','mod-manager','loading-screen'].some(id=>!$(id).hidden)
+  const stillDialogue=playVisible&&Glory3D.active()&&Glory3D.rendered&&!$('dialogue').hidden&&
+    battlefield.state===state&&!playerOrders.size&&!motions.size&&!deaths.size&&!arrivals.size;
+  const covered=stillDialogue||['pause','settings','detail-modal','mod-manager','loading-screen'].some(id=>!$(id).hidden)
     || (!diplomacyModal.hidden && !diplomacyModal.hasAttribute('data-port-dock'));
   const animated=menuVisible&&(!$('campaign-screen').hidden||!$('countries').hidden)||playVisible&&!covered&&!fastSkipping()&&!conquestEditor?.simulating&&
     (battlefield.animated||motions.size||arrivals.size||deaths.size||combatMotions.size||effects?.instances.length||damageNumbers?.instances.length||selection);
@@ -2328,19 +2731,19 @@ $('skip-ai').onclick=()=>{
   skipAi=true;clearAiPresentation();aiFocus=null;refreshHud();requestRender();
 };
 $('dialogue').onclick=()=>{
-  if($('dialogue').hidden||!$('pause').hidden||!$('settings').hidden||state?.scenarioPopup)return;
+  if($('dialogue').hidden||$('dialogue-ok').disabled||!$('pause').hidden||!$('settings').hidden||state?.scenarioPopup)return;
   act('dialogue').catch(e=>notice(e.message));
 };
 $('save').onclick=()=>{
   if(busy||aiRunning||sessionTransition){notice('请等待当前行动完成后再保存');return;}
   if(state)return menus.saveMenu(true,state.theater?5:catalog.scenarios.find(s=>s.id===state.scenario).mode,tutorial?.checkpoint()).catch(e=>notice(e.message));
 };
-async function load(slot=0,saveMode=mode){if(busy)return;busy=true;try{await withLoading(async()=>{tutorial=null;stageIntroOpen=false;stageIntroPending=false;await installState(await rpc('load',{slot,mode:saveMode}),true);$('detail-modal').hidden=true;showStageIntro();await beginTutorial(state.tutorialCheckpoint);});}catch(e){notice(e.message);}finally{busy=false;if(state){refreshHud();await runAi();}}}
+async function load(slot=0,saveMode=mode){if(busy)return;busy=true;playerOrders.skip();try{await withLoading(async()=>{tutorial=null;stageIntroOpen=false;stageIntroPending=false;await installState(await rpc('load',{slot,mode:saveMode}),true);$('detail-modal').hidden=true;showStageIntro();await beginTutorial(state.tutorialCheckpoint);});}catch(e){notice(e.message);}finally{busy=false;if(state){refreshHud();await runAi();}}}
 $('continue').onclick=()=>menus.saveMenu(false,mode===2&&conquestPages.pages[conquestPage]?.id==="theater1805"?5:mode).catch(e=>notice(e.message));
 $('restart').onclick=async()=>{
   if(!state||sessionTransition)return;
   if(busy&&!aiRunning){notice('请等待当前行动完成');return;}
-  sessionTransition=true;
+  sessionTransition=true;playerOrders.skip();
   const scenario=state.customScenario??state.scenario,country=catalog.scenarios.find(s=>s.id===scenario)?.mode===2?(state.startCountry??state.factions.find(f=>f.id===state.playerFaction).country):null;
   const players=state.localMultiplayer?.humanFactions??null;
   try{await stopAi();await start(scenario,country,players);}catch(e){notice(e.message);}

@@ -76,7 +76,8 @@ window.WatchPlayer = function(T, { scene, field, open, dispose }) {
     site = options.site;
     if (upgrade) {
       unit = options.make();
-      field.paint("fr");
+      field.paint(unit.region || "fr");
+      field.blend(unit.root);
       field.firingLane(null, unit.kind === "port");
     } else {
       chosen = name;

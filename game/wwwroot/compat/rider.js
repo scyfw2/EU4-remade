@@ -12,8 +12,8 @@ window.GloryRider = (() => {
     [[red, white, blue], [blue, 2834005, white], [1467701, 2184494, red], [blue, white, red], [2377589, 3100529, red], [5795478, 13741185, gold], [1914405, 2639146, white], [14538170, white, red], [3297336, white, red]],
     [[red, blue, gold], [3362086, gold, black], [1864248, 12262182, red], [blue, 13816525, gold], [3231379, white, white], [1650515, 3158587, gold], [1522469, white, gold], [4361386, 3037550, gold], [red, white, gold]]
   ];
-  function kit(T, kind, v, officer) {
-    const key = kind * 20 + v + (officer ? 10 : 0);
+  function kit(T, kind, v, officer, lancer) {
+    const key = kind * 20 + v + (officer ? 10 : 0) + (lancer ? 60 : 0);
     if (cache.has(key)) return cache.get(key);
     const heavy = kind === 1, guard = kind === 2;
     const [cloth, pants, trim] = colors[kind][v];
@@ -247,11 +247,20 @@ window.GloryRider = (() => {
     save("calf", base.boot, (c, p) => p[1] > 15.2 && c[0] > 0.29 ? mul(color(pants), c[0] / 0.9) : c);
     bar([-1, 2, 0], [-4.45, 1.52, 0], 0.42, gold, 0.29);
     bar([-4.36, 1.54, -0.28], [-4.36, 1.54, 0.28], 0.51, gold);
-    line([[4.48, 4.31, 0], [4.48, 2.9, 2.84], [4.48, -0.31, 2.84], [4.48, -0.31, -2.84], [4.48, 2.9, -2.84], [4.48, 4.31, 0]], 0.29, steel);
     save("boot", base.foot);
+    line([[4.48, 4.31, 0], [4.48, 2.9, 2.84], [4.48, -0.31, 2.84], [4.48, -0.31, -2.84], [4.48, 2.9, -2.84], [4.48, 4.31, 0]], 0.29, steel);
+    save("iron");
     bar([0, 0, 0], [0, 1, 0], 0.43, 4402727, 0.43, 4);
     save("stirrup");
-    save("sheath", base.sheath);
+    if (heavy && !lancer) {
+      shape([[0, 0, 0, 1.34, 0.77], [0, 18, 0, 1.19, 0.68], [0, 26.7, 0, 0.93, 0.56]], 6583681, 8);
+      for (const y of [0, 4, 11, 25.8]) {
+        const r = 1.46 - y * 0.013;
+        shape([[0, y, 0, r, 0.89], [0, y + (y > 25 ? 1.2 : 0.81), 0, r, 0.89]], gold, 8);
+        if (y === 4 || y === 11) bar([-1.29, y + 0.39, 0], [-1.85, y + 0.39, 0], 0.39, gold);
+      }
+      save("sheath");
+    } else save("sheath", base.sheath);
     const helmet = heavy || !guard && v === 7 || v === 8 && guard;
     const bicorne = guard && v === 0 || !guard && !heavy && v === 5;
     const hat = GloryUniform.mannequin(T, bicorne ? 4 : guard ? [4, 3, 2, 3, 6, 5, 2, 1, 2][v] : v, false).head;
@@ -357,7 +366,7 @@ window.GloryRider = (() => {
       return c;
     }
     save("head", hat, dressHat, helmet ? (p, i) => Math.min(p[i + 1], p[i + 4], p[i + 7]) < 6.2 : null);
-    if (heavy) {
+    if (lancer) {
       bar([-87, 0, 0], [161, 0, 0], 1.63, 5585202, 1.33, 8);
       bar([-88, 0, 0], [-78, 0, 0], 1.92, steel, 1.87);
       bar([155, 0, 0], [167, 0, 0], 1.64, steel, 1.48);
@@ -376,27 +385,64 @@ window.GloryRider = (() => {
       bar([83, 1.75, 0], [83.1, 1.75, 0], 1.28, black);
       save("weapon");
     }
-    if (!heavy) {
+    if (!lancer) {
       bar([-8, 0, 0], [7, 0, 0], 1.84, black);
       for (const x of [-8, 6]) bar([x, 0, 0], [x + 1.73, 0, 0], 2.51, gold);
-      line([[-7, 0, 0], [-5, -5, 0], [3, -6, 0], [7, -4, 0], [7, 4, 0]], 1.22, gold);
-      const bend = v === 8 ? 1.84 : 1;
-      for (let j = 0; j < 6; j++) {
-        const x = 8 + j * 14, y = j * j * 0.22 * bend;
-        bar([x, y, 0], [x + 14, (j + 1) ** 2 * 0.22 * bend, 0], 2.03, steel, j === 5 ? 0.06 : 2.03, 4);
+      line([[-7, 0, 0], [-7, -5, 0], [-4, -8, 0], [5, -8, 0], [7, -6, 0], [7, 5, 0]], 1.22, gold);
+      if (heavy) {
+        bar([7, 0, 0], [8.6, 0, 0], 5.7, gold, 4.7, 10);
+        for (const s of [-1, 1]) {
+          line([[-6, -6, 0], [-3, -6, 4.2 * s], [4, -5, 5.1 * s], [7, -1, 4.6 * s]], 0.9, gold);
+          stud([4, -5, 5 * s], mul(Z, s), 1.18, 16767875);
+        }
+      }
+      const bend = heavy ? 0 : guard ? 8 : v === 8 ? 21 : 16;
+      const profile = [
+        [-1, 0, 1.59],
+        [-0.66, -0.82, 0.97],
+        [0, -0.62, 0.48],
+        [0.66, -1, 1.17],
+        [1, 0, 1.5],
+        [0.66, 1, 1.17],
+        [0, 0.62, 0.48],
+        [-0.66, 0.82, 0.97]
+      ];
+      const n = profile.length;
+      let last;
+      for (const t of [0, 0.16, 0.32, 0.48, 0.64, 0.76, 0.85, 0.92, 0.968, 1]) {
+        const x = 8 + (heavy ? 96 : 86) * t, y = bend * t * t * (0.5 + 0.5 * t);
+        const w = (heavy ? 2.55 - 0.68 * t : 2.28 + 0.52 * t) * (t < 0.85 ? 1 : Math.max(0.015, (1 - t) / 0.15));
+        const first = xyz.length / 3;
+        for (const [h, d, tone] of profile) vertex([x, y + w * h, w * d * 0.36], steel, tone);
+        if (last != null) for (let j = 0; j < n; j++) {
+          const k = (j + 1) % n;
+          indices.push(last + j, last + k, first + k, last + j, first + k, first + j);
+        }
+        last = first;
       }
     }
     save(guard ? "sabre" : "weapon");
+    if (!guard && officer) {
+      bar([-6, -9, 0], [2, 3, 0], 3.7, 6636333, 3.1);
+      bar([-7, -10, 0], [-6, -8, 0], 3.95, gold);
+      bar([0, 3, 0], [28, 3, 0], 3, 8734506, 2);
+      bar([-2, 5.4, 0], [35, 5.4, 0], 2.2, 8885663, 1.85, 8);
+      bar([25, 4, 0], [27, 4, 0], 3.36, gold);
+      bar([1, 5, 2], [4, 10, 2], 1.35, black);
+      line([[3, 3, 0], [5, -2, 0], [10, -2, 0], [11, 3, 0]], 0.95, gold);
+      save("pistol");
+    }
     cache.set(key, parts);
     return parts;
   }
   function build(T, style) {
     var _a;
     const kind = style.kind === "guards_cavalry" ? 2 : style.kind === "heavy_cavalry" ? 1 : 0;
-    const parts = kit(T, kind, (_a = style.variant) != null ? _a : 0, !!style.officer), rgb = [], indices = [], zones = {};
+    const lancer = kind === 1 && style.country === "pol";
+    const parts = kit(T, kind, (_a = style.variant) != null ? _a : 0, !!style.officer, lancer), rgb = [], indices = [], zones = {};
     for (const [name, part] of Object.entries(parts)) {
       if (style.standard && (name === "weapon" || name === "sabre")) continue;
-      const twice = ["arm", "cuff", "hand", "thigh", "calf", "boot", "stirrup"].includes(name);
+      const twice = ["arm", "cuff", "hand", "thigh", "calf", "boot", "iron", "stirrup"].includes(name);
       for (const slot of twice ? [-1, 1] : [0]) {
         const start = rgb.length;
         zones[slot + name] = { part, start };
@@ -415,7 +461,8 @@ window.GloryRider = (() => {
     body.name = "cavalryman";
     const group = new T.Group();
     group.add(body);
-    group.userData = { kind, zones, hand: new T.Vector3(), muzzle: kind === 2 ? new T.Vector3() : void 0 };
+    group.userData = { kind, lancer, zones, hand: new T.Vector3(), muzzle: kind === 2 || style.officer ? new T.Vector3() : void 0 };
+    if (kind === 2 && !style.standard) group.userData.makeGrenade = () => grenade(T, group);
     if (style.standard) {
       group.add(style.standard);
       group.userData.standard = style.standard;
@@ -424,9 +471,9 @@ window.GloryRider = (() => {
     return group;
   }
   function spill(group, loss, verts, weapon, grip, tip, yaw) {
-    const { back, side, t, release, cast, kind, seed, skidX, skidZ, air, floor } = loss;
+    const { back, side, t, release: release2, cast, kind, seed, skidX, skidZ, air, floor } = loss;
     const blast = kind === "shell", cut = kind === "blade", weak = kind === "attrition";
-    const elapsed = Math.max(0, t - release);
+    const elapsed = Math.max(0, t - release2);
     const duration = weak ? 0.344 : blast ? 0.489 : 0.408;
     const u = Math.min(1, elapsed / duration);
     const settle = Math.min(1, Math.max(0, (elapsed - duration) / 0.094));
@@ -462,12 +509,49 @@ window.GloryRider = (() => {
     const inverse = (b) => [cs * b[0] + sn * b[1], cs * b[1] - sn * b[0], b[2]];
     return { grip: inverse([ax - x, v - y, az - z]), axis: inverse(axis), up: inverse(up), normal: inverse(normal), ground };
   }
-  function pose(group, p) {
+  const release = [50, 97, 37], palm = [3.2, 6.9, 2.3];
+  function grenade(T, group) {
+    const part = GloryInfantryArms.get(T, 3, 0).grenade, geometry = new T.BufferGeometry();
+    for (const [name, a] of [["position", part.xyz], ["normal", part.n], ["color", part.color]])
+      geometry.setAttribute(name, new T.BufferAttribute(a, 3));
+    const shell = new T.Mesh(geometry, new T.MeshPhongMaterial({ vertexColors: true, shininess: 22, side: T.DoubleSide }));
+    shell.name = "mounted-grenade";
+    const coal = new T.Mesh(new T.OctahedronGeometry(1), new T.MeshBasicMaterial({ color: 16755772 }));
+    coal.position.set(0.87, 4.47, 0);
+    shell.add(coal);
+    group.add(shell);
+    return shell;
+  }
+  function castBall(group, grip, toss) {
     var _a;
+    const data = group.userData, t = toss == null ? void 0 : toss.elapsed;
+    if (!toss || t < -0.49 || t >= toss.flight) {
+      if (data.shell) data.shell.visible = false;
+      return;
+    }
+    const shell = (_a = data.shell) != null ? _a : data.shell = data.makeGrenade(), u = Math.max(0, t / toss.flight);
+    shell.visible = true;
+    shell.rotation.z = -0.21 - 6.9 * u;
+    shell.children[0].scale.setScalar(0.87 + 0.32 * Math.sin(84 * t));
+    shell.scale.setScalar(3.25 * (1 + 0.26 * Math.sin(Math.PI * u)));
+    if (t < 0) {
+      shell.position.set(...add(grip, palm));
+      return;
+    }
+    const point = group.localToWorld(shell.position.set(...add(release, palm)));
+    const lift = 12 + 9 * (toss.flight - 0.665) / 0.195;
+    point.lerp(toss.goal, u);
+    point.y += 4 * u * (1 - u) * lift;
+    group.worldToLocal(point);
+  }
+  function pose(group, p) {
+    var _a, _b, _c, _d, _e;
     const { phase = 0, speed = 0, ready = 0, strike: shot = 0, rear = 0, fall = 0, time = 0, reload = 0, sabre } = p;
-    const { sling = 0, reach = 0, draw = 0 } = sabre || {};
-    const { zones, hand, muzzle, kind, standard } = group.userData;
-    const strike = kind === 2 ? (sabre == null ? void 0 : sabre.strike) || 0 : shot;
+    const { reach = 0, draw = 0 } = sabre || {};
+    const { zones, hand, muzzle, kind, lancer, standard } = group.userData;
+    const chasing = Number.isFinite(p.chase) && !standard && !p.loss && !p.toss && (kind !== 2 || draw >= 0.999);
+    const beat = chasing ? p.chase : 0;
+    const strike = chasing ? Math.max(0, Math.min(1, 0.5 + beat / (beat < 0 ? 1.16 : 0.96))) : kind === 2 ? (sabre == null ? void 0 : sabre.strike) || 0 : shot;
     const guard = kind === 2, heavy = kind === 1, att = group.children[0].geometry.attributes;
     const verts = att.position.array, norms = att.normal.array;
     const scale = 2.48, loss = p.loss, cast = (loss == null ? void 0 : loss.cast) || 0;
@@ -488,10 +572,15 @@ window.GloryRider = (() => {
       place(name, a2, u, mul(dir, 1 / (h * scale)), cross(u, v), scale, side2);
     }
     const ease = (a2, b, x) => {
-      const t = Math.min(1, Math.max(0, (x - a2) / (b - a2)));
-      return t * t * (3 - 2 * t);
+      const t2 = Math.min(1, Math.max(0, (x - a2) / (b - a2)));
+      return t2 * t2 * (3 - 2 * t2);
     };
-    const { brace = (_a = p.brace) != null ? _a : 0, check = 0, kick = 0 } = p.attack || {};
+    const cut = chasing ? ease(-0.29, -0.06, beat) * (1 - ease(0.03, 0.3, beat)) : 0;
+    const toss = guard && !standard && !loss ? p.toss : null, t = toss == null ? void 0 : toss.elapsed;
+    const sling = (_c = (_a = p.dismount) == null ? void 0 : _a.sling) != null ? _c : toss ? ease(-0.95, -0.645, t) * (1 - ease(0.51, 0.81, t)) : (_b = sabre == null ? void 0 : sabre.sling) != null ? _b : 0;
+    const cock = toss ? ease(-0.55, -0.235, t) * (1 - ease(-0.185, -0.015, t)) : 0;
+    const driveArm = toss ? ease(-0.184, 0.024, t) * (1 - ease(0.131, 0.431, t)) : 0;
+    const { brace = (_d = p.brace) != null ? _d : 0, check = 0, kick = 0 } = p.attack || {};
     const { salute = 0, lift = 0, drive = 0 } = p;
     const wind = ease(0.012, 0.265, strike) * (1 - ease(0.34, 0.485, strike));
     const hit = ease(0.32, 0.512, strike) * (1 - ease(0.58, 0.94, strike));
@@ -500,24 +589,26 @@ window.GloryRider = (() => {
     const firing = ease(0.025, 0.335, shot) * (1 - ease(0.65, 1, shot));
     const load = ease(0.01, 0.28, reload) * (1 - ease(0.73, 0.99, reload));
     const ram = ease(0.24, 0.51, reload) * (1 - ease(0.56, 0.85, reload));
-    const recoil = guard ? Math.max(kick, ease(0.5, 0.573, shot) * (1 - ease(0.573, 0.91, shot))) : 0;
+    const pistol = zones["0pistol"] && !loss && p.sidearm;
+    const recoil = guard ? Math.max(kick, ease(0.5, 0.573, shot) * (1 - ease(0.573, 0.91, shot))) : pistol ? kick : 0;
     const step = speed * Math.sin(phase - 0.38), rise = lift - 0.4 * speed;
     const across = reach * (1 - draw);
     const free = 1 - Math.max(guard ? Math.max(firing, load, across) : 0, wind, hit, follow);
     const carry = free * speed;
-    const charge = (guard ? 0.17 * firing - 0.215 * recoil + 0.18 * across : 0) + (heavy ? 0.61 : 0.5) * hit - 0.17 * wind + 0.13 * follow;
+    const shooting = guard ? 0.17 * firing - 0.215 * recoil + 0.18 * across : pistol ? 0.18 * pistol.aim - 0.26 * recoil : 0;
+    const charge = 0.39 * driveArm - 0.22 * cock + shooting + (heavy ? 0.61 : 0.5) * hit * (lancer ? 1 - cut : 1) - 0.17 * wind + 0.13 * follow;
     const seat = 0.24 * speed + 0.105 * drive + 0.07 * rise;
     const duck = p.duck || 0;
     const tilt = (1 - cast) * (0.017 + 0.88 * duck + seat * (0.18 + 0.82 * free) + charge + 0.28 * rear + 0.24 * load + 0.15 * ram + 0.89 * fall + 0.08 * brace - 0.085 * salute) + 0.055 * cast;
-    const twist = (guard ? 0.55 * firing + 0.34 * load - 0.54 * across + 0.5 * wind - 0.58 * hit - 0.2 * follow : heavy ? 0.38 * wind - 0.46 * hit + 0.12 * follow : 0.55 * wind - 0.59 * hit - 0.23 * follow) + (guard ? -0.24 : heavy ? 0.23 : 0.36) * salute + 0.083 * step * free;
-    const lean = (guard ? 0.074 * firing - 0.14 * across + 0.17 * follow + 0.105 * hit : heavy ? 0.145 * hit : 0.2 * follow + 0.092 * hit) + 0.06 * salute;
+    const twist = (guard ? 0.55 * firing + 0.34 * load - 0.54 * across + 0.5 * wind - 0.58 * hit - 0.2 * follow : heavy ? 0.38 * wind - 0.46 * hit + 0.12 * follow : 0.55 * wind - 0.59 * hit - 0.23 * follow) + (guard ? -0.24 : heavy ? 0.23 : 0.36) * salute + 0.083 * step * free + 0.67 * cock - 0.61 * driveArm;
+    const lean = (guard ? 0.074 * firing - 0.14 * across + 0.17 * follow + 0.105 * hit : heavy ? 0.145 * hit : 0.2 * follow + 0.092 * hit) + 0.06 * salute + (lancer ? 0.08 : 0.25) * cut;
     const up = unit([Math.sin(tilt), Math.cos(tilt), (0.04 * rise + lean) * (1 - cast) + 0.63 * fall]);
     const face = unit(cross(up, [-Math.sin(twist), 0, Math.cos(twist)])), side = cross(face, up);
     const pelvis = [-3.2 * brace - 2 * recoil + 3.8 * hit + 1.9 * step, 9.9 + 3.6 * rise + 4.2 * hit - 2.3 * check, 0], neck = add(pelvis, up, 21.74 * scale);
     place("body", pelvis, face, up, side);
-    const a = 0.04 + 0.83 * duck + 0.024 * Math.sin(time * 1.7) + 0.035 * speed - 0.055 * drive + 0.12 * hit + 0.18 * rear + 0.34 * load + 0.27 * ram - 0.1 * recoil + 0.72 * fall - 0.065 * salute;
+    const a = 0.04 + 0.83 * duck + 0.024 * Math.sin(time * 1.7) + 0.035 * speed - 0.055 * drive + 0.12 * hit + 0.18 * rear + 0.34 * load + 0.27 * ram - 0.1 * recoil + 0.72 * fall - 0.065 * salute + 0.32 * cut;
     const glance = (guard ? 0.23 * firing - 0.29 * across + 0.12 * wind + 0.13 * hit - 0.21 * follow : 0.15 * wind + 0.13 * hit - 0.21 * follow) + 0.17 * salute;
-    const turn = glance + ((loss == null ? void 0 : loss.side) || 0) * cast * 1.16;
+    const turn = glance + 0.41 * cut + ((loss == null ? void 0 : loss.side) || 0) * cast * 1.16;
     const eye = [Math.cos(a) * Math.cos(turn), -Math.sin(a), Math.sin(turn) * Math.cos(a)];
     const crown = unit(cross(Z, eye));
     place("head", neck, eye, crown, cross(eye, crown), 2.56);
@@ -536,16 +627,22 @@ window.GloryRider = (() => {
         ankle[1] += (-75 + fold * 3 - ankle[1]) * cast;
         ankle[2] += (s * (near ? 28 : 19) - ankle[2]) * cast;
       }
+      if (p.dismount) p.dismount.leg(s, hip, knee, ankle);
       const foot = add(ankle, Y, -7.44);
       const toe = unit([1, 0.135 + 0.056 * step, s * 0.13]), lateral = unit(cross(toe, Y));
       between("thigh", knee, hip, 17.58, s);
       between("calf", ankle, knee, 17.5, s);
       place("boot", foot, toe, cross(lateral, toe), lateral, scale, s);
       const stirrup = add(add(foot, toe, 10.9), Y, 10.6);
-      between("stirrup", stirrup, mix([10, -2, 29 * s], stirrup, ease(0, 0.26, cast)), 1, s);
+      if (p.dismount) p.dismount.strap(s, stirrup, between, place);
+      else {
+        between("stirrup", stirrup, mix([10, -2, 29 * s], stirrup, ease(0, 0.26, cast)), 1, s);
+        place("iron", foot, toe, cross(lateral, toe), lateral, scale, s);
+      }
     }
-    const belt = add(pelvis, side, -19);
-    const chape = mix([-61, -28 - 5 * step + 8 * speed + 14 * hit - 10 * rear, -33], [0, -55, -22], cast);
+    const straight = heavy && !lancer;
+    const belt = add(pelvis, side, straight ? -23 : -19);
+    const chape = mix([straight ? -86 : -61, -28 - 5 * step + 8 * speed + 14 * hit - 10 * rear, straight ? -43 : -33], [0, -55, -22], cast);
     between("sheath", belt, chape, 27);
     const present = ease(0.33, 0.9, ready);
     const gather = brace * (p.attack ? 0 : 1);
@@ -554,7 +651,7 @@ window.GloryRider = (() => {
       grip = [31 + 6 * speed, 43 + 13 * ready + 3 * rise, 45 + 2 * speed];
       tip = Math.PI / 2 + 0.035 + 0.115 * speed + 0.019 * step - 0.04 * ready;
       yaw = 0.048 + 0.012 * Math.sin(time * 2.15);
-    } else if (heavy) {
+    } else if (lancer) {
       const draw2 = ease(0.03, 0.25, strike) * (1 - ease(0.314, 0.506, strike));
       const thrust = ease(0.33, 0.504, strike) * (1 - ease(0.612, 0.93, strike));
       grip = mix([29, 30, 37], [23, 64, 36], ready);
@@ -566,6 +663,19 @@ window.GloryRider = (() => {
       tip = -0.49 * (1 - ready) + 0.48 * draw2 - 0.094 * thrust + 0.19 * follow;
       tip += -0.11 * gather + salute * (1.15 - 0.63 * present) + carry * (0.49 * (1 - ready) + 0.31 - 0.078 * step);
       yaw = 0.025 + 0.066 * draw2 + 0.018 * follow + 0.04 * salute;
+    } else if (heavy) {
+      grip = mix([29, 36, 32], [48, 56, 36], ready);
+      grip = mix(grip, [42, 60, 35], carry);
+      grip = mix(grip, [17 + 37 * present, 96 - 19 * present, 34], salute);
+      grip = mix(grip, [15, 68, 40], wind);
+      grip = mix(grip, [102, 51, 36], hit);
+      grip = add(grip, [-10, -9, 15], follow);
+      tip = 1.38 - 0.87 * ready - 0.15 * gather;
+      tip += (0.31 - 0.055 * step - tip) * carry;
+      tip += (1.52 - 0.97 * present - tip) * salute;
+      tip += (0.24 - tip) * wind;
+      tip += (-0.075 - tip) * hit - 0.062 * follow;
+      yaw = 0.035 + 0.055 * wind + 0.21 * follow;
     } else if (guard) {
       grip = mix([12, 27, 30], [31, 32, 30], ready);
       grip = mix(grip, [38 + 10 * present, 65, 33], salute);
@@ -576,6 +686,12 @@ window.GloryRider = (() => {
       tip = shoulder + (0.19 * recoil - 0.644) * firing + 0.69 * load - 0.39 * ram;
       tip += salute * (0.93 - 0.56 * present - shoulder) + carry * (0.94 - 0.12 * step - shoulder);
       yaw = -0.05 * firing + 0.08 * load;
+      if (((_e = p.dismount) == null ? void 0 : _e.goal) && firing) {
+        const [x, y, z] = sub(sub(p.dismount.goal, p.dismount.offset), grip);
+        const aim = Math.min(1, firing);
+        tip += (Math.atan2(y - 1.75, Math.max(1, x)) + 0.19 * recoil - tip) * aim;
+        yaw += (z / Math.max(1, Math.hypot(x, y - 1.75)) - yaw) * aim;
+      }
       const stowed = add(pelvis, [-12, 9 + 1.3 * step, 37]);
       grip = mix(grip, stowed, sling);
       grip[2] += 9 * Math.sin(Math.PI * sling);
@@ -612,8 +728,56 @@ window.GloryRider = (() => {
         yaw = -0.18 + (yaw + 0.18) * draw;
       }
     }
+    if (toss) {
+      const pick = ease(-0.68, -0.5, t) * (1 - ease(0.26, 0.55, t));
+      const snap = ease(-0.244, 0.105, t), over = [-4, 131, 36];
+      const back = mix([6, 9, 40], [-59, 86, 44], ease(-0.51, -0.224, t));
+      const apex = ease(-0.224, 0, t);
+      const swing = mix(mix(back, over, apex), mix(over, release, apex), apex);
+      grip = mix(grip, mix(swing, [75, 34, 27], ease(0, 0.153, t)), pick);
+      tip += (-0.41 + 2.38 * (1 - snap) - tip) * pick;
+    }
+    const signal = standard || loss || toss ? 0 : (p.signal || 0) * (guard ? draw : 1);
+    if (signal) {
+      grip = mix(grip, lancer ? [31, 79, 40] : [20, 108, 33], signal);
+      tip += ((lancer ? 1.22 : 1.41) - tip) * signal;
+      yaw += (0.1 - yaw) * signal;
+    }
     grip[0] -= 8 * gather + 4 * step * free;
     grip[1] += 3 * step * free - 6 * gather;
+    if (cut) {
+      grip = mix(grip, lancer ? [-29, 68, 51] : [69, 14, 53], cut);
+      const seat2 = group.position, c = Math.cos(group.rotation.z), s = Math.sin(group.rotation.z);
+      const x = 120 - seat2.x, y = 136 - seat2.y;
+      const dx = c * x + s * y - grip[0], dy = c * y - s * x - grip[1], dz = 80 - seat2.z - grip[2];
+      const f = Math.min(1, (Math.hypot(dx, dy, dz) - 8) / 86);
+      const bend = heavy ? 0 : (guard ? 8 : 16) * f * f * (0.5 + 0.5 * f);
+      const planar = Math.hypot(dx, dy);
+      const pitch = Math.atan2(dy, dx) - Math.asin(Math.min(1, bend / planar));
+      tip += (pitch - (lancer ? 0.67 : 5.7) * beat - tip) * cut;
+      yaw += (dz / Math.sqrt(Math.max(1, planar * planar - bend * bend)) - yaw) * cut;
+    }
+    if (pistol) {
+      const { stow, reach: reach2, aim } = pistol;
+      const rest = lancer ? [7, 41, 42] : add(belt, unit(sub(belt, chape)), 10);
+      const down = lancer ? 1.51 : Math.atan2(chape[1] - belt[1], chape[0] - belt[0]) + tau;
+      grip = mix(grip, rest, stow);
+      grip[1] += 24 * Math.sin(stow * Math.PI);
+      tip += (down - tip) * stow;
+      yaw += (lancer ? -0.04 : -0.16) * stow;
+      if (reach2) {
+        const dir = lancer ? unit([Math.cos(tip), Math.sin(tip), yaw]) : unit(sub(chape, belt));
+        const up2 = unit(cross(Z, dir));
+        place("weapon", grip, dir, up2, cross(dir, up2), 1);
+        hilt = grip;
+        grip = mix(grip, [35, 10, 35], reach2);
+        grip[0] += 17 * Math.sin(reach2 * Math.PI);
+        grip = mix(grip, [73 - 12 * kick, 64 + 11 * kick, 33], aim);
+        grip[1] += 19 * Math.sin(aim * Math.PI);
+        tip = -1.27 + 1.12 * aim + 0.37 * kick;
+        yaw = -0.032 * aim;
+      }
+    }
     const axis = unit([Math.cos(tip), Math.sin(tip), yaw]);
     const upper = unit(cross(Z, axis)), out = cross(axis, upper);
     let rein = [37 - 13 * rear + 12 * hit - 6 * brace - 8 * salute + 7 * speed + 4 * drive + 7 * duck, 32 - 7 * duck + 2.2 * step + 4.2 * rear - 5.3 * hit + 10 * salute, -9 - 7 * hit];
@@ -627,7 +791,7 @@ window.GloryRider = (() => {
       const relative = sub(wrist, shoulder), axis2 = unit(relative);
       const reach2 = Math.min(norm(relative), 60.5);
       const end = add(shoulder, axis2, reach2);
-      const draw2 = s > 0 ? wind + salute * 0.61 : 0;
+      const draw2 = s > 0 ? wind + Math.max(signal, salute) * 0.61 + cock * 0.95 : 0;
       const pole = add(add(mul(up, -1 + 0.65 * draw2), face, -0.72 - 0.35 * draw2), side, s * (0.54 + 0.82 * draw2));
       const bend = unit(cross(axis2, cross(pole, axis2)));
       const elbow = add(mix(shoulder, end, 0.5), bend, Math.sqrt(Math.max(0, 30.4 ** 2 - reach2 ** 2 * 0.25)));
@@ -636,6 +800,7 @@ window.GloryRider = (() => {
       between("cuff", end, elbow, 11.65, s, seam);
       return end;
     }
+    if (p.dismount) grip = p.dismount.right(grip);
     grip = arm(1, grip);
     if (guard) {
       const support = add(add(grip, axis, 14.1), upper, -2.84);
@@ -643,13 +808,15 @@ window.GloryRider = (() => {
       rein = mix(rein, add(grip, axis, 9 + 16 * ram), load);
       if (!reach) muzzle.set(...add(add(grip, axis, 83.1), upper, 1.75));
     }
+    if (p.dismount) rein = p.dismount.left(rein);
     rein = arm(-1, rein);
     place("hand", rein, X, Y, Z, scale, -1);
     place("hand", grip, mul(upper, -1), axis, out, scale, 1);
     const cutting = guard && draw > 0;
     const weaponName = cutting ? "sabre" : "weapon";
     if (guard && !standard) {
-      if (reach) {
+      if (toss || group.userData.shell) castBall(group, grip, toss);
+      if (reach || toss) {
         const dir = unit([Math.cos(carbine.tip), Math.sin(carbine.tip), carbine.yaw]);
         const normal = unit(cross(Z, dir));
         place("weapon", carbine.grip, dir, normal, cross(dir, normal), 1);
@@ -663,6 +830,11 @@ window.GloryRider = (() => {
     if (standard) {
       standard.position.set(...grip);
       standard.rotation.set(Math.atan(yaw), 0, tip - Math.PI / 2, "ZXY");
+    } else if (pistol == null ? void 0 : pistol.reach) {
+      const visible = ease(0.85, 1, pistol.reach);
+      place("pistol", grip, axis, upper, out, visible);
+      muzzle.set(...add(add(grip, axis, 35), upper, 5.4));
+      group.userData.pistol = true;
     } else if (loss) {
       const start = zones["0" + weaponName].start;
       const weapon = spill(group, loss, verts, start, grip, tip, yaw);
@@ -677,10 +849,16 @@ window.GloryRider = (() => {
         verts[j] += s * lift2;
         verts[j + 1] += c * lift2;
       }
-    } else if (cutting || !reach) place(weaponName, grip, axis, upper, out, 1);
-    if (guard && !standard && draw < 1) {
-      const { part, start } = zones["0sabre"], limit = 9 + 85 * draw;
-      const p2 = add(draw ? grip : hilt, draw ? axis : unit(sub(chape, belt)), limit);
+    } else if (!toss && (cutting || !reach)) place(weaponName, grip, axis, upper, out, 1);
+    if (group.userData.pistol && !(pistol == null ? void 0 : pistol.reach)) {
+      const { part, start } = zones["0pistol"];
+      verts.fill(0, start, start + part.xyz.length);
+      group.userData.pistol = false;
+    }
+    if (guard && !standard && draw < 1 || (pistol == null ? void 0 : pistol.stow) && !lancer) {
+      const exposed = guard ? draw : 1 - pistol.stow;
+      const { part, start } = zones[guard ? "0sabre" : "0weapon"], limit = 9 + (heavy ? 95 : 85) * exposed;
+      const p2 = hilt && !exposed ? add(hilt, unit(sub(chape, belt)), limit) : add(grip, axis, limit);
       for (let j = 0; j < part.xyz.length; j += 3) if (part.xyz[j] > limit) {
         verts[start + j] = p2[0];
         verts[start + j + 1] = p2[1];
@@ -691,10 +869,10 @@ window.GloryRider = (() => {
       const shine = ease(0.345, 0.48, strike) * (1 - ease(0.53, 0.655, strike));
       if (shine || group.userData.glint) {
         const { part, start } = zones[guard ? "0sabre" : "0weapon"], rgb = att.color.array;
-        const edge = heavy ? 171 : 8 + 86 * ease(0.37, 0.58, strike);
-        const span = heavy ? 27 : 23;
+        const edge = lancer ? 171 : 8 + (heavy ? 96 : 86) * ease(0.37, 0.58, strike);
+        const span = lancer ? 27 : 23;
         for (let j = 0; j < part.xyz.length; j += 3) {
-          const x = part.xyz[j], glint = x >= (heavy ? 165 : 8) ? shine * Math.max(0, 1 - Math.abs(x - edge) / span) : 0;
+          const x = part.xyz[j], glint = x >= (lancer ? 165 : 8) ? shine * Math.max(0, 1 - Math.abs(x - edge) / span) : 0;
           for (let k = 0; k < 3; k++) rgb[start + j + k] = part.rgb[j + k] + glint * 1.65;
         }
         group.userData.glint = shine;

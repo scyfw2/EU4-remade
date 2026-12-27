@@ -96,7 +96,7 @@ window.GloryUpgradeRig = function(T, { width, height, hoist = true, pace = 1 }) 
     joint(0.98);
   }
   const frame = finish(root);
-  let mast, wheel, line, sling;
+  let mast, wheel, line, sling, bricks, firstBrick;
   const arm = 4.15, top = 3.65, drum = 0.69, hook = 1.87;
   if (hoist) {
     mast = new T.Group();
@@ -137,11 +137,13 @@ window.GloryUpgradeRig = function(T, { width, height, hoist = true, pace = 1 }) 
       }
       horizontal(pine, -0.89, 0.89, 0.4, side * 0.35, 0.067, 0.18);
     }
+    firstBrick = xyz.length;
     for (let j = 0; j < 3; j++) {
       for (let i = 0; i < 3; i++) {
         horizontal([11096631, 12219988, 9850170][(j + i) % 3], -0.705 + 0.475 * i, -0.25 + 0.475 * i, 0.33 + j * 0.217, 0, 0.602, 0.204);
       }
     }
+    bricks = new Float32Array(xyz.slice(firstBrick));
     beam(iron, [0, hook, -0.107], [0, hook, 0.107], 0.274, 8);
     sling = finish(mast);
   }
@@ -199,8 +201,8 @@ window.GloryUpgradeRig = function(T, { width, height, hoist = true, pace = 1 }) 
     beam(iron, [-0.95, 1.1, 0.37], [-0.95, 1.326, 0.37], 0.113);
     beam(8947846, [-0.95, 1.1, 0.37], [-0.95, 1.13, 0.37], 0.134);
     const worker = finish(root), g = worker.geometry;
-    const { position, normal } = g.attributes, bind = position.clone(), norm = normal.clone();
-    position.setUsage(T.DynamicDrawUsage);
+    const { position: position2, normal } = g.attributes, bind = position2.clone(), norm = normal.clone();
+    position2.setUsage(T.DynamicDrawUsage);
     normal.setUsage(T.DynamicDrawUsage);
     const v = new T.Vector3();
     g.computeBoundingSphere();
@@ -221,7 +223,7 @@ window.GloryUpgradeRig = function(T, { width, height, hoist = true, pace = 1 }) 
         const until = j ? parts[0].begin : legs[1][0], p = ease(enter * 1.6 - (sign < 0 ? 0.6 : 0));
         for (let k = start; k < until; k++) {
           const y = bind.getY(k), weight = 1 - ease((y - 0.17) / 0.69);
-          position.setXYZ(
+          position2.setXYZ(
             k,
             bind.getX(k) + (0.48 * (1 - p) - span2) * weight,
             y + 0.108 * Math.sin(p * pi) * weight,
@@ -238,11 +240,11 @@ window.GloryUpgradeRig = function(T, { width, height, hoist = true, pace = 1 }) 
       for (const [i, { begin, m }] of parts.entries()) {
         const stop = (_b = (_a = parts[i + 1]) == null ? void 0 : _a.begin) != null ? _b : bind.count;
         for (let k = begin; k < stop; k++) {
-          v.fromBufferAttribute(bind, k).applyMatrix4(m).toArray(position.array, k * 3);
+          v.fromBufferAttribute(bind, k).applyMatrix4(m).toArray(position2.array, k * 3);
           v.fromBufferAttribute(norm, k).transformDirection(m).toArray(normal.array, k * 3);
         }
       }
-      position.needsUpdate = normal.needsUpdate = true;
+      position2.needsUpdate = normal.needsUpdate = true;
     };
   }
   const work = carpenter();
@@ -250,7 +252,22 @@ window.GloryUpgradeRig = function(T, { width, height, hoist = true, pace = 1 }) 
     x = Math.max(0, Math.min(1, x));
     return x * x * (3 - 2 * x);
   }
+  let previous = 1;
+  function payload(load) {
+    if (!hoist || previous === load) return;
+    previous = load;
+    const attr = sling.geometry.attributes.position;
+    for (let i = 1; i < bricks.length; i += 3) attr.array[firstBrick + i] = 0.194 + (bricks[i] - 0.194) * load;
+    attr.needsUpdate = true;
+  }
+  function position(lift, sweep) {
+    mast.rotation.y = -0.37 * (1 - sweep);
+    sling.position.set(arm, lift - height, 0);
+    wheel.rotation.z = lift / drum;
+    line.scale.y = top - hook - sling.position.y;
+  }
   function seek(t) {
+    payload(1);
     root.visible = t > 0 && t < 1;
     if (!root.visible) return;
     const f = Math.min(t / 0.178, (1 - t) / 0.146, 1);
@@ -266,11 +283,18 @@ window.GloryUpgradeRig = function(T, { width, height, hoist = true, pace = 1 }) 
     mast.scale.setScalar(Math.max(1e-3, ease(Math.min((t - 0.181) / 0.048, (0.856 - t) / 0.044))));
     const sweep = ease((t - 0.607) / 0.128), land = ease((t - 0.735) / 0.054);
     const lift = (height + 1.24) * ease((t - 0.238) / 0.367) - 1.24 * land;
-    mast.rotation.y = -0.37 * (1 - sweep);
-    sling.position.set(arm, lift - height, 0);
-    wheel.rotation.z = lift / drum;
-    line.scale.y = top - hook - sling.position.y;
+    position(lift, sweep);
+  }
+  function cycle(clock, index) {
+    const swing = (clock * (1.22 + 0.032 * index) + index * 0.37) % 1;
+    work(0.248 + 0.107 * swing / pace);
+    if (!hoist) return;
+    const q = (clock / 5.8 + index * 0.183) % 1;
+    const bell = (a, b, c, d) => ease((q - a) / (b - a)) * ease((d - q) / (d - c));
+    const lift = (height + 1.24) * bell(0.322, 0.48, 0.73, 0.918) - 1.24 * bell(0.55, 0.581, 0.64, 0.67);
+    position(lift, bell(0.48, 0.55, 0.67, 0.73));
+    payload(bell(0.266, 0.328, 0.576, 0.633));
   }
   seek(0);
-  return { root, seek };
+  return { root, seek, cycle };
 };

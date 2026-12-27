@@ -22,15 +22,17 @@ window.WatchMarket=function({branch,plan,town,timedRoute,polar,ease,mix}){
       // The inner and outer pairs turn into the central avenue behind
       // the mounted command pair. All six remain on the paving at rest.
       const x=side*1.36;
-      a.backtrack=[2.26,.05,1.71,.4,.59,.5][a.i]*scale;
+      a.backtrack=[.26,.05,.61,.4,.59,.5][a.i]*scale;
       const route=[];
       if(row){
         if(row===2)route.push(post(side*10.25,side===1?-.58:.06));
         for(let j=0;j<=12;j++){
+          // Round the open side of the plinth from both adjoining streets.
           const t=j/12,u=1-t;
-          route.push(post(x+side*3.8*u*u,.06+3.39*t*t));
+          route.push(post(side*(5.91*u*u*u+3*4.84*t*u*u)+x*t*t*(3*u+t),
+            3*4.21*t*t*u+5.82*t*t*t));
         }
-      }else route.push(post(x,.68));
+      }else route.push(post(x,5.84));
       route.push(post(x,24.33));
       fan(route,a.lateral,31.35);
       const delay=a.i%2 ? .047 : 0;
@@ -44,13 +46,12 @@ window.WatchMarket=function({branch,plan,town,timedRoute,polar,ease,mix}){
   // to pass before bringing the dismounted command pair out of the square.
   for(const a of plan){
     const side=a.i%2?-1:1,gun=a.i>=2;
-    const lane=a.i ? 1.49 : .77;
     const route=gun?
-      [[2.31,1.51],[1.51,2.38],[.36,4.01],[.09,6.15],[.09,23.6]]:
-      [[lane,-3.83],[lane,27.27]];
+      [[4.76,.37],[4.51,1.54],[3.95,2.88],[2.85,4.09],[1.61,5.05],[.54,6.55],[.09,8.47],[.09,23.6]]:
+      [[4.22,-1.81],[4.38,.17],[4.01,1.98],[3.13,3.43],[2.29,4.03],[1.27,5.49],[1.27,27.27]];
     const [start,end]=[[.421,.992],[.396,.969],[0,.54],[.192,.732]][a.i];
     a.courtScale=(gun ? .56 : a.i ? .82 : .66)*scale;
-    if(a.i===1)a.backtrack=1.55;
+    if(a.i===1)a.backtrack=.23;
     a.front=gun;a.depth=gun?34.65:30.4;a.lateral=side*(gun?4.6:6.87);
     const points=route.map(([x,z])=>[x*side*scale,z*scale]);
     fan(points,side*(gun?5.51:10.75),gun?33.95:28.65);

@@ -153,8 +153,9 @@ window.GloryBroadside = /* @__PURE__ */ (() => {
     };
   }
   function effects(T, scene, v, impact) {
+    const ashore = v.fit === "fort";
     const group = new T.Group();
-    group.name = "naval-broadside";
+    group.name = ashore ? "fort-salvo" : "naval-broadside";
     scene.add(group);
     const { mesh, puff } = GloryLoss.haze(T, group, Math.max(90, 16 * v.rounds.length));
     const ball = new T.InstancedMesh(
@@ -167,7 +168,7 @@ window.GloryBroadside = /* @__PURE__ */ (() => {
     const matrix = new T.Matrix4(), point = new T.Vector3(), axis = new T.Vector3();
     const thick = v.fit === "battleship", iron = v.iron, scale = v.scale;
     const radius = (iron ? 1.53 : thick ? 0.87 : v.fit === "privateer" ? 0.91 : 1.08) * scale;
-    const active = [], glint = reflection(T, group);
+    const active = ashore ? v.rounds : [], glint = ashore ? null : reflection(T, group);
     function ignite(hull, t) {
       hull.parent.updateMatrix();
       hull.updateMatrix();
@@ -215,7 +216,7 @@ window.GloryBroadside = /* @__PURE__ */ (() => {
         if (a < 0) continue;
         const size = radius * (0.79 + 0.43 * s);
         const drift = 1.03 + Math.sin(13 * s);
-        const age = clamp(a / 1.31);
+        const age = clamp(a / (ashore ? 1.03 : 1.31));
         if (age < 1) {
           const spread = 1 - Math.pow(1 - age, 4);
           const reach = (1.14 + spread * (7.6 + s * 5)) * size;
@@ -257,7 +258,7 @@ window.GloryBroadside = /* @__PURE__ */ (() => {
           const q = a / flight, h = 4 * p.peak * q * (1 - q);
           const u = x + (p.endX - x) * q, w = z + (p.endZ - z) * q;
           const py = y + (p.endY - y) * q + h;
-          const k = iron ? 0.74 : thick ? 0.41 : 0.52;
+          const k = ashore ? 0.76 * scale : iron ? 0.74 : thick ? 0.41 : 0.52;
           matrix.makeScale(k, k, k);
           matrix.setPosition(u, py, w);
           ball.setMatrixAt(ball.count++, matrix);
@@ -300,7 +301,7 @@ window.GloryBroadside = /* @__PURE__ */ (() => {
           }
         }
       }
-      glint(wx, wz, t, weight, scale);
+      glint == null ? void 0 : glint(wx, wz, t, weight, scale);
       mesh.visible = mesh.count > 0;
       ball.visible = ball.count > 0;
       if (mesh.visible) {
@@ -397,5 +398,5 @@ window.GloryBroadside = /* @__PURE__ */ (() => {
       return !!live.size;
     } };
   }
-  return { create };
+  return { create, effects };
 })();

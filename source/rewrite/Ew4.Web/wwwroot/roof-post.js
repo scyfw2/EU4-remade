@@ -21,6 +21,7 @@ window.GloryRoofPost=(()=>{
     const deck=window.GloryAsia?.cities[code]?.roof;
     if(deck)return deck;
     const site=item.userData.site;
+    if(site?.roof)return site.roof;
     if(!site?.banner)return;
     // Use the side of the town hall, leaving the clock and finial intact.
     const [x,,z]=site.banner,{bearing:b,scale:s}=site.court;

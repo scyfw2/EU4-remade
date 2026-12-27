@@ -133,7 +133,8 @@ window.GloryBroadside=(()=>{
   function effects(T,scene,v,impact){
     // Origins are sampled from the recoiling hull on discharge, then left
     // in the world. The guns roll back under smoke that drifts independently.
-    const group=new T.Group();group.name='naval-broadside';scene.add(group);
+    const ashore=v.fit==='fort';
+    const group=new T.Group();group.name=ashore?'fort-salvo':'naval-broadside';scene.add(group);
     const {mesh,puff}=GloryLoss.haze(T,group,Math.max(90,16*v.rounds.length));
     const ball=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),
       new T.MeshStandardMaterial({color:0x343132,roughness:.57,metalness:.31}),v.rounds.length);
@@ -141,7 +142,9 @@ window.GloryBroadside=(()=>{
     const matrix=new T.Matrix4(),point=new T.Vector3(),axis=new T.Vector3();
     const thick=v.fit==='battleship',iron=v.iron,scale=v.scale;
     const radius=(iron?1.53:thick ? .87:v.fit==='privateer' ? .91:1.08)*scale;
-    const active=[],glint=reflection(T,group);
+    // Forts precompute muzzle locations at full elevation. Only a ship
+    // needs to sample a moving deck or reflect the flashes off the sea.
+    const active=ashore?v.rounds:[],glint=ashore?null:reflection(T,group);
     function ignite(hull,t){
       hull.parent.updateMatrix();hull.updateMatrix();
       matrix.multiplyMatrices(hull.parent.matrix,hull.matrix);
@@ -175,7 +178,7 @@ window.GloryBroadside=(()=>{
         if(a<0)continue;
         const size=radius*(.79+.43*s);
         const drift=1.03+Math.sin(13*s);
-        const age=clamp(a/1.31);
+        const age=clamp(a/(ashore?1.03:1.31));
         if(age<1){
           const spread=1-Math.pow(1-age,4);
           const reach=(1.14+spread*(7.6+s*5))*size;
@@ -193,7 +196,7 @@ window.GloryBroadside=(()=>{
           const q=a/flight,h=4*p.peak*q*(1-q);
           const u=x+(p.endX-x)*q,w=z+(p.endZ-z)*q;
           const py=y+(p.endY-y)*q+h;
-          const k=iron ? .74:thick ? .41:.52;
+          const k=ashore?.76*scale:iron ? .74:thick ? .41:.52;
           matrix.makeScale(k,k,k);matrix.setPosition(u,py,w);
           ball.setMatrixAt(ball.count++,matrix);
         }else if(p.spray){
@@ -225,7 +228,7 @@ window.GloryBroadside=(()=>{
           }
         }
       }
-      glint(wx,wz,t,weight,scale);
+      glint?.(wx,wz,t,weight,scale);
       mesh.visible=mesh.count>0;ball.visible=ball.count>0;
       if(mesh.visible){mesh.instanceColor.needsUpdate=mesh.instanceMatrix.needsUpdate=true;}
       if(ball.visible)ball.instanceMatrix.needsUpdate=true;
@@ -315,5 +318,5 @@ window.GloryBroadside=(()=>{
     }
     return {prepare,sync,clear,live,get moving(){return !!live.size;}};
   }
-  return {create};
+  return {create,effects};
 })();

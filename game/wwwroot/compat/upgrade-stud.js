@@ -19,6 +19,7 @@ window.GloryUpgradeStud = function(T, { root, fresh, level, paint, ground: surfa
     return parts2;
   }
   const gate = site.rails.find((r) => r.hinge).hinge, door = spans(gate);
+  const entry = site.paddock, gateZ = entry.z, gateX = gate.x;
   const pen = spans(site.pen), rails = site.rails.map(spans);
   function raise(parts2, r, depth) {
     for (const { i, position, base } of parts2) {
@@ -180,9 +181,9 @@ window.GloryUpgradeStud = function(T, { root, fresh, level, paint, ground: surfa
   root.add(lead);
   function seek(t) {
     if (carpenter) carpenter(
-      20.66,
+      gateX + 3,
       0.06,
-      11.72,
+      gateZ + 2.23,
       0,
       0,
       t < 0.36 ? 1 : 0.5 + 0.5 * cos((t - 0.36) * pi * 34),
@@ -199,13 +200,13 @@ window.GloryUpgradeStud = function(T, { root, fresh, level, paint, ground: surfa
     fade(mount, stood ? 0 : alpha);
     fade(lead, alpha * range(t, 0.924, 0.861));
     const progress = range(t, 0.499, 0.887), x = 27.2 + (horse.x - 27.2) * progress;
-    const inside = range(x, 18.24, horse.x), z = 9.56 + (horse.z - 9.56) * inside;
+    const inside = range(x, gateX + 0.58, horse.x), z = gateZ + (horse.z - gateZ) * inside;
     const yaw = pi + (horse.yaw - pi) * inside;
     const walkAmount = range(t, 0.517, 0.568) * range(t, 0.887, 0.834);
     const distance = 27.2 - x, phase = distance * 1.94, step = distance * 2.65;
     const driveway = (x2, z2) => {
       const turf = surface ? Math.max(-0.68, Math.min(1.18, surface(x2, z2))) : 0;
-      const dirt = range(x2, 19.81, 18.63);
+      const dirt = range(x2, gateX + 2.16, gateX + 0.98);
       return 0.012 + 0.36 * dirt + turf * (1 - dirt);
     };
     const ground = driveway(x, z);
@@ -217,7 +218,7 @@ window.GloryUpgradeStud = function(T, { root, fresh, level, paint, ground: surfa
       const hind = (driveway(x + size * 1.47, z) - ground) / size;
       nod = walk(phase, walkAmount, (x2) => x2 > 0 ? fore : hind);
     }
-    const dx = x - 3.43 * size, dz = 9.09 + (level === 3 ? -0.59 : -0.43) * inside;
+    const dx = x - 3.43 * size, dz = gateZ - 0.4 + (level === 3 ? -0.59 : -0.43) * inside;
     const road = driveway(dx, dz) + 0.016;
     groom(dx, road, dz, step, walkAmount, 0, alpha * exit);
     if (!lead.visible) return;

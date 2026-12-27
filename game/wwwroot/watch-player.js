@@ -59,7 +59,7 @@ window.WatchPlayer=function(T,{scene,field,open,dispose}){
     area=options.area;site=options.site;
     if(upgrade){
       unit=options.make();
-      field.paint('fr');field.firingLane(null,unit.kind==='port');
+      field.paint(unit.region||'fr');field.blend(unit.root);field.firingLane(null,unit.kind==='port');
     }else{
       chosen=name;
       field.firingLane(options.direction);

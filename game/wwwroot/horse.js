@@ -504,6 +504,7 @@ window.GloryHorse=(()=>{
     // On a running strike the path already carries the mount through
     // contact. The planted attack rig is only for a stationary defender.
     const a=p.runningAttack?null:p.attack;
+    const trot=p.sortie?ramp(w,.03,.28)*(1-ramp(w,.61,.92)):0;
     if(loss)model.userData.dust.visible=false;
     else dustPose(model.userData.dust,a,phase,w,p.runningAttack);
     const {check=0,brace=p.brace??0,surge=0,kick=p.attack?.kick??0}=a||{};
@@ -548,6 +549,15 @@ window.GloryHorse=(()=>{
       let x=base+side*(fore?6:-10)*(1-w)+advance+(hoof?.x??(fore?rear*(24+side*12)+19*paw:0));
       let y=w*fold*(fore?45:36)+(hoof?.y??(fore?rear*(92+side*8)+14*paw:0));
       let curl=-(fore?1.04:.77)*w*fold*(1.54-1.15*u)+(hoof?.curl??(fore?-.93*rear-.32*paw:0));
+      // Cross-diagonal pairs take a short collected trot before the
+      // gallop. Blend the targets rather than abruptly changing phases.
+      if(trot){
+        const beat=phase+((fore?side:-side)>0?Math.PI:0);
+        const lift=Math.max(0,Math.sin(beat));
+        x=mix(x,base+side*(fore?6:-10)-28*Math.cos(beat),trot);
+        y=mix(y,(fore?26:21)*lift,trot);
+        curl=mix(curl,-lift*(fore?.72:.51),trot);
+      }
       if((fore?side:-side)*diagonal>0){
         x+=(fore?16:10)*collected;
         y+=(fore?39:24)*collected;
@@ -590,9 +600,12 @@ window.GloryHorse=(()=>{
     rider.rotation.z=.2*rear+.4*rock+.068*brace-.047*check;
     // Once he clears the saddle, his momentum is no longer the
     // movement of the horse. Release the reins to lie on the withers.
-    const hand=GloryRider.pose(rider,{...p,loss,lift,drive:bow});
+    const dismount=loss?null:p.dismount;
+    if(dismount)dismount.seat(rider);
+    const hand=GloryRider.pose(rider,{...p,dismount,loss,lift,drive:bow});
     rider.updateMatrix();
     const grip=hand.clone().applyMatrix4(rider.matrix);
+    if(dismount)dismount.reins(grip);
     if(loss){
       const release=ramp(loss.t,loss.release,loss.release+.125);
       const loose=at(neck,46,153);

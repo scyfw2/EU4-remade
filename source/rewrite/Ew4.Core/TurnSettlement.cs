@@ -91,6 +91,34 @@ public sealed record SiteEndResult(IReadOnlyList<UnitEndResult> Units, int Build
 
 public static class TurnSettlement
 {
+    // The UI reports recovery before fire damage, without rolling hazards or consuming a siege.
+    internal static (int Health, bool ForceRecovery) Recover(UnitEndInput unit, string? buildingKind,
+        int buildingHealing, bool besieged, ref bool siegeUsed)
+    {
+        int health = unit.Health;
+        bool force = unit.ForceRecovery;
+        void Heal(int amount) => health = (int)Math.Min(unit.MaximumHealth, (long)health + amount);
+        if (unit.Shortage == 0)
+        {
+            if ((unit.ConstructionTurns == 0 && !unit.Acted) || force)
+            {
+                if (!unit.IgnoreSiteEffects && buildingKind != null)
+                {
+                    bool reduced = besieged && !siegeUsed && buildingHealing > 0 && health < unit.MaximumHealth;
+                    Heal(reduced ? buildingHealing / 2 : buildingHealing);
+                    siegeUsed |= reduced;
+                }
+                if (unit.SupervisedFort && unit.ConstructionTurns == 0) Heal((int)((long)unit.MaximumHealth * 3 / 100));
+                force = false;
+                Heal(unit.VeterancyHealing);
+                if (unit.HasCommander && (unit.IgnoreSiteEffects || buildingKind == null)) Heal(unit.FieldHealing);
+            }
+            Heal(unit.AdjacentHealing);
+            if (unit.HasCommander) Heal(unit.TitleHealing);
+        }
+        return (health, force);
+    }
+
     public static SiteEndResult EndSite(SiteEndInput input, Ew4Random random, SiteEndRules? configuration = null)
     {
         var rules = configuration ?? new();
@@ -113,27 +141,7 @@ public static class TurnSettlement
         if (siteFire > 0 && firefighter != null) siteFire--;
         foreach (var unit in input.Units)
         {
-            int health = unit.Health;
-            bool force = unit.ForceRecovery;
-            void Heal(int amount) => health = (int)Math.Min(unit.MaximumHealth, (long)health + amount);
-            if (unit.Shortage == 0)
-            {
-                if ((unit.ConstructionTurns == 0 && !unit.Acted) || force)
-                {
-                    if (!unit.IgnoreSiteEffects && input.BuildingKind != null)
-                    {
-                        bool reduced = input.Besieged && !siegeUsed && input.BuildingHealing > 0 && health < unit.MaximumHealth;
-                        Heal(reduced ? input.BuildingHealing / 2 : input.BuildingHealing);
-                        siegeUsed |= reduced;
-                    }
-                    if (unit.SupervisedFort && unit.ConstructionTurns == 0) Heal((int)((long)unit.MaximumHealth * 3 / 100));
-                    force = false;
-                    Heal(unit.VeterancyHealing);
-                    if (unit.HasCommander && (unit.IgnoreSiteEffects || input.BuildingKind == null)) Heal(unit.FieldHealing);
-                }
-                Heal(unit.AdjacentHealing);
-                if (unit.HasCommander) Heal(unit.TitleHealing);
-            }
+            var (health, force) = Recover(unit, input.BuildingKind, input.BuildingHealing, input.Besieged, ref siegeUsed);
             int burning = unit.Firefighter && unit.Burning > 0 ? unit.Burning - 1 : unit.Burning;
             bool extinguished = (unit == firefighter && input.Environment == 1) || (unit.Firefighter && unit.Burning == 1);
             bool fireMorale = extinguished && local.Next(100) < 25;

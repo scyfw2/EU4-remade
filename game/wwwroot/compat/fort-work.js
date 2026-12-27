@@ -8,7 +8,7 @@ window.GloryFortWork = (() => {
   const type = (u) => u.profile.split(".").at(-2);
   const fort = (u) => u.category === "fort" && u.layer !== "air" && turns[type(u)];
   const stage = (n, kind) => n > 0 ? 0.31 + 0.4 * (1 - clamp((n - 1) / (turns[kind] - 1))) : 1;
-  function watch(T, group) {
+  function rig(T, group) {
     const { position, normal } = group.children[0].geometry.attributes;
     const { doors = [], signal, sections } = group.userData;
     const guns = sections.filter((s) => s.role === "gun");
@@ -18,7 +18,8 @@ window.GloryFortWork = (() => {
     function rotate(start, end, [x, y, z], yaw, a = 0, elevation = 0, slide = 0) {
       m.makeRotationY(yaw + a);
       const dx = x + slide * m.elements[8], dz = z + slide * m.elements[10];
-      if (elevation) m.multiply(rx.makeRotationX(-elevation)).multiply(ry.makeRotationY(-a));
+      if (elevation) m.multiply(rx.makeRotationX(-elevation));
+      if (a) m.multiply(ry.makeRotationY(-a));
       for (let i = start; i < end; i += 3) {
         v.set(xyz[i] - x, xyz[i + 1] - y, xyz[i + 2] - z).applyMatrix4(m);
         position.array[i] = v.x + dx;
@@ -27,15 +28,18 @@ window.GloryFortWork = (() => {
         v.fromArray(norm, i).applyMatrix4(m).toArray(normal.array, i);
       }
     }
+    function aim(g, yaw, elevation, slide) {
+      rotate(g.start, g.barrel, g.pivot, yaw);
+      rotate(g.barrel, g.end, g.trunnion, yaw, g.angle, elevation, slide * g.scale);
+      position.needsUpdate = normal.needsUpdate = true;
+    }
     function seek(t) {
       for (const d of doors) rotate(d.start, d.end, d.pivot, d.side * 1.27 * bell(t, 0, 0.27, 0.68, 0.98));
       for (const [i, g] of guns.entries()) {
         const u = t - 0.16 * i / Math.max(1, guns.length - 1);
         const ready = bell(u, 0.025, 0.23, 0.55, 0.83);
         const yaw = (g.heavy ? 0.42 : guns.length === 1 ? 0.32 : 0.177) * (bell(u, 0, 0.17, 0.24, 0.48) - 0.81 * bell(u, 0.24, 0.48, 0.61, 0.84));
-        rotate(g.start, g.barrel, g.pivot, yaw);
-        const [x, y, z] = g.pivot;
-        rotate(g.barrel, g.end, [x, y + 2.31 * g.scale, z], yaw, g.angle, 0.256 * ready, 0.82 * ready * g.scale);
+        aim(g, yaw, 0.256 * ready, 0.82 * ready);
       }
       if (signal) {
         const k = bell(t, 0, 0.17, 0.71, 1), [x, , z] = signal.head;
@@ -55,7 +59,7 @@ window.GloryFortWork = (() => {
       }
       position.needsUpdate = normal.needsUpdate = true;
     }
-    return { seek, reset };
+    return { seek, reset, aim };
   }
   function carrier(T, front, floor, coast) {
     const xyz = new T.Vector3(), tip = new T.Vector3(), up = new T.Vector3(0, 1, 0);
@@ -179,46 +183,12 @@ window.GloryFortWork = (() => {
       for (const m of parts) m.dispose();
     } };
   }
-  function frontage(T, rig, local, pace, index) {
-    const mast = rig.root.children.find((o) => o.isGroup);
-    const [, wheel, line, sling] = (mast == null ? void 0 : mast.children) || [];
-    const attr = sling == null ? void 0 : sling.geometry.attributes.position, color = sling == null ? void 0 : sling.geometry.attributes.color;
-    const cargo = [];
-    if (attr) {
-      const paint = new T.Color(), clay = /* @__PURE__ */ new Set([11096631, 12219988, 9850170]);
-      for (let i = 0; i < attr.count; i++) {
-        if (clay.has(paint.fromBufferAttribute(color, i).getHex()))
-          cargo.push([i, attr.getY(i)]);
-      }
-    }
-    let previous = 1;
-    function payload(load) {
-      if (load === previous) return;
-      previous = load;
-      for (const [i, y] of cargo) attr.setY(i, 0.194 + (y - 0.194) * load);
-      attr.needsUpdate = true;
-    }
-    function update(t, clock) {
+  function frontage(rig2, local, index) {
+    return (t, clock) => {
       const k = local(t);
-      if (clock == null || k < 0.243 || k > 0.79) {
-        if (mast) payload(1);
-        rig.seek(k);
-        return;
-      }
-      const swing = (clock * (1.22 + 0.032 * index) + index * 0.37) % 1;
-      rig.seek(0.248 + 0.107 * swing / pace);
-      if (!mast) return;
-      const q = (clock / 5.8 + index * 0.183) % 1;
-      const sweep = bell(q, 0.48, 0.55, 0.67, 0.73);
-      const land = bell(q, 0.55, 0.581, 0.64, 0.67);
-      const height = mast.position.y, lift = (height + 1.24) * bell(q, 0.322, 0.48, 0.73, 0.918) - 1.24 * land;
-      mast.rotation.y = -0.37 * (1 - sweep);
-      sling.position.y = lift - height;
-      wheel.rotation.z = lift / 0.69;
-      line.scale.y = 3.65 - 1.87 - sling.position.y;
-      payload(bell(q, 0.266, 0.328, 0.576, 0.633));
-    }
-    return update;
+      if (clock == null || k < 0.243 || k > 0.79) rig2.seek(k);
+      else rig2.cycle(clock, index);
+    };
   }
   function works(T, group, height) {
     const mesh = group.children[0], attr = mesh.geometry.attributes.position;
@@ -229,7 +199,8 @@ window.GloryFortWork = (() => {
     const wall = coast ? 6.9 : small ? 8.45 : large ? 11.15 : 9.75;
     const root = new T.Group(), rigs = [];
     const { x, y, z } = group.position, ca = Math.cos(group.rotation.y), sa = Math.sin(group.rotation.y);
-    const ground = (u, v) => height(x + ca * u + sa * v, z + ca * v - sa * u) - y;
+    const size = group.scale.x;
+    const ground = (u, v) => (height(x + size * (ca * u + sa * v), z + size * (ca * v - sa * u)) - y) / size;
     function scaffold(bearing, r, width, h, hoist = false, shift = 0) {
       const a = angle + bearing, u = r * Math.sin(a), v = r * Math.cos(a);
       const floor = Math.min(
@@ -238,12 +209,12 @@ window.GloryFortWork = (() => {
         ground(u + Math.cos(a) * width / 2, v - Math.sin(a) * width / 2),
         ground(u - Math.cos(a) * width / 2, v + Math.sin(a) * width / 2)
       ) - 0.24;
-      const k = 1.58, pace = 1.36 + rigs.length * 0.08, rig = GloryUpgradeRig(T, { width: width / k, height: (h - floor) / k, hoist, pace });
-      rig.root.position.set(u, floor, v);
-      rig.root.rotation.y = a;
-      rig.root.scale.setScalar(k);
-      root.add(rig.root);
-      rigs.push(frontage(T, rig, (t) => clamp((t - shift) / 0.927), pace, rigs.length));
+      const k = 1.58, pace = 1.36 + rigs.length * 0.08, rig2 = GloryUpgradeRig(T, { width: width / k, height: (h - floor) / k, hoist, pace });
+      rig2.root.position.set(u, floor, v);
+      rig2.root.rotation.y = a;
+      rig2.root.scale.setScalar(k);
+      root.add(rig2.root);
+      rigs.push(frontage(rig2, (t) => clamp((t - shift) / 0.927), rigs.length));
     }
     if (coast) {
       for (const side of [-1, 1]) scaffold(side * Math.PI / 2, 20.3, 17.5, 6.35, side < 0, side < 0 ? 0 : 0.04);
@@ -263,12 +234,12 @@ window.GloryFortWork = (() => {
     const keep = sections.find((s) => s.role === "keep");
     if (keep) {
       const [u, b, v] = keep.pivot, k = 1.51;
-      const rig = GloryUpgradeRig(T, { width: 6.52, height: (signal.foot - b - 2.04) / k, pace: 1.25 });
-      rig.root.position.set(u + Math.sin(angle) * 4.78, b, v + Math.cos(angle) * 4.78);
-      rig.root.rotation.y = angle;
-      rig.root.scale.setScalar(k);
-      root.add(rig.root);
-      rigs.push(frontage(T, rig, (t) => clamp((t - 0.34) / 0.645), 1.25, rigs.length));
+      const rig2 = GloryUpgradeRig(T, { width: 6.52, height: (signal.foot - b - 2.04) / k, pace: 1.25 });
+      rig2.root.position.set(u + Math.sin(angle) * 4.78, b, v + Math.cos(angle) * 4.78);
+      rig2.root.rotation.y = angle;
+      rig2.root.scale.setScalar(k);
+      root.add(rig2.root);
+      rigs.push(frontage(rig2, (t) => clamp((t - 0.34) / 0.645), rigs.length));
     }
     const signRoot = new T.Group();
     signRoot.rotation.y = coast ? Math.PI : angle;
@@ -296,7 +267,7 @@ window.GloryFortWork = (() => {
         labourer.seek(t, seconds / 5.8 % 1);
         if (t > 0.21 && t < 0.81) signs(0.5 + 0.25 * Math.sin(seconds * 1.6));
       }
-      for (const rig of rigs) rig(t, seconds);
+      for (const rig2 of rigs) rig2(t, seconds);
     }
     group.add(root);
     function course(start, end, top) {
@@ -358,8 +329,9 @@ window.GloryFortWork = (() => {
     }
     return { seek, reset, animate };
   }
-  function create(T, keeps, height) {
+  function create(T, keeps, height, scene, discard, projects) {
     const jobs = /* @__PURE__ */ new Map(), sites = /* @__PURE__ */ new Map();
+    const firing = scene && GloryFortFire.create(T, scene, keeps, height, discard, rig);
     let stamped = 0, watching = null, dirty = false, prior, units;
     function unitMap(st) {
       if (st !== prior) {
@@ -388,14 +360,14 @@ window.GloryFortWork = (() => {
       timer = 0;
     }
     function animate(rect, time, allow, render) {
-      if (!allow || reduce.matches || !sites.size) {
+      if (!allow || reduce.matches || !sites.size && !(projects == null ? void 0 : projects.size)) {
         cancel();
         last = -Infinity;
         return false;
       }
       let active = false, changed = false;
       const interval = 58, due = time < last || time - last >= interval - 1;
-      for (const site of sites.values()) {
+      for (const group of [sites, projects]) if (group) for (const site of group.values()) {
         const { x, z } = site.model.position;
         if (x < rect.left - 32 || x > rect.left + rect.width + 32 || z < rect.top - 32 || z > rect.top + rect.height + 32) continue;
         active = true;
@@ -425,6 +397,7 @@ window.GloryFortWork = (() => {
       last = -Infinity;
       standDown();
       jobs.clear();
+      firing == null ? void 0 : firing.clear();
       for (const id of sites.keys()) release(id);
       prior = units = null;
     }
@@ -490,8 +463,9 @@ window.GloryFortWork = (() => {
           dirty = true;
         }
       }
+      if (firing == null ? void 0 : firing.sync(time, combat, deaths, motions, training, sites, skip)) dirty = true;
       if (picked && model && !sites.has(selected) && time - selectedAt < 1740) {
-        watching = { model, id: selected, action: watch(T, model) };
+        watching = { model, id: selected, action: rig(T, model) };
       }
       if (watching) {
         const t = clamp((time - stamped) / 1740);
@@ -507,12 +481,18 @@ window.GloryFortWork = (() => {
       return changed;
     }
     function pose(id) {
+      const shot = firing == null ? void 0 : firing.pose(id);
+      if (shot) return shot;
       if (watching && watching.id === id) return { kind: "watch", phase: watching.phase };
       const site = sites.get(id);
       return site ? { kind: jobs.has(id) ? "build" : "site", phase: site.phase } : null;
     }
-    return { queue, sync, clear, pose, animate, get moving() {
-      return !!watching || jobs.size > 0;
+    function prepare(plans) {
+      var _a;
+      return (_a = firing == null ? void 0 : firing.prepare(plans)) != null ? _a : 0;
+    }
+    return { queue, sync, clear, pose, animate, prepare, get moving() {
+      return !!watching || jobs.size > 0 || !!(firing == null ? void 0 : firing.moving);
     } };
   }
   return { create };

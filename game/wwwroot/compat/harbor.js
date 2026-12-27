@@ -1,6 +1,6 @@
 "use strict";
 window.GloryHarbor = /* @__PURE__ */ (() => {
-  function build(T, level, seed, upgrade = 0) {
+  function build(T, level, seed, upgrade = 0, boats = null) {
     const tier = Math.max(1, Math.min(5, level | 0));
     let s = (seed | 0) ^ 1640531527;
     const rand = () => ((s = Math.imul(1664525, s) + 1013904223 | 0) >>> 0) / 4294967296;
@@ -246,25 +246,42 @@ window.GloryHarbor = /* @__PURE__ */ (() => {
       for (const f of [-1, 1]) beam([a, 7.72, b + 8.5], [a + f * 0.74, 6.79, b + 8.5], 0.07, cable);
       crate(a, 5.26, b + 8.5, 1.62);
       keg(x + 1, 3.15, 7.9);
-      const hull = (y, s2) => [[-0.1, 4], [1.03, 2.08], [1.31, -0.84], [0.86, -3.63], [-0.8, -3.63], [-1.31, -0.84], [-1.03, 2.08]].map(([u, v]) => [-27.2 + s2 * u, y, 2 + s2 * v]);
-      skin(hull(-0.27, 0.58), hull(0.72, 1), oak);
-      lid(hull(0.72, 1), shade);
-      skin(hull(0.72, 1), hull(0.99, 1.04), cap);
-      for (const z of [-0.15, 1.71, 3.59]) block(-27.2, 0.83, z, 2.27, 0.14, 0.44, honey);
-      const cleat = 4.45;
-      beam([-27.3, 0.89, 6], [-24.59, 3.53, cleat], 0.065, cable);
+      const first = positions.length, pivot = [-27.2, 0, 2];
+      const hull = (y, s2) => [[-0.1, 4], [1.03, 2.08], [1.31, -0.84], [0.86, -3.63], [-0.8, -3.63], [-1.31, -0.84], [-1.03, 2.08]].map(([u, v]) => [pivot[0] + s2 * u, y, pivot[2] + s2 * v]);
+      const bottom = boats ? hull(-0.6, 0.44) : hull(-0.27, 0.58), deck = hull(0.72, 1), rim = hull(0.99, 1.04);
+      skin(bottom, deck, oak);
+      lid(deck, shade);
+      skin(deck, rim, cap);
+      for (const z of [-0.15, 1.71, 3.59]) block(pivot[0], 0.83, z, 2.27, 0.14, 0.44, honey);
+      if (boats) {
+        boats.push({
+          positions: positions.splice(first),
+          colors: colors.splice(first),
+          pivot,
+          forward: [0, 0, 1],
+          sea: true,
+          tie: [rim[0], [-24.86, 3.53, 4.45]]
+        });
+      } else beam([-27.3, 0.89, 6], [-24.59, 3.53, 4.45], 0.065, cable);
     }
-    function signal(x, z) {
-      const y = 21;
-      drum(x, 5.4, z, 0.23, y - 5.4, oak, 0.11, 7);
-      drum(x, y, z, 0.25, 0.38, 12884559, 0.18, 7);
-      beam([x - 0.92, y - 3.21, z], [x + 1.45, y - 3.21, z], 0.09, honey);
-      for (const f of [-1, 1]) beam([x, y - 1.76, z], [x + f * 0.91, y - 3.21, z], 0.047, cable, 4);
-      for (const [u, h, c1, c2] of [[0, 5, 15260335, 12008228], [3.37, 3.86, 15314239, 3428209]]) {
-        const a = y - u - 0.28;
-        quad([x, a - 2.35, z], [x + h * 0.4, a - 1.78, z + 0.53], [x + h * 0.4, a - 0.09, z + 0.53], [x, a, z], c1);
-        tri([x + h * 0.4, a - 1.78, z + 0.53], [x + h, a - 0.59, z - 0.12], [x + h * 0.4, a - 0.09, z + 0.53], c2);
+    function landing() {
+      const { x, y, z, foot, top, rise } = station;
+      block(15.63, -0.4, z, 6, 5.76, 5.22, 8747111);
+      for (let j = 0; j < 4; j++) block(13.35 + 1.52 * j, 5.34, z, 1.48, y - 5.34, 5.45, cap);
+      const w = (top - foot) / 10;
+      for (let j = 0; j < 10; j++) {
+        const h = rise + (y - rise) * j / 10;
+        block(foot + (j + 0.5) * w, -0.45, z, w + 0.012, h + 0.26, 3.9, stone);
+        block(foot + (j + 0.5) * w, h - 0.19, z, w + 0.075, 0.19, 4.05, cap);
       }
+      for (const [u, h] of [[foot + 0.2, rise], [top + 0.45, y], [18.1, y]]) {
+        drum(u, -0.3, z + 2.08, 0.22, h + 1.16, oak);
+        drum(u, h + 0.47, z + 2.08, 0.235, 0.23, iron);
+      }
+      beam([foot + 0.2, rise + 0.65, z + 2.08], [top + 0.45, y + 0.65, z + 2.08], 0.076, cable);
+      drum(x, y, z, 0.57, 0.23, shade, 0.54);
+      drum(x, y + 0.23, z, 0.33, 0.44, iron, 0.29);
+      drum(x, y + 0.62, z, 0.35, 0.1, honey);
     }
     quay();
     mole();
@@ -274,7 +291,7 @@ window.GloryHarbor = /* @__PURE__ */ (() => {
     storehouse(-3.55, -17.46, 8.74, 8.6, 6.31 + tier * 0.4, tile, 12817264);
     if (tier > 1) storehouse(11.25, -16.95, 8.82, 7.8, 5.7 + tier * 0.55, tile === clay ? slate : clay, lime);
     if (tier > 2) storehouse(19.6, -16.98, 7.11, 8.54, 5.2 + tier * 0.48, slate, 12552296);
-    signal(1.8, -13.58);
+    landing();
     const stacks = [-20.34];
     if (tier === 1) stacks.push(10.39);
     if (tier < 3) stacks.push(19.34);
@@ -317,5 +334,21 @@ window.GloryHarbor = /* @__PURE__ */ (() => {
     group.add(mesh);
     return group;
   }
-  return { build };
+  const station = { x: 15.7, y: 5.72, z: -6, foot: 7.25, top: 12.7, rise: 1.1 };
+  function fitLaunch(site, r, boat) {
+    const c = Math.cos(site.angle), s = Math.sin(site.angle);
+    const free = (u, v) => {
+      const x = site.x + c * u + s * v, z = site.y - s * u + c * v;
+      return r.wet(x, z) && r.altitude(x, z) < 0.04;
+    };
+    for (const sign of [-1, 1]) for (const z of [2, 4, 6, 8, 10]) {
+      const x = -22 + 5.2 * sign;
+      if (![-3.55, -2, 0, 2, 3.55].every((d) => free(x, z + d) && free(x - 0.96, z + d) && free(x + 0.96, z + d))) continue;
+      boat.berth = [x, 0, z];
+      boat.tie[1] = [-22 + 2.86 * sign, 3.53, z <= 3 ? 4.45 : 9.45];
+      return true;
+    }
+    return false;
+  }
+  return { build, station, fitLaunch };
 })();

@@ -71,7 +71,7 @@ window.GloryThrownFlag = (() => {
   }
   return function(T, plot, routeHeight, stem, map) {
     var _a;
-    const floor = GloryFlagLanding(plot, routeHeight), { mast, watch } = plot;
+    const floor = plot.landingFloor || GloryFlagLanding(plot, routeHeight), { mast, watch } = plot;
     const vec = (x, y, z) => new T.Vector3(x, y, z);
     const startRot = new T.Quaternion().setFromEuler(new T.Euler(0, mast.angle, launch.lean, "YXZ"));
     const base = vec(launch.shaft, launch.lift, 0).applyAxisAngle(vec(0, 1, 0), mast.angle).add(vec(mast.x, mast.y, mast.z));
@@ -115,7 +115,7 @@ window.GloryThrownFlag = (() => {
       path2.arc = arc2;
       return path2;
     }
-    const path = choose(floor, start, mast, solve), { end, dir, side, arc } = path;
+    const path = plot.drop ? solve(...plot.drop) : choose(floor, start, mast, solve), { end, dir, side, arc } = path;
     const pole = new T.Mesh(stem.clone(), new T.MeshLambertMaterial({ vertexColors: true }));
     const cloth = new T.Mesh(
       new T.PlaneGeometry(1, 1, cols, rows),

@@ -102,3 +102,28 @@ window.WatchHorse = function(T, { nation = "fr", index = 0, role } = {}) {
   update({});
   return { root, update, head };
 };
+WatchHorse.trajectory = function(knots, measure = true) {
+  const clamp = (x) => Math.min(1, Math.max(0, x));
+  const last = knots[knots.length - 1][0], hz = 80;
+  function sample(t) {
+    let n = 1;
+    while (n < knots.length - 1 && t > knots[n][0]) n++;
+    const p = knots[n - 1], q = knots[n], h = q[0] - p[0], u = clamp((t - p[0]) / h);
+    const a = u * u * (3 - 2 * u), b = h * u * (1 - u) * (1 - u), c = h * u * u * (u - 1);
+    return [p[1] + a * (q[1] - p[1]) + b * p[3] + c * q[3], p[2] + a * (q[2] - p[2]) + b * p[4] + c * q[4]];
+  }
+  const length = new Float32Array(measure ? Math.ceil(last * hz) + 1 : 0);
+  let prev = sample(0);
+  for (let i = 1; i < length.length; i++) {
+    const q = sample(i / hz);
+    length[i] = length[i - 1] + Math.hypot(q[0] - prev[0], q[1] - prev[1]);
+    prev = q;
+  }
+  return (time) => {
+    const t = Math.max(0, Math.min(last, time)), k = Math.floor(t * hz), f = t * hz - k;
+    const from = sample(Math.min(last - 0.03, t - 0.035)), to = sample(t + 0.035);
+    const dx = to[0] - from[0], dz = to[1] - from[1];
+    const mixDistance = !measure ? 0 : f ? length[k] + f * (length[k + 1] - length[k]) : length[k];
+    return { p: sample(t), dx, dz, travel: mixDistance, speed: Math.hypot(dx, dz) / 0.07 };
+  };
+};

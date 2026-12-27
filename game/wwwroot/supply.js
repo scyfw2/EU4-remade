@@ -41,14 +41,16 @@ window.GlorySupply=(()=>{
       cache={lines,board,half,strips:lines.bands.map(band=>strip(band,board,half))};
     }
     d.save();
-    // The supply ribbon is painted above the depth buffer. Keep the last
-    // chevrons off the selected gun, just as the infantry sprite would.
-    const gun=board.batteries.models.get(b.selected?.id);
-    if(gun){
-      const {x,y:h,z}=gun.position,c=project({x,y:z},h+10*gun.scale.x);
+    // The HUD is drawn above the depth buffer. Stop at the outline
+    // of the visible column, even when its lead company is a battery.
+    const id=b.selected?.id,column=board.corps?.models.get(id)?.root;
+    const subject=column?.visible?column:board.batteries.models.get(id);
+    if(subject){
+      const {x,y:h,z}=subject.position,k=subject.scale.x,packed=subject===column;
+      const c=project({x,y:z},h+(packed?4:10)*k),radius=packed?Math.min(29,23*k):23*k;
       d.beginPath();d.rect(-5000,-5000,15000,15000);
-      d.moveTo(c.x+23*gun.scale.x,c.y);
-      d.ellipse(c.x,c.y,23*gun.scale.x,21*gun.scale.x,0,0,2*Math.PI);d.clip('evenodd');
+      d.moveTo(c.x+radius,c.y);
+      d.ellipse(c.x,c.y,radius,packed?radius*.84:21*k,0,0,2*Math.PI);d.clip('evenodd');
     }
     d.lineJoin=d.lineCap='round';
     const stroke=(color,w)=>{d.strokeStyle=color;d.lineWidth=w/z;d.stroke();};

@@ -557,6 +557,7 @@ window.GloryHorse = (() => {
     const { phase, ready, salute = 0 } = p;
     const w = p.speed * (1 - ((loss == null ? void 0 : loss.front) || 0)), rear = p.rear * (1 - ((loss == null ? void 0 : loss.front) || 0));
     const a = p.runningAttack ? null : p.attack;
+    const trot = p.sortie ? ramp(w, 0.03, 0.28) * (1 - ramp(w, 0.61, 0.92)) : 0;
     if (loss) model.userData.dust.visible = false;
     else dustPose(model.userData.dust, a, phase, w, p.runningAttack);
     const { check = 0, brace = (_a = p.brace) != null ? _a : 0, surge = 0, kick = (_c = (_b = p.attack) == null ? void 0 : _b.kick) != null ? _c : 0 } = a || {};
@@ -593,6 +594,13 @@ window.GloryHorse = (() => {
       let x = base + side * (fore ? 6 : -10) * (1 - w) + advance + ((_d = hoof == null ? void 0 : hoof.x) != null ? _d : fore ? rear * (24 + side * 12) + 19 * paw : 0);
       let y = w * fold * (fore ? 45 : 36) + ((_e = hoof == null ? void 0 : hoof.y) != null ? _e : fore ? rear * (92 + side * 8) + 14 * paw : 0);
       let curl = -(fore ? 1.04 : 0.77) * w * fold * (1.54 - 1.15 * u) + ((_f = hoof == null ? void 0 : hoof.curl) != null ? _f : fore ? -0.93 * rear - 0.32 * paw : 0);
+      if (trot) {
+        const beat = phase + ((fore ? side : -side) > 0 ? Math.PI : 0);
+        const lift2 = Math.max(0, Math.sin(beat));
+        x = mix(x, base + side * (fore ? 6 : -10) - 28 * Math.cos(beat), trot);
+        y = mix(y, (fore ? 26 : 21) * lift2, trot);
+        curl = mix(curl, -lift2 * (fore ? 0.72 : 0.51), trot);
+      }
       if ((fore ? side : -side) * diagonal > 0) {
         x += (fore ? 16 : 10) * collected;
         y += (fore ? 39 : 24) * collected;
@@ -631,9 +639,12 @@ window.GloryHorse = (() => {
     const seat = at(body, -4, 155);
     rider.position.set(seat[0], seat[1] + 3.6 * lift + 1.35 * (w + bow), 1.3 * w * Math.sin(phase));
     rider.rotation.z = 0.2 * rear + 0.4 * rock + 0.068 * brace - 0.047 * check;
-    const hand = GloryRider.pose(rider, { ...p, loss, lift, drive: bow });
+    const dismount = loss ? null : p.dismount;
+    if (dismount) dismount.seat(rider);
+    const hand = GloryRider.pose(rider, { ...p, dismount, loss, lift, drive: bow });
     rider.updateMatrix();
     const grip = hand.clone().applyMatrix4(rider.matrix);
+    if (dismount) dismount.reins(grip);
     if (loss) {
       const release = ramp(loss.t, loss.release, loss.release + 0.125);
       const loose = at(neck, 46, 153);

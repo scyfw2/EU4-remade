@@ -1,7 +1,7 @@
 'use strict';
 // A pair of trestles marks the approaches. Keep the rails level, but cut
 // each foot to meet the street, field or quay directly beneath it.
-window.GloryUpgradeSigns=function(T,{root,kind,special,field,fresh,fronts,ground,level}){
+window.GloryUpgradeSigns=function(T,{root,kind,special,field,fresh,fronts,ground,level,approaches}){
   const pi=Math.PI,clamp=x=>Math.max(0,Math.min(1,x));
   const ease=x=>(x=clamp(x),x*x*(3-2*x));
   const props=[],ink=new T.Color();
@@ -118,7 +118,9 @@ window.GloryUpgradeSigns=function(T,{root,kind,special,field,fresh,fronts,ground
     });
   }
 
-  if(kind==='port'){
+  if(approaches){
+    for(const point of approaches)place(...point);
+  }else if(kind==='port'){
     // Capstones between the mooring bollards, clear of the cargo lane.
     for(const x of [-9.315,9.315])place(x,-9.14,0,5.7);
   }else if(kind==='farmland'){

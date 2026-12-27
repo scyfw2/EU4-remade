@@ -295,6 +295,9 @@ window.GloryFoot=(()=>{
     const t=p.throwTime,throwing=t!=null,wind=throwing?pulse(t,-.58,-.27,-.185,.008):0;
     const cast=throwing?pulse(t,-.19,.025,.155,.51):0;
     const brace=p.brace??0,ground=p.groundArms??0;
+    const level=p.bayonet?.weight??0,drive=level*(p.bayonet?.thrust??0);
+    const windup=level*(p.bayonet?.coil??0);
+    const planted=level*(p.bayonet?.plant??0);
     const job=parts.spade&&p.work?.weight>0?workPose(p.work):null;
     const laboring=job?.w??0;
     if(parts.spade){hide(parts.spade);hide(parts.mallet);hide(parts.bag);a.workTip=null;}
@@ -311,20 +314,20 @@ window.GloryFoot=(()=>{
     const handover=pulse(load,.226,.34,.786,.91);
     const readyDip=p.present||0;
     const hip=add(origin,[
-      -.6+1.7*wave*walk-1.9*fire+2*aim+1.35*kneel-2.4*wind+4.1*cast-5*fall,
-      37.4+bobY-1.7*ready*(1-kneel)-1.8*readyDip*(1-kneel)-(mg?15.65:16.8)*kneel-2*lower-22*fall,
+      -.6+1.7*wave*walk-1.9*fire+2*aim+1.35*kneel-2.4*wind+4.1*cast-5*fall+6.5*drive-3.7*windup,
+      37.4+bobY-1.7*ready*(1-kneel)-1.8*readyDip*(1-kneel)-(mg?15.65:16.8)*kneel-2*lower-22*fall-5.8*drive-1.5*windup,
       .85*walk*wave+.72*aim]);
     if(job)hip[1]+=(37.4-16.8*job.kneel-(job.prop==='bag'?1.7:0)-hip[1]+origin[1])*laboring;
     hip[1]-=1.53*duck;
     const lean=.028+.15*walk+.067*ready+.099*aim-.142*fire+.227*lower-.17*wind+.35*cast+(mg ? .28:.155)*kneel+.1*brace*(1-aim)-1.27*fall;
-    const pitch=job?lean+(job.bend-lean)*laboring:lean+.294*duck;
-    const yaw=.115+ready*.34+aim*.49+(.35*crouch+.29*brace)*(1-aim)*(1-.55*ready)-walk*(.16+.19*wave)-.41*lower+.7*wind-.83*cast-.24*duck;
+    const pitch=job?lean+(job.bend-lean)*laboring:lean+.294*duck+.052*level+.266*drive-.143*windup;
+    const yaw=.115+ready*.34+aim*.49+(.35*crouch+.29*brace)*(1-aim)*(1-.55*ready)-walk*(.16+.19*wave)-.41*lower+.7*wind-.83*cast-.24*duck+.27*level-.28*drive+.156*windup;
     const up=unit([Math.sin(pitch),Math.cos(pitch),.052*walk*wave+.072*aim+fall*.5]);
     const side=unit(cross([Math.cos(yaw),0,Math.sin(yaw)],up));
     const front=cross(up,side),neck=add(hip,up,21.7);
     place(parts.coat,hip,front,up,side);
     const sight=.05+ready*.02+.10*wave*walk-.216*aim+.29*wind-.26*cast-.63*(p.inspect??0);
-    const nod=.04+.063*walk+.092*aim+.34*lower-.17*readyDip-.12*wind+.28*cast+.88*fall+.24*duck+(job?.bend??0)*.59*laboring;
+    const nod=.04+.063*walk+.092*aim+.34*lower-.17*readyDip-.12*wind+.28*cast+.88*fall+.24*duck+(job?.bend??0)*.59*laboring+.23*drive+.42*planted;
     const face=unit([Math.cos(sight),-Math.sin(nod-(p.elevation??0)),Math.sin(sight)]);
     const ear=unit(cross(face,[0,1,.14*aim]));
     place(parts.head,neck,face,cross(ear,face),ear);
@@ -332,6 +335,8 @@ window.GloryFoot=(()=>{
     const knees=parts.kilt?[]:null;
     for(const s of [-1,1]){
       const {position,roll}=foot(phase,s,walk,ready,kneel,mg,p.mark);
+      // Plant the advancing left boot while the rear foot stays braced.
+      if(s<0)position[0]+=8.7*Math.max(drive,planted);
       if(job?.prop==='bag'&&s<0)position[0]-=7.35*laboring;
       const sole=add(origin,position),ankle=add(sole,Y,3.05),joint=add(hip,side,s*3.15);
       const knee=hinge(joint,ankle,[1,0,.21*s],17.9);
@@ -345,7 +350,7 @@ window.GloryFoot=(()=>{
     }
 
     if(knees)drape(team,parts,hip,front,up,side,knees);
-    const lowered=Math.max(crouch,brace,aim);
+    const lowered=Math.max(crouch,brace,aim,level);
     const shoulder=s=>add(add(neck,up,-3.7),side,s*6.97);
     function arm(s,grip,axis=Y,raised=0){
       const top=shoulder(s);
@@ -440,7 +445,7 @@ window.GloryFoot=(()=>{
     angle+=(1.692+.032*wave-angle)*walk;
     angle+=(.72-.23*mount-(.62-.23*mount)*brace-angle)*low;
     angle+=(.102-angle)*duck;
-    angle+=(.008+fire*.143-angle)*aim;
+    angle+=(.008+(p.aimPitch??0)+fire*.143-angle)*aim;
     angle+=(1.47-angle)*lower;
     let grip=add(hip,[9.85+1.45*mount,1.23+3.27*mount,13.42-4.12*mount]);
     grip=mix(grip,add(hip,[9.94+.58*wave,3.1+.78*wave,13.7]),walk);
@@ -454,14 +459,22 @@ window.GloryFoot=(()=>{
       angle+=(.97-angle)*sling;
       grip=mix(grip,add(hip,[-1.5,-8.2,-9]),sling);
     }
+    // Draw the stock back beside the shoulder as the point rises, then
+    // roll the rear hand over it on the downward stroke. At extension
+    // the lock is at (27,52,4.5) relative to the planted soldier.
+    if(level){
+      angle+=((p.bayonet.pitch+.025*wave*walk)-angle)*level;
+      grip=mix(grip,add(hip,[9.3+(11.8-7*planted)*drive-3.7*windup,
+        8.4+.8*wave*walk+13.7*drive+9.6*windup+6*planted,7.6-3.1*drive+3.4*windup]),level);
+    }
     // Outer face of an anti-cavalry square. Seat the butt beside the
     // folded right leg, with the socket and blade above the forward knee.
     angle+=(.706-angle)*ground;
-    const drag=(-.038*mount-.19*low)*(1-aim)*(1-lower)-.045*aim;
+    const drag=((-.038*mount-.19*low)*(1-aim)*(1-lower)-.045*aim)*(1-level)-.054*level;
     const axis=unit([Math.cos(angle),Math.sin(angle),drag+(-.076-drag)*ground]);
     // Roll the lock away from the wrist until the stock reaches the
     // shoulder. The blade socket, muzzle and sling turn with the barrel.
-    const roll=1.18*(1-aim)*(1-lower)*(1-low)*(throwing?0:1)+1.24*lower;
+    const roll=1.18*(1-aim)*(1-lower)*(1-low)*(throwing?0:1)*(1-level)+1.24*lower;
     const perpendicular=unit(cross(Z,axis));
     const top=add(mul(perpendicular,Math.cos(roll)),cross(axis,perpendicular),Math.sin(roll));
     const across=cross(axis,top);
@@ -476,9 +489,9 @@ window.GloryFoot=(()=>{
     const muzzle=add(add(grip,axis,weapon.muzzle[0]),top,weapon.muzzle[1]);
     a.muzzle.set(...team.point(muzzle));
     const free=add(shoulder(-1),[2.2+10*wave*walk,-20.25+4*walk,-1.6]);
-    const hold=add(add(grip,axis,12+14.8*lower-5.38*aim-brace*(1-aim)),top,-.7);
+    const hold=add(add(grip,axis,12+14.8*lower-5.38*aim-brace*(1-aim)-4.3*drive),top,-.7);
     // Slide both hands up the fore-end as the butt descends.
-    let left=mix(free,hold,Math.max(mount,low,aim,lower,throwing?pulse(t,-.84,-.53,.38,.63):0));
+    let left=mix(free,hold,Math.max(mount,low,aim,lower,level,throwing?pulse(t,-.84,-.53,.38,.63):0));
     let right=grip;
     if(ground){
       right=add(grip,axis,14*ground);
@@ -521,8 +534,8 @@ window.GloryFoot=(()=>{
       if(load>.13&&load<.405)place(parts.cartridge,add(right,Y,1.35),axis,top,across);
       if(ram>.01)place(parts.rod,muzzle,mul(axis,(length+1)*ram/weapon.length),top,across);
     }
-    arm(-1,left,unit(mix(Y,axis,Math.max(aim,lower,low))));
-    arm(1,right,axis,wind+cast);
+    arm(-1,left,unit(mix(Y,axis,Math.max(aim,lower,low,level))));
+    arm(1,right,axis,wind+cast+.55*windup+.49*drive);
   }
   // Keep the joints at the instant of impact. A counter-volley can end
   // on any pose, including one knee down or one hand on the ramrod.

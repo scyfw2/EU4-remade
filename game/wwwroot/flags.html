@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="data:,">
-<title>据点换旗 · 荣耀之战</title>
+<title>换旗演示 · 演练观摩</title>
 <style>
 :root{--paper:#ece8df;--ink:#203536;--muted:#68685f;--edge:#cdc6b6;--gold:#ddbe80;--teal:#1a3336;--font:Georgia,"Songti SC","SimSun",serif}
 *{box-sizing:border-box}
@@ -91,15 +91,25 @@ footer{margin:0 4%;border-top:1px solid var(--edge);padding:10px 0 19px}
  .buttons button{width:30px}.foot{margin-top:5px}#play{width:39px;height:39px}
  #stamp{font-size:12px}#phase{font-size:16px;min-width:50px}
 }
+@media(max-height:520px){
+ .brand{padding:8px 15px}.brand svg{height:32px}h1{font-size:19px}small{display:none}
+ .search{margin:7px 12px;padding:4px 8px}nav button{padding:4px 1px 7px}
+ .scope{padding-bottom:4px}#list button{padding:5px 9px}
+ header{padding:7px 0}h2{font-size:20px}#detail{margin-top:1px}
+ footer{padding:3px 0 5px}.buttons button,#play{width:30px;height:30px}.foot{margin-top:2px}
+ .tools{top:6px}.tools button{font-size:12px;padding:3px 6px}
+}
+@media(max-width:980px){nav{gap:2px;padding:0 7px}nav button{font-size:13px}}
+@media(max-width:380px){.tools{gap:3px}.tools button{font-size:12px;padding:4px 6px}.check{font-size:11px}}
 </style></head>
 <body>
 <aside id="rail">
  <div class="brand">
   <svg viewBox="0 0 46 53" aria-hidden="true"><path d="M3 16V5l20-4 20 4v11M3 23v11q0 8 20 18 20-10 20-18V23M9 36h28M12 35V21l5 4v-5l6 5 6-5v5l5-4v14M20 35v-4a3 3 0 0 1 6 0v4M21 22V7q5-4 14 1l-4 3 4 4q-5-3-14 0"/></svg>
-  <div><small>GLORY · 3D</small><h1>据点换旗</h1></div>
+  <div><small>FLAG DRILL</small><h1>换旗演示</h1></div>
   <button id="close" aria-label="关闭目录">✕</button>
  </div>
- <nav aria-label="地图"><button data-tab="conquest1">欧洲 1798</button><button data-tab="campaign2_17">荣耀之战</button><button data-tab="atlas">名城</button></nav>
+ <nav aria-label="地图"><button data-tab="conquest1">欧洲 1798</button><button data-tab="campaign2_17">战役 1815</button><button data-tab="atlas">名城</button></nav>
  <label class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input type="search" id="search" aria-label="搜索据点" placeholder="搜索地名或格号"></label>
  <div class="scope"><select aria-label="建筑类型" id="kind"><option value="">全部据点</option><option value="city">城市</option><option value="industry">工厂</option><option value="stable">马场</option></select><div id="total"></div></div><div id="list"></div>
 </aside>
@@ -111,7 +121,7 @@ footer{margin:0 4%;border-top:1px solid var(--edge);padding:10px 0 19px}
  </header>
  <div id="scene">
   <canvas id="viewer" aria-label="三维据点换旗演练"></canvas>
-  <div class="tools"><button id="focus" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 21V3q6-3 14 1v10q-7-4-14-1"/></svg>旗台特写</button>
+  <div class="tools"><button id="drills" title="返回演练观摩">‹ 演练观摩</button><button id="focus" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 21V3q6-3 14 1v10q-7-4-14-1"/></svg>旗台特写</button>
   <button id="reset"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6"/></svg>复位</button></div>
   <div id="hint">拖动旋转 · 滚轮缩放</div><div id="status">正在加载据点模型…</div>
  </div>
@@ -127,35 +137,43 @@ footer{margin:0 4%;border-top:1px solid var(--edge);padding:10px 0 19px}
   <label class="check"><input id="auto" type="checkbox"> 逐城连播</label></div>
  </footer>
 </main>
-<script src="three.min.js?v=51"></script>
-<script src="atlas.js?v=51"></script>
-<script src="asian-cities.js?v=51"></script>
-<script src="asian-flags.js?v=51"></script>
-<script src="capitals-orient.js?v=51"></script>
-<script src="capitals-indies.js?v=51"></script>
-<script src="capitals-rivers.js?v=51"></script>
-<script src="capitals-central.js?v=51"></script>
-<script src="capitals-east.js?v=51"></script>
-<script src="capitals-north.js?v=51"></script>
-<script src="capitals-south.js?v=51"></script>
-<script src="works-borough.js?v=51"></script>
-<script src="works-foundry.js?v=51"></script>
-<script src="works-stud.js?v=51"></script>
-<script src="architecture.js?v=51"></script>
-<script src="gunner-head.js?v=51"></script>
-<script src="gunner-uniform.js?v=51"></script>
-<script src="infantry-head.js?v=51"></script>
-<script src="infantry-kit.js?v=51"></script>
-<script src="infantry-arms.js?v=51"></script>
-<script src="soldier.js?v=51"></script>
-<script src="watch-foot.js?v=51"></script>
-<script src="roof-post.js?v=51"></script>
-<script src="flag-detail.js?v=51"></script>
-<script src="flag-landing.js?v=51"></script>
-<script src="thrown-flag.js?v=51"></script>
-<script src="city-flags.js?v=51"></script>
-<script src="flag-catalog.js?v=51"></script>
-<script src="flag-stage.js?v=51"></script>
-<script src="flag-link.js?v=51"></script>
-<script src="flag-view.js?v=51"></script>
+<script src="three.min.js?v=115"></script>
+<script src="atlas.js?v=115"></script>
+<script src="asian-cities.js?v=115"></script>
+<script src="asian-flags.js?v=115"></script>
+<script src="capitals-orient.js?v=115"></script>
+<script src="capitals-indies.js?v=115"></script>
+<script src="capitals-rivers.js?v=115"></script>
+<script src="capitals-central.js?v=115"></script>
+<script src="capitals-east.js?v=115"></script>
+<script src="capitals-north.js?v=115"></script>
+<script src="capitals-south.js?v=115"></script>
+<script src="works-borough.js?v=115"></script>
+<script src="regional-borough.js?v=115"></script>
+<script src="regional-market.js?v=115"></script>
+<script src="eastern-works.js?v=115"></script>
+<script src="works-foundry.js?v=115"></script>
+<script src="works-stud.js?v=115"></script>
+<script src="channel-towns.js?v=115"></script>
+<script src="architecture.js?v=115"></script>
+<script src="gunner-head.js?v=115"></script>
+<script src="gunner-uniform.js?v=115"></script>
+<script src="infantry-head.js?v=115"></script>
+<script src="infantry-kit.js?v=115"></script>
+<script src="infantry-arms.js?v=115"></script>
+<script src="soldier.js?v=115"></script>
+<script src="watch-foot.js?v=115"></script>
+<script src="roof-post.js?v=115"></script>
+<script src="flag-detail.js?v=115"></script>
+<script src="flag-landing.js?v=115"></script>
+<script src="thrown-flag.js?v=115"></script>
+<script src="harbor.js?v=115"></script>
+<script src="navy.js?v=115"></script>
+<script src="wreckage.js?v=115"></script>
+<script src="port-flags.js?v=115"></script>
+<script src="city-flags.js?v=115"></script>
+<script src="flag-catalog.js?v=115"></script>
+<script src="flag-stage.js?v=115"></script>
+<script src="flag-link.js?v=115"></script>
+<script src="flag-view.js?v=115"></script>
 </body></html>

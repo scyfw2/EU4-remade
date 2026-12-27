@@ -110,6 +110,7 @@ window.GloryWildfire=(()=>{
   }
   function create(T,scene,land,positions,crews,rand){
     const fires=new Map(),cooling=new Map(),uniforms={clock:{value:0}};
+    let embers=[];
     let cloud,footprint,capacity=0,changed=false,animate=false,latest=-1,rect,oldRect;
     const inside=(p,area)=>!area||p.x>=area.left-40&&p.x<area.left+area.width+40&&
       p.y>=area.top-48&&p.y<area.top+area.height+48;
@@ -137,7 +138,8 @@ window.GloryWildfire=(()=>{
         footprint.renderOrder=3;scene.add(footprint,cloud);
       }
     }
-    function sites(st){
+    function sites(st,streetFires=[]){
+      embers=streetFires;
       fires.clear();
       for(const {i,p} of land.active){
         const c=st.cells[i];
@@ -177,7 +179,7 @@ window.GloryWildfire=(()=>{
       for(const i of cooling.keys())if(!crews.has(i,'fire')){cooling.delete(i);changed=true;}
       const redraw=changed||was!==allow&&!!cloud?.visible;
       changed=false;
-      if(!fires.size&&!cooling.size){
+      if(!fires.size&&!cooling.size&&!embers.length){
         const visible=!!cloud?.visible;oldRect=null;
         if(cloud)cloud.visible=footprint.visible=false;
         return visible;
@@ -193,7 +195,7 @@ window.GloryWildfire=(()=>{
         return true;
       }
       oldRect=area;
-      reserve((fires.size+cooling.size)*5);
+      reserve((fires.size+cooling.size)*5+embers.length);
       const g=cloud.geometry,{origin,burn}=g.attributes;
       let count=0;
       function plume(site,heat,steam){
@@ -213,6 +215,12 @@ window.GloryWildfire=(()=>{
           origin.setXYZ(count,x,h,z);
           burn.setXYZW(count++,scale,42*rand(seed+7),heat,steam);
         }
+      }
+      // Shared shader and draw call, separate from hex fires. A burning
+      // wheel cannot spread, apply damage or trigger a firefighting order.
+      for(const e of embers)if(inside(e,area)){
+        origin.setXYZ(count,e.x,e.floor,e.y);
+        burn.setXYZW(count++,e.size,e.phase,1,0);
       }
       for(const [i,f] of fires)if(!cooling.has(i))plume(f,1,0);
       for(const [i,f] of cooling){

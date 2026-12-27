@@ -13,7 +13,9 @@ window.GloryFortWork=(()=>{
   // a general's skill simply advances several courses in one animation.
   const stage=(n,kind)=>n>0?.31+.40*(1-clamp((n-1)/(turns[kind]-1))):1;
 
-  function watch(T,group){
+  // Both inspection and combat are driven from the same rest positions.
+  // Gun displacements are absolute, so a skipped frame cannot accumulate drift.
+  function rig(T,group){
     const {position,normal}=group.children[0].geometry.attributes;
     const {doors=[],signal,sections}=group.userData;
     const guns=sections.filter(s=>s.role==='gun');
@@ -23,12 +25,18 @@ window.GloryFortWork=(()=>{
     function rotate(start,end,[x,y,z],yaw,a=0,elevation=0,slide=0){
       m.makeRotationY(yaw+a);
       const dx=x+slide*m.elements[8],dz=z+slide*m.elements[10];
-      if(elevation)m.multiply(rx.makeRotationX(-elevation)).multiply(ry.makeRotationY(-a));
+      if(elevation)m.multiply(rx.makeRotationX(-elevation));
+      if(a)m.multiply(ry.makeRotationY(-a));
       for(let i=start;i<end;i+=3){
         v.set(xyz[i]-x,xyz[i+1]-y,xyz[i+2]-z).applyMatrix4(m);
         position.array[i]=v.x+dx;position.array[i+1]=v.y+y;position.array[i+2]=v.z+dz;
         v.fromArray(norm,i).applyMatrix4(m).toArray(normal.array,i);
       }
+    }
+    function aim(g,yaw,elevation,slide){
+      rotate(g.start,g.barrel,g.pivot,yaw);
+      rotate(g.barrel,g.end,g.trunnion,yaw,g.angle,elevation,slide*g.scale);
+      position.needsUpdate=normal.needsUpdate=true;
     }
     function seek(t){
       for(const d of doors)rotate(d.start,d.end,d.pivot,d.side*1.27*bell(t,0,.27,.68,.98));
@@ -37,9 +45,7 @@ window.GloryFortWork=(()=>{
         const ready=bell(u,.025,.23,.55,.83);
         const yaw=(g.heavy?.42:guns.length===1?.32:.177)*
           (bell(u,0,.17,.24,.48)-.81*bell(u,.24,.48,.61,.84));
-        rotate(g.start,g.barrel,g.pivot,yaw);
-        const [x,y,z]=g.pivot;
-        rotate(g.barrel,g.end,[x,y+2.31*g.scale,z],yaw,g.angle,.256*ready,.82*ready*g.scale);
+        aim(g,yaw,.256*ready,.82*ready);
       }
       if(signal){
         const k=bell(t,0,.17,.71,1),[x,,z]=signal.head;
@@ -59,7 +65,7 @@ window.GloryFortWork=(()=>{
       }
       position.needsUpdate=normal.needsUpdate=true;
     }
-    return {seek,reset};
+    return {seek,reset,aim};
   }
 
   // A brick carrier walks in through the two warning trestles. The helper
@@ -156,50 +162,12 @@ window.GloryFortWork=(()=>{
     return {seek,hide,dispose(){for(const m of parts)m.dispose();}};
   }
 
-  // Reuse the upgrade derrick, but keep its hoist cycle independent of
-  // masonry height. The loaded sling ascends, slews and lands on the deck.
-  // On its return trip it carries only the wooden pallet and its lashings.
-  function frontage(T,rig,local,pace,index){
-    const mast=rig.root.children.find(o=>o.isGroup);
-    const [,wheel,line,sling]=mast?.children||[];
-    const attr=sling?.geometry.attributes.position,color=sling?.geometry.attributes.color;
-    const cargo=[];
-    if(attr){
-      // The pallet, its hardwood rails and its masonry are one mesh.
-      // Match only the brick colours defined by GloryUpgradeRig.
-      const paint=new T.Color(),clay=new Set([0xa95237,0xba7654,0x964d3a]);
-      for(let i=0;i<attr.count;i++){
-        if(clay.has(paint.fromBufferAttribute(color,i).getHex()))
-          cargo.push([i,attr.getY(i)]);
-      }
-    }
-    let previous=1;
-    function payload(load){
-      if(load===previous)return;
-      previous=load;
-      for(const [i,y] of cargo)attr.setY(i,.194+(y-.194)*load);
-      attr.needsUpdate=true;
-    }
-    function update(t,clock){
+  function frontage(rig,local,index){
+    return (t,clock)=>{
       const k=local(t);
-      if(clock==null||k<.243||k>.79){
-        if(mast)payload(1);
-        rig.seek(k);return;
-      }
-      const swing=(clock*(1.22+.032*index)+index*.37)%1;
-      rig.seek(.248+.107*swing/pace);
-      if(!mast)return;
-      const q=(clock/5.8+index*.183)%1;
-      const sweep=bell(q,.48,.55,.67,.73);
-      const land=bell(q,.55,.581,.64,.67);
-      const height=mast.position.y,lift=(height+1.24)*bell(q,.322,.48,.73,.918)-1.24*land;
-      mast.rotation.y=-.37*(1-sweep);
-      sling.position.y=lift-height;
-      wheel.rotation.z=lift/.69;
-      line.scale.y=3.65-1.87-sling.position.y;
-      payload(bell(q,.266,.328,.576,.633));
-    }
-    return update;
+      if(clock==null||k<.243||k>.79)rig.seek(k);
+      else rig.cycle(clock,index);
+    };
   }
 
   function works(T,group,height){
@@ -212,7 +180,8 @@ window.GloryFortWork=(()=>{
     const wall=coast?6.9:small?8.45:large?11.15:9.75;
     const root=new T.Group(),rigs=[];
     const {x,y,z}=group.position,ca=Math.cos(group.rotation.y),sa=Math.sin(group.rotation.y);
-    const ground=(u,v)=>height(x+ca*u+sa*v,z+ca*v-sa*u)-y;
+    const size=group.scale.x;
+    const ground=(u,v)=>(height(x+size*(ca*u+sa*v),z+size*(ca*v-sa*u))-y)/size;
     function scaffold(bearing,r,width,h,hoist=false,shift=0){
       const a=angle+bearing,u=r*Math.sin(a),v=r*Math.cos(a);
       // The base extends into the glacis; no timber post floats above a
@@ -221,7 +190,7 @@ window.GloryFortWork=(()=>{
         ground(u-Math.cos(a)*width/2,v+Math.sin(a)*width/2))-.24;
       const k=1.58,pace=1.36+rigs.length*.08,rig=GloryUpgradeRig(T,{width:width/k,height:(h-floor)/k,hoist,pace});
       rig.root.position.set(u,floor,v);rig.root.rotation.y=a;rig.root.scale.setScalar(k);
-      root.add(rig.root);rigs.push(frontage(T,rig,t=>clamp((t-shift)/.927),pace,rigs.length));
+      root.add(rig.root);rigs.push(frontage(rig,t=>clamp((t-shift)/.927),rigs.length));
     }
     if(coast){
       for(const side of [-1,1])scaffold(side*Math.PI/2,20.3,17.5,6.35,side<0,side<0?0:.04);
@@ -238,7 +207,7 @@ window.GloryFortWork=(()=>{
       const rig=GloryUpgradeRig(T,{width:6.52,height:(signal.foot-b-2.04)/k,pace:1.25});
       rig.root.position.set(u+Math.sin(angle)*4.78,b,v+Math.cos(angle)*4.78);
       rig.root.rotation.y=angle;rig.root.scale.setScalar(k);
-      root.add(rig.root);rigs.push(frontage(T,rig,t=>clamp((t-.34)/.645),1.25,rigs.length));
+      root.add(rig.root);rigs.push(frontage(rig,t=>clamp((t-.34)/.645),rigs.length));
     }
     // The gate faces the approach. Put the work notice and caution
     // pennant either side of the bridge, clear of the mobile scaffolds.
@@ -318,8 +287,9 @@ window.GloryFortWork=(()=>{
     return {seek,reset,animate};
   }
 
-  function create(T,keeps,height){
+  function create(T,keeps,height,scene,discard,projects){
     const jobs=new Map(),sites=new Map();
+    const firing=scene&&GloryFortFire.create(T,scene,keeps,height,discard,rig);
     let stamped=0,watching=null,dirty=false,prior,units;
     function unitMap(st){
       if(st!==prior){
@@ -342,10 +312,11 @@ window.GloryFortWork=(()=>{
     // Wake only the visible work sites. Idle jobs do not advance world
     // progress, replay construction or force a full rebuild of the shadows.
     function animate(rect,time,allow,render){
-      if(!allow||reduce.matches||!sites.size){cancel();last=-Infinity;return false;}
+      if(!allow||reduce.matches||(!sites.size&&!projects?.size)){cancel();last=-Infinity;return false;}
       let active=false,changed=false;
       const interval=58,due=time<last||time-last>=interval-1;
-      for(const site of sites.values()){
+      // Civilian projects and fortifications share one low-rate wakeup.
+      for(const group of [sites,projects])if(group)for(const site of group.values()){
         const {x,z}=site.model.position;
         if(x<rect.left-32||x>rect.left+rect.width+32||
           z<rect.top-32||z>rect.top+rect.height+32)continue;
@@ -362,7 +333,7 @@ window.GloryFortWork=(()=>{
     }
     function clear(){
       cancel();last=-Infinity;
-      standDown();jobs.clear();
+      standDown();jobs.clear();firing?.clear();
       for(const id of sites.keys())release(id);
       prior=units=null;
     }
@@ -419,8 +390,9 @@ window.GloryFortWork=(()=>{
           site.phase=phase;site.action.seek(phase);dirty=true;
         }
       }
+      if(firing?.sync(time,combat,deaths,motions,training,sites,skip))dirty=true;
       if(picked&&model&&!sites.has(selected)&&time-selectedAt<1740){
-        watching={model,id:selected,action:watch(T,model)};
+        watching={model,id:selected,action:rig(T,model)};
       }
       if(watching){
         const t=clamp((time-stamped)/1740);
@@ -430,11 +402,14 @@ window.GloryFortWork=(()=>{
       const changed=dirty;dirty=false;return changed;
     }
     function pose(id){
+      const shot=firing?.pose(id);
+      if(shot)return shot;
       if(watching&&watching.id===id)return {kind:'watch',phase:watching.phase};
       const site=sites.get(id);
       return site?{kind:jobs.has(id)?'build':'site',phase:site.phase}:null;
     }
-    return {queue,sync,clear,pose,animate,get moving(){return !!watching||jobs.size>0;}};
+    function prepare(plans){return firing?.prepare(plans)??0;}
+    return {queue,sync,clear,pose,animate,prepare,get moving(){return !!watching||jobs.size>0||!!firing?.moving;}};
   }
   return {create};
 })();

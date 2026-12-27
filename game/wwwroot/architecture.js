@@ -9,7 +9,14 @@
   const tiles=0x773c31, brick=0xb26850, oak=0x795139, beams=0x583828;
   const shade=0x443e40, pane=0x435260, brass=0xedb954, green=0x52745a;
 
-  function build(THREE,kind,level,seed,name,landmark,field,upgrade=0) {
+  const regional=style=>style==='ottoman'||style==='maghreb';
+  function build(THREE,kind,level,seed,name,landmark,field,upgrade=0,style=null,river=null,plan=null,boats=null) {
+    return assemble(THREE,{kind,level,seed,name,landmark,field,upgrade,style,river,plan,boats});
+  }
+  function street(THREE,seed,draw,name,landmark){
+    return assemble(THREE,{kind:'street',level:1,seed,draw,name,landmark});
+  }
+  function assemble(THREE,{kind,level,seed,name,landmark,field,upgrade,style,river,plan,draw,boats}){
     const tier=Math.min(7,Math.max(1,Math.floor(+level)||1));
     const title=String(name||'').toLowerCase();
     let rng=0x8779241;
@@ -25,7 +32,7 @@
       rng=saved;
     }
     const pick=colors=>colors[Math.floor(random()*colors.length)];
-    const faces=new Map();
+    let faces=new Map();
     let ox=0,oz=0,yaw=0,c=1,s=0,scale=1;
     const p=(x,y,z)=>[ox+scale*(c*x+s*z),scale*y,oz+scale*(-s*x+c*z)];
     function at(x,z,a,draw) {
@@ -34,6 +41,23 @@
       yaw+=a;c=Math.cos(yaw);s=Math.sin(yaw);
       draw();
       ox=x0;oz=z0;yaw=a0;c=c0;s=s0;
+    }
+    // Keep the painter's local origin and heading even inside a rotated
+    // street or scaled landmark. Standalone previews retain the whole model.
+    function afloat(waterY,forward,draw){
+      if(!boats)return draw();
+      const solid=faces;
+      faces=new Map();
+      const pivot=p(0,waterY,0),[u,,v]=forward;
+      draw();
+      const positions=[],colors=[];
+      for(const [paint,points] of faces){
+        const tint=new THREE.Color(paint);
+        positions.push(...points);
+        for(let j=0;j<points.length;j+=3)colors.push(tint.r,tint.g,tint.b);
+      }
+      faces=solid;
+      boats.push({positions,colors,pivot,forward:[c*u+s*v,0,c*v-s*u]});
     }
     function tri(color,a,b,d) {
       if(!faces.has(color))faces.set(color,[]);
@@ -113,7 +137,7 @@
     const district=typeof landmark==='string'&&landmark.match(/^capital_(\w+)\.png$/)?.[1];
     const regionalStyle={fr:'paris',gb:'england',ca:'england',us:'england',pu:'rhine',au:'france',
       common:'flanders',es:'south',it:'south',eg:'south',tk:'south',ru:'south'};
-    const region=regionalStyle[district]||(
+    const region=!landmark&&regional(style)?style:regionalStyle[district]||(
       /southa?m?pton|elgin|dublin|liverpool|letterkenny/.test(title)?'england':
       /brussels|christiania|goteborg|stockholm|copenhagen|danzig|riga|kiel/.test(title)?'flanders':
       /weilburg|karlsruhe|strasbourg|munich|zurich|wiesbaden|brunswick|oldenburg|brunn|buda|pest|warsaw/.test(title)?'rhine':
@@ -127,7 +151,15 @@
       const dx=x2-x,dz=z2-z;
       at((x+x2)/2,(z+z2)/2,Math.atan2(-dz,dx),()=>draw(Math.hypot(dx,dz)));
     }
+    const avenues=[];
     function avenue(x,z,x2,z2,w=2.25) {
+      // Remember the actual street mouths, including the local rotation of
+      // the town plan. The district planner can then follow a radial avenue.
+      if(kind==='city'||kind==='industry'||kind==='factory'||kind==='stable'){
+        const a=p(x,.49,z),b=p(x2,.49,z2);
+        for(const [to,from] of [[a,b],[b,a]])if(Math.hypot(to[0],to[2])>14)
+          avenues.push({to,from,width:w*scale});
+      }
       line(x,z,x2,z2,length=>{
         cap(0x998974,rect(0,.41,0,length,w+.65));
         cap(0xd9c8aa,rect(0,.45,0,length,w+.38));
@@ -136,19 +168,37 @@
           cap(pick([0xb3a38b,0xc9bca5]),rect(i-length/2,.491,(random()-.5)*w*.75,.29+random()*.71,.24));
       });
     }
-    function paving(radius) {
+    // Mark only the ground triangles. A road, sill or hoof in the same
+    // paint batch stays solid, even at the very edge of the plot.
+    const verges=new Map();
+    function verge(draw,weight){
+      const start=mark();
+      draw();
+      for(const [color,pts] of faces){
+        const first=start.get(color)||0;
+        if(first===pts.length)continue;
+        const mix=new Uint8ClampedArray((pts.length-first)/3);
+        for(let j=first;j<pts.length;j+=3)
+          mix[(j-first)/3]=255*weight((pts[j]-ox)/scale,pts[j+1]/scale,(pts[j+2]-oz)/scale);
+        verges.set(color,{start:first/3,mix});
+      }
+    }
+    function paving(radius,front=Infinity) {
+      verge(()=>basePaving(radius,front),(_,y)=>y<0?1:y<.34?.8:0);
+    }
+    function basePaving(radius,front) {
       // The outskirts feather into the ground; no round pedestal or raised disc.
       const n=31,ring=[];
       for(let i=0;i<n;i++){
-        const a=i*2*pi/n,r=radius*(.54+.41*random());
-        ring.push([Math.sin(a)*r,Math.cos(a)*r]);
+        const a=i*2*pi/n,r=radius*(.75+.145*random()+.035*Math.sin(3*a));
+        ring.push([Math.sin(a)*r,Math.min(front,Math.cos(a)*r)]);
       }
       const center=p(0,.36,0);
       for(let i=0;i<n;i++){
         const [x,z]=ring[i],[u,v]=ring[(i+1)%n];
         const a=p(x,.31,z),b=p(u,.31,v);
         tri(pick([0xa79a83,0xada18f,0xa6a08a]),center,a,b);
-        quad(pick([0x928868,0xa29a80,0x91906d]),p(x*1.31,-.48,z*1.31),p(u*1.31,-.48,v*1.31),b,a);
+        quad(pick([0x928868,0xa29a80,0x91906d]),p(x*1.036,-.48,z*1.036),p(u*1.036,-.48,v*1.036),b,a);
       }
     }
     function streetTree(x,z,h=4) {
@@ -165,7 +215,17 @@
       // Tiny enclosed gardens, hedges and stands of trees break the line of the lots.
       for(let i=0;i<12;i++){
         const a=(i+.23+random()*.52)*pi/6;
-        at(radius*Math.sin(a),radius*Math.cos(a),a,()=>{
+        const u=radius*Math.sin(a),v=radius*Math.cos(a);
+        if(plan?.exits?.length){
+          // Leave the junction open even on a short bend at a palace gate.
+          const [x,,z]=p(u,0,v);
+          if(avenues.some(({from,to,width})=>{
+            const dx=to[0]-from[0],dz=to[2]-from[2],h=x-from[0],k=z-from[2];
+            const t=Math.max(0,Math.min(1,(h*dx+k*dz)/(dx*dx+dz*dz||1)));
+            return Math.hypot(h-t*dx,k-t*dz)<width/2+2.9*scale;
+          }))continue;
+        }
+        at(u,v,a,()=>{
           if(i%2===0)box(0x857760,0,-.12,-.6,3+random()*3,1.03,.61);
           if(i%3===0)streetTree(-1.21,-.28,3.31+random()*2.35);
           for(let j=0;j<3;j++){
@@ -379,11 +439,81 @@
       round(brass,0,23.97,0,.23,2.33,.09,6);
       box(brass,0,25.47,0,1.36,.17,.17);
     }
+    // The south and west blocks are laid out *between* the radiating roads.
+    // A factory in a different hex therefore changes the blocks beside the
+    // avenue, not just the piece of street outside the city boundary.
+    function boulevards(main){
+      const {sx,sz,heading}=main,ux=Math.sin(heading),uz=Math.cos(heading);
+      const dot=sx*ux+sz*uz,len=Math.sqrt(dot*dot+26*26-sx*sx-sz*sz)-dot;
+      const roads=[],lots=[];
+      function survey(x,z,endX,endZ,w,artery=false){
+        const dx=endX-x,dz=endZ-z,l=Math.hypot(dx,dz);
+        const u=dx/l,v=dz/l;
+        roads.push({x,z,u,v,l,w,artery});
+        const dr=artery?1.35:0;
+        avenue(x,z,endX+u*dr,endZ+v*dr,w);
+        if(artery)avenues.at(-1).artery=true;
+      }
+      survey(sx,sz,sx+ux*len,sz+uz*len,4.27,true);
+      if(sx!==11)survey(11,-7,sx,sz,4.26);
+      for(const [x,z,w] of [[-26,-1,2.43],[-24,10,2.25],[-13,23,2.52],[4,26,3.04],[22,14,2.65],[26,0,2.25]]){
+        const d=Math.abs(uz*(x-sx)-ux*(z-sz));
+        if(d>6.3||ux*(x-sx)+uz*(z-sz)<0)survey(11,-7,x,z,w);
+      }
+      function slot(x,z,r){
+        if(z< -3.18+r||Math.hypot(x,z)>25.93-r+1.24*Math.sin(.29*x+.17*z)||Math.hypot(x-11,z+7)<11.66+r)return false;
+        for(const lane of roads){
+          const u=(x-lane.x)*lane.v-(z-lane.z)*lane.u;
+          if(Math.abs(u)<lane.w*.5+r+.41)return false;
+        }
+        return lots.every(q=>Math.abs((x-q.x)*q.u+(z-q.z)*q.v)>q.w+r||
+          Math.abs((x-q.x)*q.v-(z-q.z)*q.u)>q.d+r);
+      }
+      // Sweep along the streets and develop the longest available party
+      // walls first. Street trees occupy the tips of the triangular plots.
+      for(const {x,z,u,v,l,w,artery} of roads)for(const side of [-1,1]){
+        const depth=artery?4.7:3.96,offset=side*(w/2+depth/2+(artery?1.17:.79));
+        const ok=t=>{
+          for(const off of [-.5,0,.5]){
+            const d=offset+depth*off;
+            if(!slot(x+t*u+d*v,z+t*v-d*u,.31))return false;
+          }
+          return true;
+        };
+        for(let a=sx!==11&&artery?0:8;a<l;){
+          if(!ok(a)){a+=.45;continue;}
+          let b=a;
+          while(b<=l+.6&&ok(b))b+=.43;
+          b-=.43;
+          if(b-a>3.65){
+            const t=(a+b)*.5,h=(b-a)*.5,xx=x+t*u+offset*v,zz=z+t*v-offset*u;
+            lots.push({x:xx,z:zz,u,v,w:h+.16,d:depth*.5+.26});
+            const n=Math.max(1,Math.round(2*h/4.94));
+            const start=side>0?1:-1;
+            at(xx,zz,Math.atan2(-v*start,u*start),()=>{
+              box(0xb5a992,0,-.32,0,2*h+.51,.77,depth+.98);
+              terrace(-h,0,h,0,depth,n,artery?4:3);
+            });
+          }
+          a=b+.47;
+        }
+      }
+      // Only the surveyed avenues reach the outskirts. The district
+      // planner supplies shared streets where there is an actual neighbour.
+      for(const {x,z,u,v,l,w,artery} of roads){
+        if(l<13)continue;
+        for(const s of [-1,1])for(let t=l-1.1;t>10.75;t-=3.78){
+          const off=s*(w/2+1.42),xx=x+u*t+v*off,zz=z+v*t-u*off;
+          if(slot(xx,zz,.88))streetTree(xx,zz,artery?4.4:3.46);
+        }
+      }
+    }
     function parisQuarter() {
       paving(26);
+      const axis=plan?.boulevard;
       // The radial streets lead the eye back to the arch, even between garrison sprites.
       for(const [x,z,w] of [[4,28,3.7],[24,15,2.53],[28,-4,2.16],[22,-19,2.52],
-        [6,-26,2.2],[-14,-21,2.47],[-28,-3,2.8],[-25,10,3.1],[-12,24,2.26]])
+        [6,-26,2.2],[-14,-21,2.47],[-28,-3,2.8],[-25,10,3.1],[-12,24,2.26]])if(!axis||z< -6)
           avenue(11,-7,x,z,w);
       round(0x8d857b,11,.49,-7,11.37,.12,11.37,24);
       round(0xc6b9a3,11,.61,-7,10.82,.13,10.82,24);
@@ -394,8 +524,13 @@
       terrace(-14,-20,4,-23.1,5.8,4,4);
       terrace(8.7,-21.5,17.5,-18.8,4.36,2,4);
       terrace(20.5,-15.5,25,-8.4,4,2,4);
+      if(axis){
+        terrace(-25.3,-6.18,-20.3,-10.02,3.96,2,4);
+        boulevards(axis);
+        return;
+      }
       terrace(24.64,-2.3,22.52,6.46,4.26,2,4);
-      terrace(-25.3,-4.08,-20.3,-9.47,4.15,2,4);
+      terrace(-25.3,-6.18,-20.3,-10.02,3.96,2,4);
       terrace(-24.55,2.7,-1.97,-1.87,4.55,5,4);
       terrace(-21.7,7.46,-5,2.52,3.93,4,3);
       terrace(-18.52,13.44,-1.21,6.76,4.54,4,4);
@@ -425,7 +560,7 @@
       const group=window.GloryAsia?.cities[district]?.group;
       const factory=group?window['Glory'+group]:kits[district];
       if(!factory)return false;
-      const plans=factory({pi,quarter,walls,roofs,slate,stone,chalk,ash,tiles,brick,oak,beams,shade,pane,brass,green,
+      const plans=factory({river,plan,afloat,seeded,pi,quarter,walls,roofs,slate,stone,chalk,ash,tiles,brick,oak,beams,shade,pane,brass,green,
         slateTiles,clayTiles,limestone,limestoneTrim,iron,random,pick,p,at,tri,quad,rect,cap,link,box,round,
         panel,gable,house,tree,scaled,line,avenue,paving,streetTree,fringe,terrace,townhouse,arch,title});
       plans[district]();return true;
@@ -490,24 +625,33 @@
         bands.get(color).push({first,last,lo:lo*scale,hi:hi*scale});
       }
     }
-    const kit={tier,upgrade,course,seeded,seed,name,region,random,pick,p,at,scaled,line,tri,quad,rect,cap,link,box,round,
-      panel,gable,house,streetTree,avenue,paving,terrace,townhouse,arch,fringe,mark};
+    const kit={tier,upgrade,course,plan,afloat,seeded,seed,name,region,random,pick,p,at,scaled,line,tri,quad,rect,cap,link,box,round,
+      panel,gable,house,streetTree,avenue,paving,terrace,townhouse,arch,fringe,mark,verge};
     let site;
     switch(kind){
+      case 'street':draw(kit);break;
       case 'industry':case 'factory':site=GloryFoundry(kit);break;
       case 'stable':site=GloryStud(kit);break;
       case 'farm':case 'farmland':farm();break;
-      case 'port':return GloryHarbor.build(THREE,tier,seed,upgrade);
-      case 'city':if(!landmark||!capital())site=GloryBorough(kit);break;
+      case 'port':return GloryHarbor.build(THREE,tier,seed,upgrade,boats);
+      case 'city':
+        if(plan?.waterTown){site=GloryChannelTowns.build(kit,plan.waterTown);break;}
+        if(!landmark||!capital()){
+          site=regional(region)?GloryRegionalBorough(kit):GloryBorough(kit);
+          if(regional(region))site.region=region;
+        }
+        break;
     }
     const result=new THREE.Group();
+    if(plan)result.userData.plan=plan;
     if(site)result.userData.site=site;
+    if(avenues.length)result.userData.avenues=avenues;
     result.name=kind+' · '+(name||seed||'');
     for(const [color,positions] of faces){
       const geometry=new THREE.BufferGeometry();
       geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
       geometry.computeVertexNormals();
-      const urban=kind==='city'||!!site,tinted=urban||kind==='farmland';
+      const urban=kind==='city'||kind==='street'||!!site,tinted=urban||kind==='farmland';
       if(tinted){
         const tint=new Float32Array(positions.length);
         // Damp masonry near the ground and gently mottled roofs, independent of sunlight.
@@ -521,6 +665,7 @@
       }
       const mesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({color,vertexColors:tinted}));
       mesh.userData.paint=color;
+      if(verges.has(color))mesh.userData.verge=verges.get(color);
       if(upgrade)mesh.userData.courses=bands.get(color);
       mesh.castShadow=true;
       mesh.receiveShadow=true;
@@ -528,5 +673,71 @@
     }
     return result;
   }
-  window.GloryArchitecture={build};
+  // Fit the built frontage after its local rotation. A point in a map hex
+  // satisfies |x| <= 32 and |z| + 18/32 * |x| <= 36. Ignore buried paving
+  // skirts, which would otherwise make an irregular verge set the scale.
+  function mapScale(item,kind,special,angle){
+    if(item.userData.plan?.waterTown)return 1;
+    if(!['city','industry','factory','stable'].includes(kind))return 1;
+    const c=Math.cos(angle),s=Math.sin(angle);
+    let reach=0;
+    for(const mesh of item.children){
+      const v=mesh.geometry.attributes.position.array;
+      for(let j=0;j<v.length;j+=3){
+        if(v[j+1]<0)continue;
+        const x=Math.abs(c*v[j]+s*v[j+2]),z=Math.abs(c*v[j+2]-s*v[j]);
+        reach=Math.max(reach,x/32,z/36+x/64);
+      }
+    }
+    if(special==='capital_fr.png'&&item.userData.plan?.boulevard)return 1.30;
+    const extent=kind==='city'?(special?1.18:1.08):1;
+    return reach?extent/reach:1;
+  }
+  // Project the ground beneath the model onto its foundation triangles.
+  // Street, paving, rail and masonry triangles have zero mask even when
+  // batched in the same material. Both upgrade stages use the same ground.
+  function blendSite(T,mesh,parts,ground){
+    let mask,base=0;
+    for(const part of parts){
+      const grade=part.userData.verge;
+      if(grade){
+        mask??=new Uint8Array(mesh.geometry.attributes.position.count);
+        mask.set(grade.mix,base+grade.start);
+        const normal=mesh.geometry.attributes.normal;
+        for(let j=0;j<grade.mix.length;j++)normal.setXYZ(base+grade.start+j,0,1,0);
+      }
+      base+=part.geometry.attributes.position.count;
+    }
+    if(!mask)return;
+    mesh.geometry.setAttribute('verge',new T.BufferAttribute(mask,1,true));
+    const mat=mesh.material,finish=mat.onBeforeCompile;
+    const {kind,texture,rect,tint}=ground;
+    mat.customProgramCacheKey=()=>'glory.verge.'+kind;
+    mat.onBeforeCompile=shader=>{
+      finish.call(mat,shader);
+      shader.uniforms.groundTint={value:tint};
+      if(texture)shader.uniforms.groundMap={value:texture};
+      shader.uniforms.groundRect={value:rect};
+      const vary='varying vec3 edgeSample;\n';
+      shader.vertexShader=vary+'uniform vec4 groundRect; attribute float verge;\n'+
+        shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+          vec2 groundXZ=(modelMatrix*vec4(position,1.)).xz;
+          edgeSample=vec3(groundXZ-groundRect.xy,verge);`);
+      const sample=texture?'texture2D(groundMap,vec2(.5)+edgeSample.xy*groundRect.zw).rgb':'vec3(1.)';
+      const finishGround=kind==='drill'?'float edge=smoothstep(.43,.81,edgeSample.z);':`
+          vec3 mottling=texture2D(etch,edgeSample.xy/64.).rgb-.5;
+          float fine=texture2D(etch,edgeSample.xy/249.).g-.5;
+          float edge=smoothstep(.43,.81,edgeSample.z+.085*mottling.g+.09*fine);
+          edge*=smoothstep(.045,.15,under.r+under.g+under.b);
+          under*=1.+.68*mottling.r+.42*mottling.g+.41*fine;`;
+      shader.fragmentShader=vary+'uniform vec3 groundTint; uniform sampler2D groundMap; uniform vec4 groundRect;\n'+
+        shader.fragmentShader.replace('#include <alphamap_fragment>',`#include <alphamap_fragment>
+          if(edgeSample.z>.32){
+            vec3 under=${sample};
+            ${finishGround}
+            diffuseColor.rgb=mix(diffuseColor.rgb,under*groundTint,edge);
+          }`);
+    };
+  }
+  window.GloryArchitecture={build,street,mapScale,regional,blendSite};
 })();

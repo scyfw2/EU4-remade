@@ -1,4 +1,28 @@
 "use strict";
+window.GloryThames = (() => {
+  const scale = 1.36;
+  function banks(x) {
+    const t = Math.max(0, Math.min(1, (Math.abs(x) - 13.7) / 22));
+    const bend = t * t * (3 - 2 * t) * (x < 0 ? 10.95 : 15.5);
+    const north2 = 6.18 + 0.29 * Math.cos((x + 4) * 0.23) + bend;
+    return [north2, north2 + 7.61 + 0.24 * Math.sin(0.26 * x) + 1.05 * Math.sin(Math.PI * t) ** 2];
+  }
+  function water(x, z) {
+    if (Math.abs(x) > 27.5 || z < 5.8 || z > 25) return false;
+    const [a, b] = banks(x);
+    return z > a && z < b;
+  }
+  const bridgeX = 15.6, [north, south] = banks(bridgeX), bridgeZ = (north + south) / 2;
+  const edge = (south - north) / 2, ramp = 2.41;
+  const deck = (z) => 2.2 - 1.66 * Math.max(0, Math.min(1, (Math.abs(z - bridgeZ) - edge) / ramp));
+  const southGate = bridgeZ + edge + ramp;
+  const turn = Array.from({ length: 9 }, (_, j) => {
+    const a = j * Math.PI / 16;
+    return [bridgeX - 2.19 * (1 - Math.cos(a)), southGate - 1.25 + 2.19 * Math.sin(a)];
+  });
+  const stand = [7.52, 19.37];
+  return { scale, banks, water, bridgeX, bridgeZ, edge, ramp, deck, southGate, turn, stand };
+})();
 window.GloryNorth = function(k) {
   const {
     pi,
@@ -170,43 +194,216 @@ window.GloryNorth = function(k) {
       dial(center, z, w * 0.342);
     });
   }
-  function london() {
-    paving(23);
-    const water = 4747134;
-    const banks = [[-25, 6, 9], [-16, 5.6, 12.2], [8, 6.1, 13], [19, 6.1, 12.1], [24, 7, 9.3]];
-    for (let i = 1; i < banks.length; i++) {
-      const [x, a, b] = banks[i - 1], [u, c, d] = banks[i];
-      quad(water, p(x, 0.57, b), p(u, 0.57, d), p(u, 0.57, c), p(x, 0.57, a));
-      for (const [z, v] of [[a, c], [b, d]]) line(x, z, u, v, (l) => {
-        box(ash, 0, 0.14, 0, l + 0.12, 0.81, 0.63);
-        box(stone, 0, 0.95, 0, l + 0.12, 0.26, 0.77);
-      });
+  function towerBridge(channel) {
+    const { bridgeZ, edge, ramp, deck } = GloryThames;
+    const end = edge + ramp, pier = edge - 0.94, top = deck(bridgeZ), span = 2 * pier;
+    const blue = 3176097, dark = 2184308, light = 7252424, ivory = 14736332;
+    const granite = 9604485, ashlar = 12433578, slate = 3621977, gold = 13934651;
+    const level = (x) => deck(bridgeZ - x);
+    function beam(col, x, y, u, v, z, w, d) {
+      const a = Math.atan2(v - y, u - x), dx = 0.5 * w * Math.sin(a), dy = 0.5 * w * Math.cos(a);
+      const section = (x2, y2) => [
+        p(x2 + dx, y2 - dy, z + d / 2),
+        p(x2 + dx, y2 - dy, z - d / 2),
+        p(x2 - dx, y2 + dy, z - d / 2),
+        p(x2 - dx, y2 + dy, z + d / 2)
+      ];
+      const lo = section(x, y), hi = section(u, v);
+      link(col, lo, hi);
+      cap(col, lo.reverse());
+      cap(col, hi);
     }
-    for (let i = 0; i < 31; i++) lawn(6853538, -21 + 42 * random(), 7.2 + 2.85 * random(), 0.36 + 1.58 * random(), 0.085, 0.61);
-    at(15.6, 9.3, quarter, () => {
-      for (const x of [-2.38, 0, 2.38]) arch(x, 0.75, 0.99, 3.05, 4810331, 9413780);
-      for (const x of [-3.57, -1.19, 1.19, 3.57]) {
-        box(stone, x, 0.08, 0, 0.46, 1.84, 3.36);
+    for (const side of both) at(0, 0, side < 0 ? pi : 0, () => {
+      box(dark, pier / 2, top - 0.38, 0, pier, 0.33, 3.41);
+      box(granite, edge / 2, top - 0.13, 0, edge, 0.13, 3.25);
+      box(iron, 0.034, top, 0, 0.065, 0.023, 3.08);
+      beam(granite, edge, top - 0.12, end, 0.42, 0, 0.24, 3.25);
+      for (const s of both) {
+        const z = s * 1.61;
+        for (const [a, b] of [[0, pier], [pier, edge], [edge, end]]) {
+          const y = level(a), v = level(b);
+          beam(blue, a, y - 0.2, b, v - 0.2, z, 0.29, 0.23);
+          beam(ivory, a, y + 0.04, b, v + 0.04, z, 0.135, 0.31);
+          beam(light, a, y + 0.48, b, v + 0.48, z, 0.113, 0.105);
+          const n = Math.ceil((b - a) / 0.48);
+          for (let j = 0; j < n; j++) {
+            const x = a + (b - a) * j / n;
+            box(blue, x, level(x) + 0.07, z, 0.062, 0.4, 0.073);
+          }
+        }
+        box(granite, end - 0.08, -0.22, z, 0.51, 1.62, 0.52);
+        box(ivory, end - 0.08, 1.38, z, 0.59, 0.14, 0.59);
+        round(iron, end - 0.08, 1.52, z, 0.11, 0.53, 0.095);
+        round(gold, end - 0.08, 2.05, z, 0.16, 0.25, 0.12);
+        round(iron, end - 0.08, 2.3, z, 0.22, 0.14, 0.02, 6);
+      }
+    });
+    for (const side of both) at(pier * side, 0, quarter, () => {
+      const ring = (y, r, h) => [
+        [-r, h - 0.67],
+        [-r * 0.48, h],
+        [r * 0.48, h],
+        [r, h - 0.67],
+        [r, -h + 0.67],
+        [r * 0.48, -h],
+        [-r * 0.48, -h],
+        [-r, -h + 0.67]
+      ].map(([d, x]) => p(x, y, d)).reverse();
+      const foot = ring(channel ? -4.02 : 0.28, 1.28, 3.06), plinth = ring(1.3, 1.13, 2.91);
+      link(8945524, foot, plinth);
+      cap(granite, plinth);
+      const lip = ring(1.52, 1.24, 2.96);
+      link(ashlar, plinth, lip);
+      cap(ashlar, lip);
+      box(granite, 0, 1.52, 0, 5.33, 0.53, 1.98);
+      box(ivory, 0, 2.05, 0, 5.4, 0.135, 2.09);
+      arch(0, 5.73, 1.5, 1.82, ashlar, ivory);
+      for (const s of both) {
+        box(ashlar, s * 1.98, 2.18, 0, 0.97, 5.19, 1.82);
+        box(granite, s * 1.95, 2.19, 0, 1.09, 0.6, 1.97);
+        box(ivory, s * 1.95, 2.79, 0, 1.14, 0.15, 2.06);
+      }
+      box(ashlar, 0, 7.36, 0, 4.95, 2.61, 1.82);
+      for (const y of [7.38, 8.56, 9.84]) box(ivory, 0, y, 0, 5.04, 0.15, 1.98);
+      for (const a of [0, pi]) at(0, 0, a, () => {
         for (const s of both) {
-          round(buff, x, 0.04, s * 1.64, 0.36, 1.88, 0.24, 6);
-          box(iron, x, 1.93, s * 1.52, 0.14, 1.15, 0.14);
-          round(brass, x, 3.08, s * 1.52, 0.21, 0.39, 0.15, 6);
+          lancet(s * 1.76, 3.11, 0.932, 0.34, 1.05, ivory);
+          lancet(s * 1.76, 4.59, 0.932, 0.34, 1.05, ivory);
+          box(ivory, s * 1.55, 5.57, 0.94, 0.36, 0.15, 0.19);
+          box(ashlar, s * 1.42, 7.52, 0.927, 0.13, 2.28, 0.19);
+        }
+        for (const x of [-0.91, -0.46, 0, 0.46, 0.91]) {
+          lancet(x, 7.67, 0.936, 0.31, 0.68, ivory);
+          lancet(x, 8.86, 0.936, 0.3, 0.79, ivory);
+        }
+        panel(granite, 0, 7.08, 1.02, 0.44, 0.27);
+        box(ivory, 0, 7.28, 1.03, 0.64, 0.17, 0.19);
+        for (const s of both) {
+          const x = s * 2.26, z = 0.78;
+          round(granite, x, 2.18, z, 0.35, 0.77, 0.32, 8);
+          round(ashlar, x, 2.95, z, 0.29, 7.12, 0.29, 8);
+          for (const y of [3.02, 7.35, 8.55, 9.81]) round(ivory, x, y, z, 0.34, 0.14, 0.33, 8);
+          round(ashlar, x, 9.95, z, 0.32, 0.47, 0.34, 8);
+          round(ivory, x, 10.42, z, 0.38, 0.14, 0.39, 8);
+          round(slate, x, 10.56, z, 0.42, 1.24, 0.04, 8);
+          round(gold, x, 11.78, z, 0.082, 0.31, 0.024, 6);
+          panel(glass, x, 10.03, z + 0.343, 0.12, 0.24);
+        }
+        at(2.47, 0, quarter, () => {
+          lancet(0, 3.21, 0.04, 0.53, 1.14, ivory);
+          lancet(0, 4.72, 0.04, 0.53, 1.14, ivory);
+          for (const s of both) {
+            lancet(0.273 * s, 6.03, 0.05, 0.34, 0.83, ivory);
+            lancet(0.273 * s, 7.68, 0.05, 0.34, 0.69, ivory);
+            lancet(0.273 * s, 8.89, 0.05, 0.34, 0.76, ivory);
+          }
+        });
+      });
+      box(lead, 0, 9.94, 0, 4.46, 0.19, 1.83);
+      gable(slate, 10.1, 4.29, 1.88, 1.25, 0.71);
+      box(leadCap, 0, 11.31, 0, 2.9, 0.105, 0.16);
+      for (const s of [-1, 0, 1]) needle(s * 1.16, 0, 0.37, 11.05, 0.66, slate);
+    });
+    for (const s of both) {
+      const z = s * 1.36, l = span - 1.75;
+      box(dark, 0, 8.55, z, l, 0.21, 0.62);
+      box(blue, 0, 8.76, z, l, 0.08, 0.64);
+      box(light, 0, 9.55, z, l, 0.11, 0.68);
+      box(lead, 0, 9.66, z, l, 0.115, 0.72);
+      const n = 5, bay = l / n;
+      for (let i = 0; i < n; i++) {
+        const x = i * bay - l / 2;
+        box(blue, x, 8.79, z, 0.082, 0.76, 0.59);
+        for (const k2 of both) beam(k2 === 1 ? ivory : light, x, 9.17 - k2 * 0.36, x + bay, 9.17 + k2 * 0.36, z + s * 0.27, 0.081, 0.112);
+      }
+      at(0, z, s < 0 ? pi : 0, () => {
+        for (const x of [-1, 0, 1]) {
+          const r = x === 0 ? 0.19 : 0.094;
+          box(blue, x, 9.16, 0.345, r * 1.94, r * 2.14, 0.073);
+          panel(gold, x, 9.16 - r * 0.68, 0.395, r * 1.23, r * 1.36);
+        }
+        for (let j = 1; j < n; j++) box(leadCap, j * bay - l / 2, 9.77, 0, 0.044, 0.035, 0.72);
+      });
+      for (const d of both) {
+        const chain = (t) => [d * (pier + 0.9 + (end - pier - 0.97) * t), 9.11 - 7.57 * t - 6.88 * t * (1 - t)];
+        for (let i = 0; i < 10; i++) {
+          const [x, y] = chain(i / 10), [u, v] = chain((i + 1) / 10), a = z + s * 0.31;
+          beam(blue, x, y, u, v, a, 0.31, 0.29);
+          beam(light, x, y + 0.128, u, v + 0.128, a + 0.023 * s, 0.082, 0.31);
+          if (i > 0 && i % 2 === 0) box(ivory, x, level(x), a, 0.094, y - level(x), 0.134);
         }
       }
-      box(buff, 0, 1.91, 0, 7.63, 0.29, 3.3);
-      for (const s of both) {
-        box(4810331, 0, 2.19, s * 1.52, 7.61, 0.31, 0.18);
-        for (let i = 0; i < 4; i++) box(stone, s * (3.99 + 0.47 * i), 0.1, 0, 0.48, 1.83 - i * 0.34, 3.2);
+    }
+  }
+  function london() {
+    var _a, _b;
+    const channel = (_a = k.river) == null ? void 0 : _a.thames, profile = GloryThames.banks;
+    const { bridgeX, bridgeZ } = GloryThames;
+    paving(25, 5.38);
+    if (!channel) {
+      for (let j = -44; j < 44; j++) {
+        const x = j * 0.58, u = x + 0.58, [a, b] = profile(x), [c, d] = profile(u);
+        quad(4747134, p(x, 0.57, b), p(u, 0.57, d), p(u, 0.57, c), p(x, 0.57, a));
       }
+      for (let i = 0; i < 31; i++) {
+        const x = 42 * random() - 21;
+        lawn(6853538, x, profile(x)[0] + 1.9 + random() * 3.8, 0.37 + 1.41 * random(), 0.08, 0.61);
+      }
+    }
+    for (const side of both) {
+      let section = function(x) {
+        const z = profile(x)[south ? 1 : 0], slope = (profile(x + 0.04)[south ? 1 : 0] - z) * 25;
+        const fade = Math.min(1, Math.max(0, 1 - (limit - Math.abs(x)) / 5.47));
+        const fall = channel ? fade * fade : 0;
+        const h = 0.52 - 2.7 * fall;
+        const width = (south ? 2.95 : 3.11) * (1 - 0.78 * fade) * Math.hypot(1, slope);
+        return { x, z, slope, h, width, fade, pt: (d, y) => p(x, h + y, z + side * (d + 1.32 * fall)) };
+      };
+      const south = side === 1, limit = south ? 22.12 : 26.81;
+      const n = Math.ceil(limit * 1.24);
+      for (let j = -n; j < n; j++) {
+        const a = section(j * limit / n), b = section((j + 1) * limit / n);
+        const slab = (c, s, t, y) => quad(c, a.pt(s, y), b.pt(s, y), b.pt(t, y), a.pt(t, y));
+        const wall = (c, d, y, z) => quad(c, a.pt(d, y), b.pt(d, y), b.pt(d, z), a.pt(d, z));
+        const paved = 11970964, trim = 14865850;
+        const base = channel ? -4.1 : -0.59;
+        wall(j % 3 ? 9866104 : 9405549, 0, base, 0.03);
+        if (channel) {
+          wall(6841428, -0.026, -3.21, -2.13);
+          wall(7235931, -0.021, -1.11, -0.99);
+        }
+        quad(ash, a.pt(a.width, base), b.pt(b.width, base), b.pt(b.width, -0.032), a.pt(a.width, -0.032));
+        quad(paved, a.pt(0, -0.032), b.pt(0, -0.032), b.pt(b.width, -0.032), a.pt(a.width, -0.032));
+        for (const u of [a, b]) if (u.fade > 0.99)
+          quad(stone, u.pt(0, base), u.pt(u.width, base), u.pt(u.width, 0), u.pt(0, 0));
+        if (Math.abs((a.x + b.x) / 2 - bridgeX) < 1.8) continue;
+        wall(stone, -0.035, -0.28, 0.22);
+        wall(trim, -0.09, 0.22, 0.34);
+        slab(trim, -0.09, 0.36, 0.34);
+        wall(stone, 0.36, -0.05, 0.34);
+        slab(j % 2 ? 13615788 : 12826528, 0.42, 0.68, 0.016);
+        if (!(j % 5) && a.fade < 0.33 && Math.abs(a.x - bridgeX) > 2.42) {
+          at(a.x, a.z, -Math.atan(a.slope), () => {
+            box(ash, 0, a.h + base, 0, 0.38, 0.33 - base, 0.52);
+            box(trim, 0, a.h + 0.33, 0, 0.5, 0.12, 0.62);
+            if (!south && j % 10 === 0) {
+              round(iron, 0, a.h + 0.45, 0, 0.095, 1.77, 0.07, 6);
+              round(brass, 0, a.h + 2.22, 0, 0.18, 0.37, 0.25, 5);
+              round(iron, 0, a.h + 2.59, 0, 0.29, 0.22, 0.05, 5);
+            }
+          });
+        }
+      }
+    }
+    at(bridgeX, bridgeZ, quarter, () => towerBridge(channel));
+    at(-8, profile(-8)[0] + 2.26, -0.045, () => {
+      const y = channel ? -2.8 : 0;
+      box(oak, 0, y + 0.43, 0, 5.7, 0.73, 1.47);
+      box(soot, 0, y + 0.97, 0, 5.81, 0.23, 1.55);
+      box(chalk, -0.38, y + 1.18, 0, 2.67, 0.46, 1.1);
+      round(soot, 0.22, y + 1.64, 0, 0.22, 0.99, 0.19);
+      for (const s of both) tri(oak, p(2.91 * s, y + 1.17, -0.75), p(2.91 * s, y + 1.17, 0.75), p(3.7 * s, y + 1.17, 0));
     });
-    at(-8, 8.71, 0.05, () => {
-      box(oak, 0, 0.43, 0, 5.7, 0.73, 1.47);
-      box(soot, 0, 0.97, 0, 5.81, 0.23, 1.55);
-      box(chalk, -0.38, 1.18, 0, 2.67, 0.46, 1.1);
-      round(soot, 0.22, 1.64, 0, 0.22, 0.99, 0.19);
-      for (const s of both) tri(oak, p(2.91 * s, 1.17, -0.75), p(2.91 * s, 1.17, 0.75), p(3.7 * s, 1.17, 0));
-    });
-    avenue(-17, 4.36, 13.7, 4.36, 2.54);
     gothicHall(0, -1.18, 23.6, 7.25, 8.83, 2.27, honey, pale, lead, 13);
     at(11.82, 0.14, 0, () => {
       clockTower(19.5, 4.29, honey, pale, lead);
@@ -251,22 +448,154 @@ window.GloryNorth = function(k) {
       }
       dome(7.89, false);
     });
-    terrace(-12, -20, 6, -20, 3.83, 5, 3);
-    terrace(8, -18.5, 21, -8.46, 4.25, 4, 3);
-    terrace(19.71, -6.25, 19.71, 3.09, 4.18, 2, 3);
-    terrace(3, -9, 13.41, -9, 4.32, 3, 2);
-    terrace(-19.73, -12.12, -19.73, 2.1, 4.04, 4, 3);
-    terrace(-19, 14.91, -4.51, 16.29, 3.75, 4, 2);
-    terrace(-11.69, 20.64, 9.93, 20.64, 4.13, 5, 2);
-    terrace(2, 15.91, 11.59, 15.91, 3.33, 3, 2);
-    trees(-17, 4, -7, 4, 4, 3.11);
-    trees(-2, 14.65, 1, 14.65, 2, 3.44);
-    trees(-23, -6, -23, 4, 4, 4.27);
-    trees(13, 17, 18, 16, 2, 3.35);
-    trees(-22.89, 10.85, -20.61, 14.55, 3, 3.84);
-    trees(19.55, 3.19, 24.65, 6.23, 3, 3.77);
-    trees(21.53, 11.35, 18.46, 15.6, 3, 4.16);
-    trees(1.11, -15.84, 8.83, -15.57, 3, 3.72);
+    function row(points, depth, levels, shop = 0) {
+      const runs = points.slice(1).map(([x, z], j) => Math.atan2(z - points[j][1], x - points[j][0]));
+      const stations = points.map(([x, z], j) => {
+        var _a2, _b2;
+        const a = (_a2 = runs[j - 1]) != null ? _a2 : runs[0], b = (_b2 = runs[j]) != null ? _b2 : a;
+        const nx = -(Math.sin(a) + Math.sin(b)) / (1 + Math.cos(b - a));
+        const nz = (Math.cos(a) + Math.cos(b)) / (1 + Math.cos(b - a));
+        return (r) => [x + nx * r, z + nz * r];
+      });
+      const w = 0.5 * depth;
+      for (const [i, floors] of levels.entries()) {
+        let bays = function(first, last, sign, store, end = false) {
+          line(...first, ...last, (l) => {
+            const n = Math.max(2, Math.round(l / 1.39)), span = l / n;
+            if (store) {
+              const paint = [2969672, 5583669, 3032146][q % 3];
+              panel(paint, 0, 0.79, 0.037 * sign, l, 1.81);
+              box(paint, 0, 2.43, 0.12 * sign, l, 0.39, 0.31);
+              box(pale, 0, 2.59, 0.307 * sign, l * 0.52, 0.083, 0.03);
+              box(marble, 0, 2.82, 0.15 * sign, l, 0.113, 0.38);
+            }
+            for (let j = 0; j < n; j++) for (let y = 0; y < floors; y++) {
+              const door = (sign > 0 || store) && !end && j === 0 && !y, show = store && !y;
+              const xx = (j + 0.5 - n * 0.5) * span, yy = door ? 0.81 : 1.12 + y * 1.54;
+              const size = span * (show ? 0.84 : door ? 0.61 : 0.46);
+              panel(door ? 4271140 : glass, xx, yy, 0.06 * sign, size, door ? 1.49 : show ? 1.15 : 0.83);
+              if (!door) panel(chalk, xx, yy - 0.11, 0.075 * sign, size + 0.09, 0.11);
+              if (show && !door) panel(buff, xx, yy, 0.079 * sign, 0.06, 1.15);
+            }
+          });
+        };
+        const a = stations[i], b = stations[i + 1], q = i + Math.round(Math.abs(points[0][0]));
+        const v = (lot, r, y) => {
+          const [x, z] = lot(r);
+          return p(x, y, z);
+        };
+        const ring = (y, r) => [v(a, r, y), v(b, r, y), v(b, -r, y), v(a, -r, y)];
+        const wall = [12027498, 10772553, 10246983, 11832950, 8802373][q % 5];
+        const h = 0.94 + 1.54 * floors + (q % 3 === 1 ? 0.36 : 0);
+        const roof = [leadCap, lead, 5331301, 5003365][q % 4];
+        link(ash, ring(-0.63, w + 0.09), ring(0.82, w + 0.09));
+        link(wall, ring(0.82, w), ring(h, w));
+        link(marble, ring(h - 0.19, w + 0.12), ring(h, w + 0.12));
+        link(roof, ring(h, w + 0.12), ring(h + 1.17, 0.21));
+        cap(leadCap, ring(h + 1.17, 0.21));
+        for (const d of both) bays(a(d * w), b(d * w), d, d === shop && floors > 1);
+        if (!i) bays(a(-w), a(w), 1, false, true);
+        if (i === levels.length - 1) bays(b(-w), b(w), -1, false, true);
+        if (q % 3 === 2 && floors > 1) {
+          for (const side of both) {
+            const [u, v2] = a(side * w * 0.63), [x, z] = b(side * w * 0.63);
+            at((u + x) * 0.5, (v2 + z) * 0.5, -runs[i] + (side < 0 ? pi : 0), () => {
+              box(marble, 0, h + 0.13, 0, 0.87, 0.75, 0.85);
+              panel(glass, 0, h + 0.26, 0.44, 0.52, 0.49);
+              gable(leadCap, h + 0.87, 1.02, 1.05, 0.29, 0.27);
+            });
+          }
+        }
+        const [cx, cz] = a(0.16);
+        at(cx, cz, -runs[i], () => {
+          box(9914935, 0.42, h + 0.59, 0, 0.68, 1.48, 0.73);
+          box(stone, 0.42, h + 2.07, 0, 0.76, 0.19, 0.79);
+          for (const x of [0.26, 0.6]) round(10246208, x, h + 2.26, 0, 0.122, 0.35, 0.13, 5);
+        });
+        const inner = w + 0.02, outer = w + 0.53;
+        quad(12365719, v(a, outer, 0.43), v(b, outer, 0.43), v(b, inner, 0.43), v(a, inner, 0.43));
+      }
+    }
+    row([[-22.52, -7.77], [-22.21, -12.21], [-20.22, -15.95], [-16.48, -18.29]], 3.68, [3, 2, 3], 1);
+    row([[-16.89, -7.69], [-16.89, -11.45], [-16.23, -14.54]], 3.11, [2, 2]);
+    row([[-14.36, -20.66], [-10.1, -21.11], [-5.71, -20.85], [-1.48, -20.42]], 3.77, [3, 4, 3]);
+    row([[-9.16, -24.96], [-5.28, -24.7], [-1.62, -24.28]], 2.77, [2, 2]);
+    const northEast = (_b = k.plan) == null ? void 0 : _b.exits.some((e) => e.angle > 2.28 && e.angle < 2.91);
+    if (northEast) row([[2.42, -23.33], [6.98, -23.05], [10.74, -21.8]], 3.78, [3, 3]);
+    else row([[2.42, -23.33], [6.98, -23.05], [11.28, -21.8], [14.57, -19.35]], 3.78, [3, 3, 2]);
+    row([[16.19, -17.86], [18.69, -15.57], [20.39, -11.81], [20.39, -7.73]], 4.05, [3, 2, 3], 1);
+    row([[3.46, -9.25], [7.11, -9.25], [10.47, -9.25], [14.03, -9.25]], 3.37, [2, 3, 2], 1);
+    row([[3.34, -16.69], [7.3, -16.13], [11.22, -15.45]], 3.02, [2, 3]);
+    row([[13.63, -15.26], [13.69, -11.62]], 3.14, [2]);
+    row([[-21.19, -4.19], [-21.19, -0.37], [-20.66, 3.51]], 3.93, [3, 3], 1);
+    row([[-24.57, -3.91], [-24.61, 0.19], [-24.34, 3.81]], 2.56, [2, 2]);
+    row([[-24.7, 6.36], [-20.78, 5.46]], 2.58, [2], 1);
+    row([[19.59, 3.33], [19.86, -0.61], [19.86, -4.07]], 4.07, [3, 3], 1);
+    row([[23.83, 4.51], [24.29, 0.72], [24.14, -3.18]], 3.42, [2, 2]);
+    row([[19.44, 5.12], [22.86, 6.52]], 2.31, [2], 1);
+    avenue(-23.41, -5.96, 23.41, -5.96, 1.9);
+    avenue(-16.96, -6.1, -16.96, 4.41, 1.9);
+    for (const x of [-16.96, bridgeX]) {
+      round(stone, x, -0.11, 4.1, 2.07, 0.53, 2.07, 16);
+      round(11970189, x, 0.42, 4.1, 1.89, 0.032, 1.89, 16);
+    }
+    avenue(bridgeX, -8.72, bridgeX, 4.54, 2.44);
+    avenue(0.46, -23.88, 1.85, -6.03, 2.11);
+    avenue(-20.44, 4.54, bridgeX, 4.54, 1.95);
+    path(0.85, -19.42, 7.48, -19.06, 1.47);
+    path(7.48, -19.06, 13.06, -17.36, 1.29);
+    path(13.06, -17.36, 14.94, -17.13, 0.72);
+    if (northEast) k.seeded(406, () => {
+      avenue(13.06, -17.36, 13.03, -20.65, 1.66);
+      avenue(13.03, -20.65, 14.17, -23.91, 1.93);
+    });
+    path(16.17, -14.21, 15.6, -8.72, 1.27);
+    path(1.42, -12.83, 11.58, -12.35, 1.44);
+    trees(-16.63, 5.54, -7.42, 5.54, 4, 3.22);
+    trees(-19.49, -11.85, -19.76, -7.79, 2, 2.59);
+    trees(22.98, -12.82, 23.27, -7.92, 2, 3.01);
+    trees(-8.61, -18.28, -2.68, -19.44, 3, 2.84);
+    row([[-17.74, 18.81], [-14.08, 17.95], [-10.29, 17.89], [-6.71, 17.63], [-3.53, 17.68]], 3.43, [2, 3, 2, 2], -1);
+    row([[-0.36, 18.01], [2.25, 18.17]], 3.33, [2], -1);
+    row([[-13.88, 21.78], [-10.56, 21.84], [-7.08, 22.11], [-3.41, 22.26]], 2.93, [1, 2, 2]);
+    row([[-0.29, 22.61], [2.73, 22.57]], 3.02, [2], 1);
+    row([[17.12, 20.82], [19.86, 21.52]], 3.08, [2], 1);
+    path(-11.03, 20.03, -2.07, 20.08, 0.68);
+    const pave = (color, y, points) => cap(color, points.map(([x, z]) => p(x, y, z)).reverse());
+    const apron = [
+      [2.38, 16.17],
+      [13.98, 16.17],
+      [15.68, 17.83],
+      [13.64, 20.16],
+      [8.03, 22.62],
+      [3.49, 23.11],
+      [2.38, 21.42]
+    ];
+    pave(9405040, 0.493, apron);
+    pave(12102038, 0.506, apron.map(([x, z]) => [7.6 + (x - 7.6) * 0.96, 19.4 + (z - 19.4) * 0.93]));
+    path(-2.07, 20.08, 3.18, 20.02, 1.23);
+    path(3.18, 20.02, 8.04, 19.44, 1.28);
+    path(8.04, 19.44, 13.56, 17.26, 1.42);
+    avenue(-1.91, 14.65, -1.91, 23.92, 1.74);
+    round(stone, bridgeX, -0.25, 17.48, 2.27, 0.7, 2.27, 16);
+    round(11904657, bridgeX, 0.45, 17.48, 2.07, 0.046, 2.07, 16);
+    at(15.57, 21.14, -0.37, () => {
+      round(ash, 0, -0.39, 0, 1.61, 1.24, 1.61, 12);
+      round(11102022, 0, 0.85, 0, 1.55, 3.76, 1.55, 12);
+      round(chalk, 0, 4.59, 0, 1.69, 0.21, 1.69, 12);
+      round(lead, 0, 4.8, 0, 1.74, 1.52, 0.21, 12);
+      round(brass, 0, 6.32, 0, 0.13, 0.4, 0.053, 6);
+      for (let j = 0; j < 12; j++) at(0, 0, j * pi / 6, () => {
+        panel(glass, 0, 2.94, 1.51, 0.4, 1.12);
+        panel(white, 0, 2.81, 1.53, 0.52, 0.11);
+        panel(j === 6 ? oak : glass, 0, 1.02, 1.51, 0.59, 1.38);
+        box(8144433, 0.37, 0.86, 1.49, 0.14, 1.74, 0.14);
+      });
+    });
+    trees(-2.36, 16.1, -2.36, 18.37, 2, 2.48);
+    trees(0.42, 15.52, 3.39, 15.47, 2, 2.91);
+    streetTree(18.22, 5.37, 2.81);
+    streetTree(-18.73, 6.13, 2.72);
   }
   function ottawa() {
     paving(23);

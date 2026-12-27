@@ -9,6 +9,7 @@ window.GloryUpgrade=(()=>{
   // the original foundations, public roads, squares and unrelated wings.
   function plan(kind,tier,group,field,special){
     const site=group.userData.site;
+    if(site?.fronts?.length)return site.fronts;
     const fronts=[];
     function rig(x,z,width,height,yaw=0,y=0){
       fronts.push({x,z,width,height,yaw,y});
@@ -145,7 +146,7 @@ window.GloryUpgrade=(()=>{
     const {kind,level,seed,name,special,field,conform,ground,paint}=info;
     const root=new T.Group();
     function make(n){
-      const a=GloryArchitecture.build(T,kind,n,seed,name,special,field,level);
+      const a=GloryArchitecture.build(T,kind,n,seed,name,special,field,level,info.region,info.river,info.mapItem?.userData.plan,info.moored?[]:null);
       for(const m of a.children)m.material.side=T.DoubleSide;
       if(conform){
         for(const m of a.children)if(m.userData.courses)m.userData.beforeGrading=m.geometry.attributes.position.array.slice();
@@ -154,7 +155,14 @@ window.GloryUpgrade=(()=>{
       paint?.(a);root.add(a);return a;
     }
     const fresh=make(level),old=special?null:make(level-1);
+    // Both tiers share the new plot transform. Start the old model at its
+    // actual pre-upgrade size, then match the new street plan under the rig.
+    const base=info.mapItem;
+    const k=old&&base?GloryArchitecture.mapScale(old,kind,false,base.rotation.y):1;
+    const prior=old&&base?(info.river?GloryRiverTown.scale(old,base.rotation.y,k,info.river):k)/base.scale.x:1;
+    const match=old&&kind==='city'?fresh.userData.site.court.scale/old.userData.site.court.scale:1;
     const fronts=plan(kind,level,fresh,field,special);
+    if(info.extension)fronts.push(...info.extension.fronts);
     if(kind==='farmland'&&ground)for(const f of fronts)f.y=ground(f.x,f.z);
     const scene={...info,root,old,fresh,fronts};
     const local=kind==='stable'?GloryUpgradeStud(T,scene):kind==='farmland'?GloryUpgradeFarm(T,scene):null;
@@ -173,14 +181,15 @@ window.GloryUpgrade=(()=>{
         if(old.visible){
           const k=ease((t-.205)/.085);
           clear(1-k);
-          if(kind==='city')old.scale.setScalar(1+k*.026/(.84+(level-2)*.026));
+          old.scale.setScalar(prior+(match-prior)*k);
         }else raise(ease((t-.29)/.503));
       }
+      info.extension?.raise(ease((t-.29)/.503));
       for(const rig of rigs)rig.seek(t);
       local?.(t);signs(t);dust(t);
     }
     seek(0);
-    return {root,seek,fresh,front:fronts[0]};
+    return {root,seek,fresh,front:fronts[0],extension:info.extension};
   }
 
   function controller(T){
@@ -189,7 +198,8 @@ window.GloryUpgrade=(()=>{
     function detach(i){
       const work=jobs.get(i);
       if(!work?.animation)return;
-      const {root}=work.animation;
+      const {root,extension}=work.animation;
+      extension?.raise(1);
       root.removeFromParent();
       const shapes=new Set(),materials=new Set();
       root.traverse(m=>{
@@ -209,11 +219,24 @@ window.GloryUpgrade=(()=>{
         clear();return;
       }
       if(before.revision===after.revision)return;
-      for(const n of after.notices||[]){
-        if(n.kind!=='building.upgraded')continue;
-        const i=Number(n.subject),a=before.cells[i],b=after.cells[i];
-        if(!a||!b||a.buildingKind!==b.buildingKind||b.buildingLevel!==a.buildingLevel+1||
-           b.buildingLevel!==Number(n.value))continue;
+      // Corps sends building.upgraded when the order is paid for, but
+      // applies the tier silently on settlement. Confirm the actual change
+      // for both paths, once, and never infer a job from a restored board.
+      const candidates=new Map();
+      for(const n of after.notices||[])if(n.kind==='building.upgraded')
+        candidates.set(Number(n.subject),Number(n.value));
+      for(const p of GloryBuildingWork.projects(before))if(!p.paused&&p.level>0)
+        candidates.set(p.cell,p.level);
+      for(const p of GloryBuildingWork.projects(after)){
+        candidates.delete(p.cell);stop(p.cell);
+      }
+      for(const i of jobs.keys())if(!GloryBuildingWork.visible(after,i))stop(i);
+      for(const [i,level] of candidates){
+        const a=before.cells[i],b=after.cells[i];
+        if(!a||!b||a.owner!==b.owner||a.buildingKind!==b.buildingKind||
+           b.buildingLevel!==a.buildingLevel+1||b.buildingLevel!==level||b.buildingConstructionTurns>0||
+           !['city','industry','stable','port','farmland'].includes(b.buildingKind)||
+           !GloryBuildingWork.visible(after,i))continue;
         stop(i);
         jobs.set(i,{kind:b.buildingKind,level:b.buildingLevel,duration:(ai?1970:b.buildingKind==='stable'||b.buildingKind==='farmland'?4900:3640)/speed});
       }

@@ -24,7 +24,8 @@ window.GloryCityFlags=(()=>{
     g.setAttribute('color',new T.Float32BufferAttribute(colours,3));
     return g;
   }
-  function create(T,scene,plots,upgrades,routeHeight){
+  function create(T,scene,plots,upgrades,routeHeight,positions,fleets){
+    const ports=positions&&GloryPortFlags(T,scene,positions);
     const posts=new Map(),silks=new Map(),batches=new Map();
     const reduce=matchMedia('(prefers-reduced-motion: reduce)');
     const stem=staff(T),metal=new T.MeshLambertMaterial({vertexColors:true});
@@ -74,6 +75,7 @@ window.GloryCityFlags=(()=>{
       batches.clear();
     }
     function retire(r){
+      r.landing?.dispose();r.landing=null;
       r.thrown?.dispose();r.thrown=null;
       Drill.retire(r.plot.watch);
     }
@@ -87,7 +89,8 @@ window.GloryCityFlags=(()=>{
         for(const m of motions?.values()||[])if(m.path?.length>1)
           end.set(m.path.at(-1),m.started+(m.path.length-1)*m.stepMs);
         const owners=new Map(st.factions.map(f=>[f.id,f]));
-        for(const [i,plot] of plots){
+        const sites=ports?ports.sites(st,plots):plots;
+        for(const [i,plot] of sites){
           if(!plot.mast)continue;
           const faction=owners.get(st.cells[i].owner);
           if(!faction)continue;
@@ -98,14 +101,16 @@ window.GloryCityFlags=(()=>{
             const speed=typeof settings==='undefined'?1:Math.sqrt(settings.speed||1);
             const start=Math.max(time,end.get(i)||0);
             if(old?.previous)retire(old);
-            posts.set(i,{plot,owner,faction,previous,start,duration:Math.max(2440,5120/speed)});
+            const shipId=previous&&plot.port?st.units.find(u=>u.owner===owner&&u.cell===i&&u.layer!=='air')?.id:null;
+            const duration=plot.port?Math.max(4100,8340/speed):Math.max(2440,5120/speed);
+            posts.set(i,{plot,owner,faction,previous,start,duration,shipId});
             if(previous)moving=true;
           }else{
             if(old.plot!==plot)retire(old);
             old.plot=plot;
           }
         }
-        for(const i of posts.keys())if(!plots.get(i)?.mast||!owners.has(st.cells[i].owner)){
+        for(const i of posts.keys())if(!sites.get(i)?.mast||!owners.has(st.cells[i].owner)){
           retire(posts.get(i));posts.delete(i);dirty=true;
         }
         if(posts.size>capacity){drop();capacity=posts.size;}
@@ -131,9 +136,13 @@ window.GloryCityFlags=(()=>{
     function place(record,time){
       const {plot,previous,start,duration}=record,{mesh,mast,watch}=plot;
       if(!watch.root.visible)return;
-      const p=record.phase??(previous?Math.min(1,Math.max(0,(time-start)/duration)):1);
+      const progress=record.phase??(previous?Math.min(1,Math.max(0,(time-start)/duration)):1);
+      const p=plot.port&&previous?Math.max(0,2*progress-1):progress;
       const q=previous||mast.lean?Drill.choreography(p,mast):rest;
-      if(previous&&p>0)Drill.move(T,watch,record.faction,q);
+      if(previous&&plot.port&&progress>0){
+        record.landing??=ports.landing(plot,plot.ship||fleets.get(record.shipId));
+        record.landing.pose(progress,q);
+      }else if(previous&&p>0)Drill.move(T,watch,record.faction,q);
       if(previous&&p>=Drill.release){
         // The retiring flag leaves the instanced batch at the last hand pose.
         // Its fall continues independently as the new colours come up.
@@ -187,13 +196,13 @@ window.GloryCityFlags=(()=>{
         posts.set(i,r);capacity=Math.max(1,posts.size);
       }
       if(p===0||p>=1||r.previous!==previous||r.faction!==faction)retire(r);
-      else if(p<Drill.release&&r.thrown){r.thrown.dispose();r.thrown=null;}
+      else if(p<(r.plot.port ? .5+Drill.release/2:Drill.release)&&r.thrown){r.thrown.dispose();r.thrown=null;}
       r.faction=faction;r.previous=p<1?previous:null;
       r.phase=p;dirty=true;
     }
     function reset(){
       for(const r of posts.values())retire(r);
-      posts.clear();last=null;dirty=true;moving=false;
+      ports?.clear();posts.clear();last=null;dirty=true;moving=false;
     }
     function clear(){
       reset();drop();stem.dispose();metal.dispose();fabric.dispose();

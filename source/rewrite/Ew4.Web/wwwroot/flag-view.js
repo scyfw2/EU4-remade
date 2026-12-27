@@ -28,30 +28,55 @@
     samples.push({label:en,zh,cell:seed,seed,special,owner:choices.get(flag).id,
       name:en,level:5,angle:0,scenario:'sample'});
   }
-  const kinds={city:'城市',industry:'工厂',stable:'马场'};
+  const kinds={city:'城市',industry:'工厂',stable:'马场',port:'港口'};
   const kind=c=>kinds[c.kind||'city'];
   const cityName=c=>c.zh||title[c.label]||kind(c)+' '+c.cell;
   const symbol=c=>['','I','II','III','IV','V','VI','VII'][c.level]||c.level;
   const source=c=>factions[c.owner];
   const picture=f=>images[WatchFoot.flagPath(f)];
   const clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
-  const canvas=$('viewer'),q=new URLSearchParams(location.search),tabs=Array.from(document.querySelectorAll('nav button'));
+  const offline=location.protocol==='file:';
+  const canvas=$('viewer'),q=new URLSearchParams(offline&&history.state?.flags||location.search);
+  const tabs=Array.from(document.querySelectorAll('nav button')),key=location.hash;
+  const back=q.get('back')||'';
+  const homeFlags={fr:'fra',gb:'gbr',pu:'pru',au:'aus',ru:'rus',it:'koi',es:'spa',tk:'tur',common:'ned'};
+  $('drills').onclick=()=>{
+    const target=offline&&!location.pathname.endsWith('/flags.html')?'演练观摩.html':'drills.html';
+    if(back.startsWith('?'))return location.replace(target+back);
+    const c=current;
+    if(!c)return location.replace(target);
+    const home=Object.keys(homeFlags).find(k=>homeFlags[k]===source(c).flag)||'fr';
+    const args=c.special?{site:c.special.slice(8,-4)}:
+      {kind:c.kind||'city',cell:c.cell,level:c.level,name:c.name||'',home,region:c.region||''};
+    location.replace(target+'?'+new URLSearchParams(args)+'#garrison');
+  };
+  function addTab(id,name){
+    const tab=document.createElement('button');
+    tab.dataset.tab=id;tab.textContent=name;
+    tabs[0].parentNode.prepend(tab);tabs.unshift(tab);
+  }
   // Keep the offline catalogue intact. A matching opening position can
   // be browsed beside its neighbours, other maps get a one-site tab.
   const live=await GloryFlagLink.receive();
-  const cell=Number(q.get('cell')),map=q.get('map');
+  const cell=Number(q.get('cell'));
+  let map=q.get('map');
+  const expired=!live&&(/^#[a-f0-9]{32}$/.test(key)||map==='current');
   const index=cities.findIndex(c=>c.scenario===map&&c.cell===cell);
   if(live){
     const f={id:'current.'+live.nation,flag:live.flag||live.nation,flagImage:'rewrite/current.png',name:live.owner};
     factions[f.id]=f;images[WatchFoot.flagPath(f)]=live.icon;
     const c={...live.city,scenario:index<0?'current':map,cell,seed:cell,owner:f.id,live:true};
-    if(index<0){
-      const tab=document.createElement('button');
-      tab.dataset.tab='current';tab.textContent='当前';
-      tabs[0].parentNode.prepend(tab);tabs.unshift(tab);
-    }
+    if(index<0)addTab('current','当前');
     cities.push(c);
-  }else if(map&&!tabs.some(b=>b.dataset.tab===map))throw Error('请从战局打开当前据点。');
+  }else if(map==='drill'&&['city','industry','stable','port'].includes(q.get('kind'))&&/^\d{1,6}$/.test(q.get('cell'))){
+    const region=GloryArchitecture.regional(q.get('region'))?q.get('region'):null;
+    const type=q.get('kind'),limit={city:region?7:6,industry:4,stable:3,port:5}[type];
+    const label=(q.get('name')||'').slice(0,42);
+    const owner=choices.get(homeFlags[q.get('home')])||choices.get('fra');
+    cities.push({scenario:map,kind:type,region,cell,seed:cell,name:label,label,zh:(q.get('zh')||'').slice(0,42),
+      level:clamp(parseInt(q.get('level'),10)||1,1,limit),angle:0,owner:owner.id});
+    addTab('drill','演练');
+  }else if(!tabs.some(b=>b.dataset.tab===map))map='conquest1';
   const country=f=>f.name||nations[f.flag]||f.flag;
   const textures={};window.battlefield={api:{image:key=>textures[key]}};
   await Promise.all(Object.entries(images).map(([path,uri])=>{
@@ -59,9 +84,20 @@
   }));
   const stage=GloryFlagStage(THREE,canvas);
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const length=5120;
+  let length=5120;
   let tab=live&&index<0?'current':map||'conquest1',all=[],list=[],current;
   let yaw=0,pitch=43,zoom=1,drag=null,playing=false,clock=0,last=0,wind=0,banner='',dirty=true;
+  if(choices.has(q.get('to'))&&q.get('to')!==us.flag)banner=q.get('to');
+  function remember(){
+    const view=new URLSearchParams({map:tab,cell:current.cell,to:$('newOwner').value});
+    if(back)view.set('back',back);
+    if(tab==='atlas')view.set('model',current.special.slice(8,-4));
+    if(tab==='drill')for(const k of ['kind','level','name','zh','home','region'])view.set(k,q.get(k)||'');
+    const hash=current.live?key:'';
+    if(offline)history.replaceState({flags:String(view)},'',hash||'#flags');
+    else history.replaceState(null,'','?'+view+hash);
+    window.dispatchEvent(new Event('drillchange'));
+  }
   function badge(){
     $('play').innerHTML='<svg viewBox="0 0 24 24" style="fill:currentColor">'+(playing?'<path d="M6 5h3v14H6zm9 0h3v14h-3z"/>':'<path d="M6 4v16l13-8z"/>')+'</svg>';
     $('play').setAttribute('aria-label',playing?'暂停':'播放');
@@ -72,15 +108,16 @@
     const f=choices.get($('newOwner').value);
     $('to').src=picture(f);$('to').title=nations[f.flag];
     stage.load(current,source(current),f);
-    clock=-450;play(run);
+    clock=-450;play(run);remember();
   }
   function toggle(){if(clock>=length)clock=0;play(!playing);}
   function select(c,manual=false){
-    current=c;
+    current=c;length=c.kind==='port'?8340:5120;
     const f=source(c);
     $('zh').textContent=cityName(c);$('en').textContent=c.name&&cityName(c)!==c.label?c.label:'';
-    const origin=c.live?'当前战局 · 格号 '+c.cell:c.scenario==='sample'?'独立模型 · 示例旗帜':(c.scenario==='conquest1'?'欧洲 1798':'荣耀之战')+'  ·  开局格号 '+c.cell;
-    $('detail').textContent=origin+'  ·  '+(c.special?'专属建筑':kind(c)+' '+symbol(c));
+    const origin=c.live?'当前战局 · 格号 '+c.cell:c.scenario==='sample'||c.scenario==='drill'?'独立模型 · 示例旗帜':
+      (c.scenario==='conquest1'?'欧洲 1798':'战役 1815')+'  ·  开局格号 '+c.cell;
+    $('detail').textContent=(expired?'战局快照已失效，现展示示例。':'')+origin+'  ·  '+(c.special?'专属建筑':kind(c)+' '+symbol(c));
     $('owner').textContent=country(f);$('from').src=picture(f);
     const sel=$('newOwner');sel.replaceChildren();
     for(const flag of choices.keys())if(flag!==f.flag&&flag!==us.flag)sel.add(new Option(nations[flag],flag));
@@ -118,16 +155,17 @@
     if(list.length)select(list.includes(wanted)?wanted:list[0]);
     else $('counter').textContent='0 / 0';
   }
-  function openTab(map,cell){
+  function openTab(map,cell,model){
     tab=map;
     for(const b of tabs)b.setAttribute('aria-pressed',String(b.dataset.tab===map));
     const spec=tab==='atlas';
     all=spec?cities.filter(c=>!c.live&&c.scenario==='conquest1'&&c.special).concat(samples):
       cities.filter((c,i)=>c.scenario===tab&&(!live||i!==index));
-    const rank=c=>c.label==='Paris'?0:c.special?1:c.name?2:3;
+    const rank=c=>c.live||c.label==='Paris'?0:c.special?1:c.name?2:3;
     all.sort((a,b)=>rank(a)-rank(b)||(a.name&&b.name?a.label.localeCompare(b.label,'en'):a.cell-b.cell));
     $('kind').hidden=spec;$('kind').value='';
-    $('search').value='';filter(all.find(c=>c.cell===cell));
+    $('search').value='';
+    filter(spec&&model?all.find(c=>c.special==='capital_'+model+'.png'):all.find(c=>c.cell===cell));
   }
   tabs.forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
   $('newOwner').onchange=()=>{banner=$('newOwner').value;start()};
@@ -152,7 +190,9 @@
   canvas.onlostpointercapture=()=>{drag=null};
   canvas.onwheel=e=>{e.preventDefault();zoom=clamp(zoom*Math.exp(-e.deltaY*.0012),.72,4);dirty=true};
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape')$('rail').classList.remove('open');
+    if(e.key==='Escape'&&$('rail').classList.contains('open')){
+      $('rail').classList.remove('open');e.preventDefault();return;
+    }
     if(e.ctrlKey||e.altKey||e.metaKey||e.target.matches('input,select'))return;
     if(e.code==='Space'&&!e.target.matches('button'))toggle();
     else if(e.key==='ArrowRight')step(1);
@@ -162,7 +202,7 @@
     e.preventDefault();
   });
   const observer=new ResizeObserver(()=>{dirty=true});observer.observe(canvas);
-  openTab(tab,cell);
+  openTab(tab,cell,q.get('model'));
   $('status').hidden=true;
   let raf;
   function frame(now){
@@ -178,7 +218,8 @@
       const p=clamp(clock/length,0,1);
       $('seek').value=Math.round(p*1000);
       $('stamp').textContent=(p*length/1000).toFixed(2)+'s';
-      $('phase').textContent=p<.15?'登台':p<.376?'拔旗':p<.505?'抛旗':p<.665?'接旗':p<.77?'插旗':p<.89?'展旗':'换防';
+      const f=current.kind==='port'?2*p-1:p;
+      $('phase').textContent=f<-.84?'放艇':f<-.34?'划桨':f<0?'登岸':f<.15?'登台':f<.376?'拔旗':f<.505?'抛旗':f<.665?'接旗':f<.77?'插旗':f<.89?'展旗':'换防';
       $('focus').setAttribute('aria-pressed',String(zoom>=2));
       stage.render(p,wind/1000,yaw,pitch,zoom);
       dirty=false;

@@ -12,7 +12,7 @@ window.GloryGunners=(()=>{
 
   // One dynamic mesh per battery. Rigid parts are built once per uniform.
   // Re-pose the vertex buffer only when the native animation advances.
-  function create(T,gun,ready){
+  function create(T,gun,ready,solo=false){
     const geometry=new T.BufferGeometry();
     const mesh=new T.Mesh(geometry,new T.MeshPhongMaterial({
       vertexColors:true,side:T.DoubleSide,specular:0x1a1614,shininess:16
@@ -29,7 +29,7 @@ window.GloryGunners=(()=>{
     mesh.name='crew';mesh.castShadow=mesh.receiveShadow=true;gun.add(mesh);
     const variant=parseInt(ready.name,10)%10;
     const ranker=mannequin(T,variant,false,gun.name),officer=mannequin(T,variant,true,gun.name);
-    const count=ready.layers.length-(gun.name==='rocket'?2:1);
+    const count=solo?1:ready.layers.length-(gun.name==='rocket'?2:1);
     const capacity=count*Math.max(...[ranker,officer].map(parts=>Object.values(parts).reduce((n,p)=>n+p.xyz.length,0)+
       ['sleeve','cuff','hand','thigh','boot','foot'].reduce((n,p)=>n+parts[p].xyz.length,0)));
     const attribute=()=>new T.BufferAttribute(new Float32Array(capacity),3).setUsage(T.DynamicDrawUsage);
@@ -285,18 +285,21 @@ window.GloryGunners=(()=>{
   // A support foot travels back by exactly the distance the axle rolls.
   // During the other half of the cycle it clears the ground and passes
   // the standing leg. Feet share a half-period so neither step is a hop.
-  function marchPose(m,front,root,headBase,officer){
-    const w=m.weight,cycle=59;
-    const z=front*Math.max(Math.abs(root[2]),32.4);
+  function marchPose(m,front,root,headBase,officer,bar){
+    const w=m.weight,cycle=m.street?53:59;
+    const z=front*(bar?34:Math.max(Math.abs(root[2]),32.4));
     const offset=(front>0 ? .12:.36)+(root[0]>0 ? .17:0);
     const cycles=(m.stride+m.turn*z)/cycle+offset;
     const phase=cycles-Math.floor(cycles);
     const arc=Math.PI*2*phase;
     const stride=Math.cos(arc);
-    const x=root[0]-(officer?0:1.4);
+    const x=bar?bar[0]-21:root[0]-(officer?0:1.4);
     const swing=Math.sin(arc);
-    const hip=lerp(root,[x,33.18-1.05*Math.cos(2*arc),z+swing*.86],w);
-    const lean=unit([officer?2.65:4.9,21,.44*swing]);
+    // Bent knees carry the weight while the trail comes up. The hands
+    // stay on the bar as the shoulders alternate with each planted boot.
+    const effort=bar?(m.street.entryPass?1:.72):0;
+    const hip=lerp(root,[x,33.18-2.4*effort-1.05*Math.cos(2*arc),z+swing*.86],w);
+    const lean=unit([officer?2.65:4.9+effort*(6.9+1.15*stride),21,.44*swing]);
     const up=unit(lerp(unit(sub(headBase,root)),lean,w));
     const neck=add(hip,up,21.7);
     const heading=front>0 ? .73:.37,look=front>0 ? .41:.13;
@@ -307,7 +310,7 @@ window.GloryGunners=(()=>{
       return {pos:[x+step,.16+6.1*lift,z+(i?-3.9:3.9)],pitch:-.41*Math.sin(2*Math.PI*t)*lift};
     });
     return {weight:w,hip,neck,feet,stride,heading:heading+w*(stride*.13-heading),
-      look:look+w*(.042*stride-look),nod:.1+.034*Math.sin(2*arc)};
+      look:look+w*(.042*stride-look),nod:.1+.034*Math.sin(2*arc)+effort*.13};
   }
 
   // Fold at the hips and knees beside the wheels. The carriage, feet and
@@ -346,18 +349,25 @@ window.GloryGunners=(()=>{
     const practice=team.practice;
     const helper=practice!=null?team.count>2&&base[0]<0:!row.name.endsWith('推车2');
     const carrier=load&&carryRounds(load,front,root,headBase,helper,team.count>2);
-    const signal=officer&&practice!=null?ease(0,.09,practice)*(1-ease(.83,1,practice)):0;
-    const pointOrder=signal?ease(.09,.2,practice)*(1-ease(.72,.81,practice)):0;
+    // The captain raises his blade to halt, then points the men through
+    // the open gap. Two-man sections have no separate officer.
+    const street=walk?.street,pass=street?.entryPass,u=street?.progress;
+    const order=street?(pass?ease(.02,.16,1-u)*(1-ease(.48,.77,1-u)):
+      ease(.63,.76,u)*(1-ease(.81,.97,u))):0;
+    const signal=!officer?0:street?order:practice!=null?ease(0,.09,practice)*(1-ease(.83,1,practice)):0;
+    const pointOrder=!signal?0:street?(pass?ease(.13,.31,1-u):0):ease(.09,.2,practice)*(1-ease(.72,.81,practice));
     const firingHand=front<0?0:1;
     const duck=team.cover&&hunker(root,headBase,front,team.cover);
     const light=!duck&&ring&&match&&/(预备|捂耳朵)$/.test(team.item.name)&&ignitionPose(team,front,root,headBase,ring);
-    const pace=walk&&marchPose(walk,front,root,headBase,officer);
+    const bar=street&&!officer&&(match||!walk.launcher&&(!rod||team.count===2))&&team.push;
+    const pace=walk&&marchPose(walk,front,root,headBase,officer,bar);
     const target=duck||pace||light||carrier||(drillPose&&station(stroke,front,root,headBase));
     const weight=target?.weight??stroke?.weight??0;
     const waist=target?.hip||root,neck=target?.neck||headBase;
     const up=unit(sub(neck,waist));
     const chestAngle=target?.heading??(front>0 ? .73 : .37),flank=[-Math.sin(chestAngle),0,Math.cos(chestAngle)];
     const forward=unit(cross(up,flank)),side=unit(cross(forward,up));
+    const start=team.offset();
     place(model.coat,waist,forward,up,side);
     const face=role(/脸/),neutral=(face?Math.atan2(face.m[1],face.m[0]):0)-.085;
     const nod=(duck||pace||light||carrier)?neutral+weight*(target.nod-neutral):
@@ -365,7 +375,7 @@ window.GloryGunners=(()=>{
     const c=Math.cos(nod),s=Math.sin(nod),a=target?.look??(front>0 ? .41 : .13);
     const ahead=[c*Math.cos(a),-s,c*Math.sin(a)],vertical=[s*Math.cos(a),c,s*Math.sin(a)];
     place(model.head,neck,ahead,vertical,cross(ahead,vertical));
-    const actor={name:row.name,officer,waist,neck,forward,sideAxis:side,hands:[],feet:[],tools:[]};
+    const actor={name:row.name,officer,waist,neck,forward,sideAxis:side,hands:[],feet:[],tools:[],start};
     if(carrier)actor.carry=carrier;
     team.actors.push(actor);
     // The imported feet share sprite names. Associate each with its shin by
@@ -496,8 +506,8 @@ window.GloryGunners=(()=>{
         const walking=add(add(add(shoulder,X,reach),Y,fall),Z,sign*(tool?2.8:1.1));
         // Push with the outside hand. Keep the other one free to
         // carry the match without crossing the moving wheel.
-        const push=match&&!right;
-        const hold=push?[team.push[0],team.push[1],front*team.push[2]]:walking;
+        const push=match?!right:bar&&(!rod||i);
+        const hold=push?[team.push[0],team.push[1],bar?front*34+sign*5.6:front*team.push[2]]:walking;
         grip=lerp(grip,hold,weight);
         if(match&&right&&!flame){
           const tip=point(match,.5,0,-front*17);
@@ -576,7 +586,7 @@ window.GloryGunners=(()=>{
       actor.sword=end;
     }
   }
-  function update(T,gun,lib,ready,item,tick,flip,shotAge,march,struck=-1,cover=0,practice=null){
+  function update(T,gun,lib,ready,item,tick,flip,shotAge,march,struck=-1,cover=0,practice=null,blast=false,street=false){
     if(!ready||!item)return false;
     if(practice!=null){
       // Lower the match during practice. Never enter the live ignition
@@ -594,14 +604,17 @@ window.GloryGunners=(()=>{
     const walk=march?.weight>0?march:null;
     // A carbine round knocks down the last loader. The gun captain and
     // the man with the match keep their original counter-battery timing.
-    const down=Math.min(.78,Math.max(0,struck)/.79)*(1-ease(.91,1.78,struck));
-    if(!walk&&!team.walking&&team.practice===practice&&team.item===item&&team.tick===frame&&team.flip===flip&&team.down===down&&team.cover===cover)
+    const down=blast?Math.min(.74,Math.max(0,struck)/.66)*(1-ease(1.02,1.68,struck)):
+      Math.min(.78,Math.max(0,struck)/.79)*(1-ease(.91,1.78,struck));
+    if(!walk&&!team.walking&&team.street===street&&team.practice===practice&&team.item===item&&team.tick===frame&&team.flip===flip&&team.down===down&&team.cover===cover)
       return previousAge!==rockets?.age;
-    team.down=down;team.cover=cover;team.practice=practice;
+    team.down=down;team.cover=cover;team.practice=practice;team.street=street;
     team.walking=!!walk;
     team.flip=flip;
     team.item=item;team.tick=frame;team.begin();
-    const stroke=drill(gun,team,item,frame);
+    // The mortar's normal reload starts in the last attack frames.
+    // No rammer may step out in front of the gun at a closed barricade.
+    const stroke=street?null:drill(gun,team,item,frame);
     const layers=entries(lib,item,frame);
     const pivot=layers.findIndex(r=>/^\d+炮(击|\d+)$/.test(r.name));
     const origin=gun.name==='rocket'?18:gun.name==='siege_artillery'?-13:-10;
@@ -615,15 +628,124 @@ window.GloryGunners=(()=>{
       last=team.offset();
       poseActor(team,lib,row,[x,.27,z],front,stroke,i>pivot?load:null,ring,walk);
     }
-    if(down&&last)scatter(T,gun,{kind:'shot'},down,-1,0,last);
+    if(down&&last){
+      if(blast&&typeof blast==='object')blast.blastGunner??=stationKey(team,team.actors.at(-1));
+      scatter(T,gun,{kind:blast?'shell':'shot'},down,-1,0,last);
+    }
     team.end();
+    return true;
+  }
+  // The native team is one vertex buffer. Hide just the struck man and
+  // retain his original coordinates so a cancelled attack restores the
+  // exact pose without disturbing the other men's reload or the barrel.
+  function release(team){
+    const body=team.bayonet;
+    if(!body)return;
+    if(body.version===team.coords.version){
+      team.coords.array.set(body.original,body.start);
+      team.coords.needsUpdate=true;
+    }
+    body.mesh.removeFromParent();
+    body.mesh.geometry.dispose();body.mesh.material.dispose();
+    team.bayonet=null;
+  }
+  // Several native clips swap the officer and the man with the match
+  // in draw order. Track their posts on either side of the axle instead.
+  function stationKey(team,actor){
+    const [x,,z]=actor.waist;
+    return Math.sign(z)*(team.actors.some(a=>a.waist[2]*z>0&&a.waist[0]<x)?2:1);
+  }
+  function bayonet(T,gun,fire,time){
+    const team=gun.userData.team;
+    if(!team?.actors.length)return false;
+    const a=fire?.assault;
+    const age=a?(time-fire.started)*fire.speed*.001-a.impact:Infinity;
+    const withdraw=age-(a?.finish||0);
+    if(team.bayonet&&(team.bayonet.fire!==fire||age<0||withdraw>=2))release(team);
+    if(!a||withdraw>=2)return true;
+    const scale=gun.userData.scale;
+    if(a.gunner==null||age<-.30){
+      const point=a.point??{x:a.origin.x,z:a.origin.y};
+      let nearest=Infinity;
+      for(const [i,actor] of team.actors.entries()){
+        if(a.blastGunner===stationKey(team,actor)&&team.actors.length>1)continue;
+        const chest=lerp(actor.waist,actor.neck,.57);
+        const p=team.mesh.localToWorld(new T.Vector3(...chest).multiplyScalar(scale));
+        const r=Math.hypot(p.x-point.x,p.z-point.z);
+        if(r>=nearest)continue;
+        nearest=r;a.gunner=i;a.gunnerPost=stationKey(team,actor);
+        a.victim={x:p.x,y:p.y,z:p.z};
+      }
+    }else{
+      const i=team.actors.findIndex(actor=>stationKey(team,actor)===a.gunnerPost);
+      if(i>=0)a.gunner=i;
+    }
+    // A wiped-out battery uses the usual complete wreck and crew scatter.
+    if(age<0||!a.casualty)return true;
+    const actor=team.actors[a.gunner];
+    if(!actor)return true;
+    let body=team.bayonet;
+    if(!body){
+      body=team.bayonet=create(T,gun,team.item,true);
+      body.fire=fire;
+      body.mesh.name='bayonet-gunner';body.mesh.matrixAutoUpdate=false;
+      body.mesh.material.transparent=true;
+      gun.updateMatrix();team.mesh.updateMatrix();
+      body.anchor=gun.matrix.clone().multiply(team.mesh.matrix);
+    }
+    body.index=a.gunner;
+    const {mesh}=body;
+    // A keyed firing frame may change the number of vertices occupied
+    // by a tool. Recalculate the one range on each new crew pose.
+    const end=team.actors[body.index+1]?.start??team.offset();
+    if(body.version!==team.coords.version){
+      body.start=actor.start;
+      body.original=team.coords.array.slice(actor.start,end);
+      team.coords.array.fill(0,actor.start,end);
+      team.coords.needsUpdate=true;body.version=team.coords.version;
+    }
+    const replacing=withdraw>=1.68;
+    if(!body.struck||replacing){
+      body.actors[0]=actor;
+      const dest=mesh.geometry,source=team.mesh.geometry;
+      dest.setDrawRange(0,body.original.length/3);
+      for(const key of ['position','normal','color']){
+        const attr=dest.attributes[key];
+        attr.array.set(key==='position'?body.original:source.attributes[key].array.subarray(body.start,end));
+        attr.needsUpdate=true;
+      }
+    }
+    if(!replacing){
+      // The casualty stays planted even while the carriage finishes
+      // recoiling. Reuse the same articulated fall as a fatal sword hit.
+      const progress=Math.min(1,age/.67);
+      if(body.progress!==progress){
+        scatter(T,gun,{kind:'blade'},progress*.74,-1,0,0,body);
+        body.progress=progress;
+        if(a.finish&&progress===1){
+          // Anchor the downward stroke on the settled tunic, independent
+          // of the living gun crew and any later recoil of the carriage.
+          const {waist,neck}=body.actors[0];
+          const p=new T.Vector3(...lerp(waist,neck,.49));
+          p.y+=5.4;
+          a.ground=p.multiplyScalar(scale).applyMatrix4(body.anchor);
+        }
+      }
+      gun.updateMatrix();
+      mesh.matrix.copy(gun.matrix).invert().multiply(body.anchor);
+    }else{
+      team.mesh.updateMatrix();mesh.matrix.copy(team.mesh.matrix);
+    }
+    mesh.matrixWorldNeedsUpdate=true;
+    const alpha=replacing?ease(1.68,2,withdraw):1-ease(1.36,1.68,withdraw);
+    mesh.material.opacity=alpha;mesh.castShadow=alpha>.53;
+    mesh.material.depthWrite=alpha>.98;mesh.visible=alpha>.001;
     return true;
   }
   // A fatal blow interrupts the current drill, not an invented idle pose.
   // Save joints and implement end points once; animate each gunner on a
   // separate clock so the men release the equipment in staggered order.
-  function scatter(T,gun,hit,t,dx,dz,tail=0){
-    const team=gun.userData.team;
+  function scatter(T,gun,hit,t,dx,dz,tail=0,team=gun.userData.team){
     if(!team)return;
     const {kind,seed=0}=hit;
     const shell=kind==='shell',burn=kind==='fire',blade=kind==='blade',spent=kind==='attrition';
@@ -780,5 +902,5 @@ window.GloryGunners=(()=>{
     const r=Math.sqrt(Math.max(.01,span*span-len(sub(b,a))**2/4));
     return add(lerp(a,b,.5),unit(cross(axis,cross(pole,axis))),r);
   }
-  return {update,scatter};
+  return {update,scatter,bayonet,release};
 })();

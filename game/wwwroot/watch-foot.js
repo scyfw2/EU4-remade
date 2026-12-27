@@ -293,6 +293,7 @@ window.WatchFoot=(()=>{
     update();
     return {root,update};
   }
+  WatchFoot.powder=powder;
   WatchFoot.flagCode=flagCode;
   WatchFoot.flagPath=flagPath;
   WatchFoot.standardTexture=standardTexture;

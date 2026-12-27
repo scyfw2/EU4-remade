@@ -232,6 +232,12 @@ window.GloryLoss=(()=>{
     }
 
     function pose(t){
+      // The resolved hull can remain in the scene for one last frame
+      // (or while another victim sinks). Let the launch keep moving.
+      if(sea&&t>=1){
+        surf(1);smoke.visible=chips.visible=false;
+        return;
+      }
       root.visible=t<1;
       if(!root.visible)return;
       smoke.count=0;fragments(t);powder(t);dust(t);
@@ -246,14 +252,46 @@ window.GloryLoss=(()=>{
     return {root,pose,dispose};
   }
 
-  function create(T,scene,discard){
-    const live=new Map();
-    function sync(time,deaths,formations){
+  function create(T,scene,discard,wet){
+    const live=new Map(),adrift=new Set();
+    function retire({wreck,fx,death},time){
+      const launch=wreck?.launch;
+      const age=(time-death.started)/death.duration;
+      const carry=launch&&age>=.96&&age<launch.end;
+      if(carry){
+        // Keep only the waterborne meshes. The hull, impact effects and
+        // blocking death record all retire on the original game clock.
+        const {band}=launch;
+        band.position.copy(fx.root.position);
+        band.scale.multiply(fx.root.scale);
+        scene.add(band);
+        adrift.add({launch,death});
+      }
+      wreck?.clear(carry);fx.dispose();discard(fx.root);
+    }
+    function removeBoat(item){
+      item.launch.dispose();discard(item.launch.band);adrift.delete(item);
+    }
+    function clear(){
+      const dirty=!!(live.size||adrift.size);
+      for(const clip of live.values())retire(clip,-Infinity);
+      live.clear();
+      for(const item of adrift)removeBoat(item);
+      return dirty;
+    }
+    function sync(time,deaths,formations,skip=false){
+      if(skip||!time&&!deaths)return clear();
       let dirty=false;
       for(const [id,clip] of live){
         if(clip.death===deaths?.get(id)&&clip.target.parent)continue;
-        clip.wreck?.clear();clip.fx.dispose();discard(clip.fx.root);
+        retire(clip,time);
         live.delete(id);dirty=true;
+      }
+      for(const item of adrift){
+        const {launch,death}=item,t=(time-death.started)/death.duration;
+        if(t>=launch.end||t<.96)removeBoat(item);
+        else launch.pose(t);
+        dirty=true;
       }
       for(const [id,death] of deaths||[]){
         if(!death.family)continue;
@@ -264,16 +302,16 @@ window.GloryLoss=(()=>{
           if(!target)continue;
           const fx=aftermath(T,target,death);
           scene.add(fx.root);
-          const wreck=['fort','ship'].includes(death.family)?GloryWreckage.bind(T,target,death):null;
+          const wreck=['fort','ship'].includes(death.family)?GloryWreckage.bind(T,target,death,fx.root,wet):null;
           clip={target,death,fx,wreck};live.set(id,clip);
         }
-        const t=clamp((time-death.started)/death.duration);
+        const t=Math.min(clip.wreck?.launch?.end??1,Math.max(0,(time-death.started)/death.duration));
         if(t===clip.last)continue;
         clip.last=t;clip.wreck?.pose(t);clip.fx.pose(t);dirty=true;
       }
       return dirty;
     }
-    return {live,sync};
+    return {live,sync,clear,get moving(){return adrift.size>0;}};
   }
   return {create,begin,cause,haze};
 })();

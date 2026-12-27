@@ -286,9 +286,10 @@
       const salvos=options.muzzles;
       // A few five-man profiles reuse the fourth flash. Emit the second
       // muzzle at that instant without replaying the same sound.
-      const cues=salvos?.soldiers===events.length+1&&events.length?
-        [...events,{...events.at(-1),sound:undefined}]:events;
-      const shots=options.single?events.slice(0,1):typeof salvos==='function'?cues.map((event,i)=>({...event,at:options.skirmish?.shots[i]??event.at,mounted:()=>salvos(i)})):
+      const cues=events.length&&salvos?.soldiers>events.length?
+        Array.from({length:salvos.soldiers},(_,i)=>events[i]??{...events.at(-1),sound:undefined}):events;
+      const shots=options.audioOnly?events.map(({at,sound})=>({type:'sound',at,sound})):
+        options.single?events.slice(0,1):typeof salvos==='function'?cues.slice(0,options.shooters??cues.length).map((event,i)=>({...event,at:options.shots?.[i]??event.at,mounted:()=>salvos(i)})):
         salvos?.length?events.flatMap(event=>salvos.map((p,i)=>({
         ...event,x:(p.x-x)/(options.scale||1),y:(p.y-y)/(options.scale||1),rot:p.rot,
         sound:i?undefined:event.sound
@@ -317,9 +318,10 @@
     }
     emit(instance,event){
       const gun=event.mounted?.();
+      if(gun===false)return;
       if(gun)event={...event,x:(gun.x-instance.x)/instance.scale,y:(gun.y-instance.y)/instance.scale,rot:gun.rot};
       this.sound(event.sound);
-      if(event.type==='animation'||event.type==='image')return;
+      if(event.type==='sound'||event.type==='animation'||event.type==='image')return;
       const definitions=this.data.definitions[event.name];if(!definitions)return;
       for(const definition of definitions)instance.emitters.push(new ParticleEmitter(definition,event,Math.imul(instance.seed,65537)+instance.emitters.length,instance));
     }

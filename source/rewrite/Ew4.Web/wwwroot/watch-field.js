@@ -76,7 +76,11 @@ window.WatchField=function(T,scene){
   }
   scene.add(sun.target);
   let arid=false;
-  return {marker,firingLane(angle,port=false){
+  const ground={kind:'drill',texture:tex,tint:land.material.color,rect:new T.Vector4(0,0,9/edge,-9/edge)};
+  function blend(group){
+    group.traverse(m=>{if(m.userData.verge)GloryArchitecture.blendSite(T,m,[m],ground);});
+  }
+  return {marker,blend,firingLane(angle,port=false){
     const combat=angle!==null;
     const sn=Math.sin(angle),cs=Math.cos(angle);
     line.visible=!combat;marker.visible=false;
@@ -92,7 +96,7 @@ window.WatchField=function(T,scene){
     Object.assign(sun.shadow.camera,{left:-h,right:h,top:h,bottom:-h});
     sun.shadow.camera.updateProjectionMatrix();
   },paint(code){
-    const egypt=arid=code==='eg';
+    const egypt=arid=code==='eg'||code==='maghreb';
     land.material.color.set(egypt?0xffddad:0xffffff);
     for(const t of trees)t.visible=!egypt;
     scene.background=new T.Color(egypt?0xb89b70:0x737f57);

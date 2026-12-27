@@ -44,12 +44,14 @@ window.GloryFlagLanding=function(plot,routeHeight){
   surface.dry=(x,z)=>{
     if(world(x,z)<2.8)return false;
     // Some capitals model their own waterways above the terrain. Leave the
-    // paved crossings usable, as in WatchStreets. Capitals are baked at 1.04.
-    const a=x/1.04,b=z/1.04;
+    // paved crossings usable, as in WatchStreets. The stand-alone flag
+    // viewer has a fixed scale, but a live capital fits its rotated plot.
+    const {angle=0,scale=1.04}=plot.columnSite||{},s=Math.sin(angle),c=Math.cos(angle);
+    const a=(x*c-z*s)/scale,b=(x*s+z*c)/scale;
     switch(plot.streets){
-      case 'gb':return !(a>-25&&a<24&&b>5.65&&b<13&&surface(x,z)<.97);
+      case 'gb':return !(GloryThames.water(a,b)&&surface(x,z)<.93*scale);
       case 'common':return !(((Math.abs(b-3.61)<3.22&&Math.abs(a)<24)||
-        (Math.abs(a-6.66)<3.21&&b>6&&b<24))&&surface(x,z)<1.04);
+        (Math.abs(a-6.66)<3.21&&b>6&&b<24))&&surface(x,z)<scale);
       case 'ca':return !(a>12.9&&a<18.2&&Math.abs(b)<18.2);
       default:return true;
     }

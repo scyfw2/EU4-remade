@@ -6,20 +6,20 @@
       "sha256": "68b4b2b4b3bac3b3bf88c4348197d62b942105e1326b257a18ab0581156d53a7"
     },
     "app.js": {
-      "sourceSha256": "5e03bf98270baf804ae25a808f4ded0de355a7a8969c3931f94510812b98e476",
-      "sha256": "24760d120894849707dd2cc92ccf44cd1e3239fff9d2c1d703ba114b1dafebd1"
+      "sourceSha256": "53f3dab3abc853dd3327d8c4f7fad157337dc319b43fb21c3699cd879cb40e89",
+      "sha256": "cdc8604c58ba5123e6fbe700169d0157e77a23e02e1497ec16d41b9e498c90e0"
     },
     "architecture.js": {
-      "sourceSha256": "63aead622c7016dfb84415468bdffbb3d2686329c3b31f7a5fc55eca5daddc16",
-      "sha256": "9abbb6f7ab42ce0f2a6a03c6807dd96374c4d0403a2e9afedeab9f00698044f9"
+      "sourceSha256": "f82084d0ef9c5b1cdabc1aa548eeb3a881954e6d411dfbb3e8060ec20704803d",
+      "sha256": "ed4fb810c17701ac1b2aef7763fa339bb23d993e0d9a6abfa32076bed3780e5b"
     },
     "armored.js": {
-      "sourceSha256": "d620cd3f9207caed8e198cfdcf82dfae16e89d83cf8caad2e4f95b2efef95658",
-      "sha256": "84ca8d9f8f1bcc75f4da5e392ea0810e14399b788ef41b8a005500d6e7a9d516"
+      "sourceSha256": "2dc93777dada315a1f58eaa0d3faff187d00a14f31fb850f78c73284a9a455e8",
+      "sha256": "6fb7faf02c28dc1706fa968f5d4d26c23197b9579a2844a291f576161c6d7a29"
     },
     "artillery.js": {
-      "sourceSha256": "6d7289dd5a9542545cc50c2c9f78b57acff440305e1ce58013084a9994e023ef",
-      "sha256": "18bfc8f269f32cec82302360acd8c71ba6cb7f12384120d1a09e027cf697ac2c"
+      "sourceSha256": "ce9b2ff0f2db7802193d4e6a82762eca711a1b9d3c3c5e653ebec877fc2f71aa",
+      "sha256": "f0cc841be14b0a6169260a1bb1579991e5292e8de9afe2c98c2232dc792ac6e6"
     },
     "asian-cities.js": {
       "sourceSha256": "ab0127a10526f35702ecdefd88cad986435c49e6db604109fc8550a16c82cc27",
@@ -30,24 +30,28 @@
       "sha256": "3d9647044e827c702ab690b6f6f4a4aa6e9c438b41337c192bcca9f89348205e"
     },
     "atlas.js": {
-      "sourceSha256": "2cfb20e6bf0a23f0e15e572bd850f48c882de52939e9e79730f66402c6e1a323",
-      "sha256": "d318da015a7c8c48dbba30614559a166b68ff5ce2aa3c457571121d7a9246ed8"
+      "sourceSha256": "1818790ed9f30d5a2a4f9c434d30e8b8f71328b4aeb33bee627a8d9c77ce2e72",
+      "sha256": "0db85923216514815003f80886052bb8fea597df3049c395453be7987b7bc3b4"
     },
     "auto-battle.js": {
       "sourceSha256": "3561b9953ab3720c7bea21812fc25f4dcb0a5d24f3f2650e48af50501e1fa171",
       "sha256": "3307c952a422c151a3a75824207e6555d25ed7235f7116cd02d76dd19c89d061"
     },
     "batteries.js": {
-      "sourceSha256": "af442f43386cace3fb148644e6faca32a29e4ef125639e0cf39b1d80d4d3bb50",
-      "sha256": "11f0754a701101ccf27be614207c306d29fc70394cb6c8092871d89e42159a7e"
+      "sourceSha256": "e1af325dd2c37d99a702920fad4ac7fdbab2f39f7a228211ac66030a4330b321",
+      "sha256": "abcb034089bc035c6605ce07cf1cc3304b49b32aa4e557f1657b8a88f85c7088"
     },
     "battlefield.js": {
-      "sourceSha256": "058d45f3b4ca565197c4abf9a0f7cb192bab12be4203645dc125c8e76e3c8b22",
-      "sha256": "767a344f2efcbc8360451b250d39701247846e834c804ea106cb1b781dd5bfb1"
+      "sourceSha256": "1c38085153133445d0ca893e5a44ee279b6d64e953540178d7eecb3b94db347d",
+      "sha256": "f6a9e94dc2550d06bbbe754e38badcc4bede63d3f296980c871ac78a56cd4a30"
     },
     "broadside.js": {
-      "sourceSha256": "942980956130e317fac66c1555e0fc929f56c2af533370fe2ccaab7431872bb5",
-      "sha256": "71b9219116e2f549ee9ec6a11082864856f9ea7a97957a51053b89b610ba61d8"
+      "sourceSha256": "a52a1f6242f7228d3e39a66f112b122bc63f44ae11d233a07df730697fe5a379",
+      "sha256": "51f043ca4720dbd56fda5eb0dfaec6d2a43178ecdaab775c03dd459262f64140"
+    },
+    "building-work.js": {
+      "sourceSha256": "752db3829ac58c77d2600ed971f0fab1ce1e64e4ac254976fab69a4e3b3a7289",
+      "sha256": "3cffe8176819da7c710ed09bd035c20baa6a996062d8870e7cc1aba640320278"
     },
     "camera.js": {
       "sourceSha256": "65476f2e6b913233947bf80501a81165782b6248f0c0eaa15d9ddec30d1dc4a8",
@@ -58,20 +62,20 @@
       "sha256": "f854a46580c3b2b045715f952a86a07ce4b038d6619ec9a11d332935df22eb38"
     },
     "capitals-central.js": {
-      "sourceSha256": "36e3158b92224390f78c52558e10a4c991b7ed51a453193edb108cf2fb35a48d",
-      "sha256": "cd639c1024ee1db69e7564189afe2bb33ea28f53db0b32422851376b093d1307"
+      "sourceSha256": "af64c751ce76880c5dd09afa17478ff7561298bf036f72fbd41f1e73b47292cf",
+      "sha256": "58d578d1351542904df1b95067cdb55a54a986ee9714588129506ed68a652604"
     },
     "capitals-east.js": {
       "sourceSha256": "b27abb8ba162039f68df10666b6a89cf8d776f39635b856d87ccfcaa716e0c73",
       "sha256": "ea876a80cac552bb090ce5099a83866df3a1bd554bf2f1d1b3a6e34754f9bbf4"
     },
     "capitals-indies.js": {
-      "sourceSha256": "839153fd38373991a8ab5794e22434f1edc9f47c3ca86fd361e5df08cb0c578b",
-      "sha256": "03cbe3c1b5e3496e3305e79f274510db6350727db505e3f65a948c7d1e5615e2"
+      "sourceSha256": "7044496855a335950ba474a03d616532bf7f461ab3f9a3cc7790c0de4c911cf5",
+      "sha256": "2de7e1c6eca3e0a2f92dc87e1ba100465016a12d291b400d1b35dd14c347abac"
     },
     "capitals-north.js": {
-      "sourceSha256": "5cddb3fe1020f5561814a25dcea9c1dd35a8d40658fc8981a7207053529d363c",
-      "sha256": "6eb5384731bfcbad16b0957a8f38d12a1a4d6118c150b81014af199a85bf6253"
+      "sourceSha256": "de40a9a14bd2edfb284b9846db1bb6469a336072b16cc531f5273bfd0428dd00",
+      "sha256": "88e8d81736b55447a9728e1f17c88d790d9bd18d9510a5ba17931c46146879d0"
     },
     "capitals-orient.js": {
       "sourceSha256": "51a9913e835e14d96151569271abee1ecd29240ed77a9f5176a9064a7a25eb2e",
@@ -82,16 +86,28 @@
       "sha256": "3414b86ae6fd6e59cf069df1847995dafff7bc1c9cdd0061fc9f78d6336bef3c"
     },
     "capitals-south.js": {
-      "sourceSha256": "ac1f8bc8ad809206f46bd9a116677d020d676db6c541e2b68f96560db6b6d765",
-      "sha256": "0ecf441169ace724ebee1d343500360b63c0cf122ad5d743bdb92c1457d1cc98"
+      "sourceSha256": "773b52e4d91620507fd730aaf5486eb2225af18632740adb2a0c90e3ee65ef44",
+      "sha256": "30f224739bc5228f3630dd20231df23456ef5c571cb7abf5bd47c1caa141a1df"
     },
     "cavalry.js": {
-      "sourceSha256": "d5c5baa87bf3acd273454227ba0ce92d1c3113120cda50020303fbdbfc41f002",
-      "sha256": "fbf4b11c9cefa869ee0d7684081bca458e1574e2d1fe0d7e9db64afee2343c83"
+      "sourceSha256": "6bd23c3b0095cb5937772cff3b2068d20f5c77fc58a282822b6b746ecbaef788",
+      "sha256": "a761a1f607ac8e34f462a1a637509af43740fe8ba75b0a9cdeb0aceb0c05c486"
+    },
+    "channel-towns.js": {
+      "sourceSha256": "9038d88e365716d1d1c90be811e69d6ec673f8effa3d18bebff9802c8dd43b5a",
+      "sha256": "08ec12c237a94c4eaae92b676c297ec264693c520276e41b11b16061b253b3eb"
+    },
+    "city-entry.js": {
+      "sourceSha256": "edefe4a62bc2d5c6a9b9da81591195c59ff67b553bc2848a5cb03aa843073dc4",
+      "sha256": "3280e5910e5709dc35cf5e21f926331721a5d4296f0c076f12e511c1a2e77b09"
     },
     "city-flags.js": {
-      "sourceSha256": "f46e339a2d7b2db8b4779b572b7c6388d811c1386d22fdb9557aad7d22eda137",
-      "sha256": "73d884f183f946b5047f4bfa65aa57d9148c54f04592f0cc4a9f60ede6c4f810"
+      "sourceSha256": "e1aca005c25ea1c002ea90f2a71ac87972c604c98eb1f6049d3d89a5fce92e00",
+      "sha256": "e0d958874a7378f897f8e5cce402c60ec47ed9e52dcb708c65a43919130ac40c"
+    },
+    "coast-links.js": {
+      "sourceSha256": "0906315527151f76c753d15c4b7fe4a7b3f64f720510db19b1c2ebdf1e31325c",
+      "sha256": "74d0cc91d146be304735c130171bf59fc9e37acb8828ade5a35a652c34ece273"
     },
     "commander-records.js": {
       "sourceSha256": "c46a3a243cb3aa198ef9e831d71080dfe9a6560576d76cf325401ab7572e83f9",
@@ -106,72 +122,92 @@
       "sha256": "d8a00bafcce9c790b18637ff4a38dac37897819fb34a5570aeff78b7f9d0bbf1"
     },
     "defenses.js": {
-      "sourceSha256": "be75ea4078ebe232f734981172049a004db1d15e752672ff7f942b70f921ae32",
-      "sha256": "c45bfefaf801da014741bba4c33458bb9ff392788fa59d5f8588764ebf1a1edf"
+      "sourceSha256": "1a935661e61f1cbe788abdb93fbca4e3c3d6c0febf046eca4770323816ec8180",
+      "sha256": "bb157915b61848cfe74a68265aa539e6d34158bc1660a398c506650c4adf71b5"
     },
     "diplomacy.js": {
       "sourceSha256": "23882290aa370099633cc5b837bf2e9bdf367cca793e3190673385b5601fe3d2",
       "sha256": "0bdb559f2212e96baaf46dc38d266d1727785f5712de56cdcf6f7b79193c7a50"
     },
+    "districts.js": {
+      "sourceSha256": "2bdce7a31a68640f65f85fb52a326fd122071c4b6e72c3a64b5a4cc18c0cd7b5",
+      "sha256": "77ca23977fe291a526ce555710b79cab92d973734f81921f3ef95bbfdd17b48b"
+    },
+    "eastern-works.js": {
+      "sourceSha256": "d4d106b60dcf607ad9af3a9165ddfeb445cf6688ea05865c30a21719b4fd4c7c",
+      "sha256": "6024101135ae7e30d1124349a6a2aa047a5e96ddc294b607ee2de08be09cb502"
+    },
     "effects.js": {
-      "sourceSha256": "356b81db322788e8ceede25ea955990b5972fb01832f1ca327951e1038dc9152",
-      "sha256": "7bf86e76470b05e6a3d4741ab61c9855eddcb3d283df8f3871d0669f86b6856b"
+      "sourceSha256": "642797a1dfc813a5ff800087e36bc1669dddc9d6826ce8ede2153ce02e1d4b0f",
+      "sha256": "624cb5720b66232ecf9560252b8f912b43bdb8880bfb98082e953238cb9e2d09"
+    },
+    "exchange-yard.js": {
+      "sourceSha256": "017126978d5cb6a1246796954eab5f7880c68a3f2e3b468faefd823d8a988c59",
+      "sha256": "cd2006d868ab066538c4af5df8921c35ae6c146493740246f685dbae39de5f1f"
     },
     "field-drill.js": {
-      "sourceSha256": "2f5b2acf014920624e24f230dc93bf9ec59e1e5574a3ff851dead31755af9cd7",
-      "sha256": "4c54965e354440a65a19a4e260106a25dfdaf516f689b9afcf65c8666be7665a"
+      "sourceSha256": "dcc8d201c5e148f05b3d1317c0bd2a79b9cc6347aef8d19ee42ea92175614aa9",
+      "sha256": "cb6fb117b4d074df9bba1b91806eeea60d52b902ed0a2b68cbb02f481e2a8684"
     },
     "fields.js": {
       "sourceSha256": "7128f18b475d6392d5fb018f6c53bbb0fc954cd6615874f9994b0e7070819cdd",
       "sha256": "f1fc10743824c21fde9d0ce9b7051c6f46d17db45462e2e04d17bf801aac1b0b"
     },
     "flag-catalog.js": {
-      "sourceSha256": "2da727a5d222c48da1815060155fbd5ea1fec4b1da5db3d7fd0cf535d085cf78",
-      "sha256": "ef35e682b0c854d3adcad17f92b5ff7d2a151bad3543ee10df6a59491b90f154"
+      "sourceSha256": "2fe4fbdfcaace42f934bb87739ea5d60085d222da388bd76a06d7930d8e2b4d4",
+      "sha256": "6ac653f2451956a3e5530c7b6f04252d0657a6da09590b0b730933867eb8a97d"
     },
     "flag-detail.js": {
       "sourceSha256": "267a427525835753d6caf6b1be129d15aa6df97f691b5cfa4bce23a803882176",
       "sha256": "4dccbae8e564d6627f5cda817e5213f714d300790ecd8630b29d95184a3f2f60"
     },
     "flag-landing.js": {
-      "sourceSha256": "1b7b677eaa1efc84663548e913b4e671b25f43055209de1b450dcfd9c0f74bab",
-      "sha256": "1826a132156ebd45848420c0c1b5eabf0e5aa23fbbd2bf648be5b7c261d71d20"
+      "sourceSha256": "125aa0b6a1cdf5bcb90caf4c41c8d10115d85d4cf02cc8099e73f5727444468c",
+      "sha256": "bb265a41a06853057b237fb4ea55aa9e0609a27d4d5ba1b744f61abbbf86b6a4"
     },
     "flag-link.js": {
-      "sourceSha256": "69bbd6eb34a67553542c8bae9bc578205bdbaa443d940248b6a39da8ae20dd89",
-      "sha256": "3e61a74e0165f91aa158da9b0aa61e9cabfbb7b72a7a72b0108127e47403a037"
+      "sourceSha256": "915d3f17984d73d452c6544c6908acbf07407d2ec5a7605a496d9a15d3a78953",
+      "sha256": "c8a5713ac4fdc9da4b7973484cc7507d0d19163b434e2b98d8a6346848d2a273"
     },
     "flag-stage.js": {
-      "sourceSha256": "ea5706c784da6f5a7078a1e867a8db977ab755a9b8ea1bedc9b7cf901faa5b1b",
-      "sha256": "6a14800a404b21033bf8d9d9b513b60ecd56f2a3835c82dbdc38ef281e69904e"
+      "sourceSha256": "f86b98302546a86ae41b7a8eb0dc1e869c6edb1f3769c5c6217189b0db6c1680",
+      "sha256": "942e39ada069ecef5b3e8015f13e5cf23907d36b7fba2a9732e1543aa303131c"
     },
     "flag-view.js": {
-      "sourceSha256": "ee92b662a5a123721e0e191fe0805421bff01b5cdd94d5fb6bf41089e90e1399",
-      "sha256": "e4ff9021de8080cf558f72a74042cd1a3f6a785779f2ccdddf8cb7d1d1b8b13e"
+      "sourceSha256": "39f3c4b50deae855ee3fbcf9e722e3a7b283a03566d8b403902e2bfa72710278",
+      "sha256": "c21be64ffb6f1a2d06e4bccb8ad843dda8fb8ce086317cb16ea7ecadf69cc9c6"
+    },
+    "forecourt.js": {
+      "sourceSha256": "121d3c9a2dabbec6dd78fd6930951c73a20b7034ec4b6f851a8ad875373765f8",
+      "sha256": "37fd32a1ec6bb9071922cbee22de079c41b54636ffe7d684cadb5276cfacb15f"
+    },
+    "fort-fire.js": {
+      "sourceSha256": "fcd8f3e51fdf8485de36d8eab9cf6a3d4747d1baf6bf33a449d72b6dedaaf744",
+      "sha256": "a59133b73f76627afeae20ab1f398c60223e370bd5304a0c2c9e1a25587feef4"
     },
     "fort-work.js": {
-      "sourceSha256": "b6c3693afc864c69063fef556949f21b7d8447b2ba6c5ecf2c2bd1b898953d34",
-      "sha256": "40eb69d0bbfa1992047bcf316242cee1eb66bf0ebbdfb02fe32c393c2d87d232"
+      "sourceSha256": "5f6e15ba64fa3818a2705bd1dd445e4ec185f0a7202c19321e402b265531f816",
+      "sha256": "13aa0c89a48e6464c9e81ca42bc6d3742e8f7917aa17cfdde5e01ca760f2a558"
     },
     "garrison-impact.js": {
       "sourceSha256": "72a261fd76f4417f898e358b2a468a741c0e4e71de9cb11d9ff1e43b555ebe39",
       "sha256": "c4c467926f237581e68f5a9ab975c9a5484ad8a617aff4074100ba7791bf982a"
     },
     "garrison-plots.js": {
-      "sourceSha256": "d59357963ecd3d462451ce8299aeadf065248dabb77a57a02cd0a92302368b5b",
-      "sha256": "12c0cb8505fefb4b03a946accf3788b3015e508b2cdc9e8d97714411fc44fb80"
+      "sourceSha256": "d97ed81084ddf535b1f62188b9fa99a338b68cdaa8b370f85f66de4b5e266f15",
+      "sha256": "9330f39140c7aebd0481e48e12247b221093a65118eeb44f4f6888552c50acf3"
     },
     "garrison-routes.js": {
-      "sourceSha256": "8b9259e27da3e43f6f8b546518293d3913f4570b666ef9e447b606bea8a5e3c9",
-      "sha256": "eeab4f14a560cd6cd1464182d9e86f9633e29c90db9432407799c0c835e97483"
+      "sourceSha256": "d6f16ff3275f38f01a68a67866b61d345eb66690138a08987dd2044aa06e2b77",
+      "sha256": "394007bedc2f22b480f83ac79bc580f9d02a50f4236585240dc6a8bb2b4c57ae"
     },
     "garrison.js": {
-      "sourceSha256": "191cda3e4c46e02bceb753a58234aa076ba83f6ad7b9d2a45305530d202152bb",
-      "sha256": "d9e810bdceb8256fe4d9769d23218ce682f6748e6b6cba083053c8ca9a51a9c3"
+      "sourceSha256": "4bf149791d239bf2d63a91ccef1eb507d08a247f17b3901125fd6712a40ad8bf",
+      "sha256": "8325d1d95ea8387a5f89c9d5dcd90cbde726ccb8616a68674324dd2bded312e3"
     },
     "glory.js": {
-      "sourceSha256": "0b065a4a431f1a8b91385e9ed05f667c97c741c37114da8eaf8cae1bcc3e5789",
-      "sha256": "95b4bfa5a8b2b02bd33e0294a514337d32635e2caad54334fc4669b437e49425"
+      "sourceSha256": "a1d7864bd249252ab076ebd4af17df48773115271b333d8c36e64bf2f057e6d9",
+      "sha256": "19f8928a25f6b616120423d6cedac2fab86ad7efa0a8640bfadcf73bb8c3013d"
     },
     "gunner-head.js": {
       "sourceSha256": "057aa1944d2ad0e58e7f8dbaff647aca85d5a08ef700e2b4d9172f513cfb1e20",
@@ -182,12 +218,12 @@
       "sha256": "409bb6122e5bc5dbb063e262e4b9e9cbd1ee6d2b9a3a0520281d52b35063947b"
     },
     "gunners.js": {
-      "sourceSha256": "7b0408a987d62a3ec179e6bea05c8a8e1af9a0138096ad9dc1343f43ad10240e",
-      "sha256": "cea662a029aab0809316facbc2e5354db82f3fb5795d6d45d85616c4d5ab9eb3"
+      "sourceSha256": "63d2b1d1a782a7ed071733bca77af7f707d187746685633a42c07e7d4887683a",
+      "sha256": "d7b31b758244ec06daba81619d451203814a49f74eec7b2d663dfb24d01bdf99"
     },
     "harbor.js": {
-      "sourceSha256": "5f5672e3e25fc213436c776aeeb773b07e4fa6b4e9f836161668c613da2dd6fe",
-      "sha256": "ce74037b12f8596bf4ef8ac5309cabaefb54a46277863e6f838d21e8a7874277"
+      "sourceSha256": "36e99ee3e1c74cd65eb3f129e35d15fe84750ff78d064cd65588123edcd5f780",
+      "sha256": "c948c09856445374cf36dc6f8b936070b1dcf18c2e06b890991a6359424a1017"
     },
     "headquarters-presentation.js": {
       "sourceSha256": "3bd543e5679179773bfdbec9f8d5d4324bb6530456b65e788fb94ac5779edc87",
@@ -198,12 +234,12 @@
       "sha256": "c88e190744d8b40e1fc3b443c4c2061151ae2db78f33073bf8ecec4e0578e865"
     },
     "highlands.js": {
-      "sourceSha256": "73456e5ecd684c6ff6501510eb1d1d2801bc80bd70c8f44c10cb9312675644f5",
-      "sha256": "16ba8bf9070ef052d67267690443b4f31bcc492f38599d760b9c69ca4777f0de"
+      "sourceSha256": "6898543100d4c3dbf1042cc10471eb83aa37ef2c4298290484fe3b93a050e025",
+      "sha256": "1677b51db38b48847c280c79c597bffba0f2eb737087777abd2d2bf044119071"
     },
     "horse.js": {
-      "sourceSha256": "79a2312506937f36016576bd7d75a1bfba3530ce0d2294d0bb825141c349414e",
-      "sha256": "76608cdb4be53153a5cb1d4df262b3fe1c49a1781af54a965237ee3d4dbb8c41"
+      "sourceSha256": "de6abdfca29f78121e182467a4a50bffd1382f730d6e402ad9440e66c90f0719",
+      "sha256": "5ad0244a33b9a5078d697e133c21a2099e3dac62258547be716dbe48f4882f83"
     },
     "infantry-arms.js": {
       "sourceSha256": "b5e9249108eac346d84c93a731b9773398ecbb2c115d4b3a1f3884a5c990de7c",
@@ -218,8 +254,8 @@
       "sha256": "546452a96af21531ef1557b66b5da14a1d0288d35c73547cbe1f7b444c08d1b8"
     },
     "infantry.js": {
-      "sourceSha256": "0484b95a3ac1ab929aea18984657ea1880d89454500690dd909fe390d983539a",
-      "sha256": "6e7d41fa4e24a55017ffb8eebe5ac76de089adaa41aa8e77854b8131461c2a98"
+      "sourceSha256": "9f8d8726091c02d58e648d6351aacdf69a25f49fdb5c6a6d7a3856eb631ceec6",
+      "sha256": "3780c252181370e2b18e79ce41979424ffc8a3fa46e3dea5730fa124f18f928f"
     },
     "item-gallery.js": {
       "sourceSha256": "66add8891fe2721624b88a2237ed3addb8acf7853a888d5a9f8afed8e3878364",
@@ -230,8 +266,8 @@
       "sha256": "d0a76ad5a42774848d2da2aee49ce82c7c2bd9afbe7d995f2d2ff5315aacdc3e"
     },
     "loss.js": {
-      "sourceSha256": "c94ec12f8f3add78391c3c4a43fcdfb42f42204d8d9837d9b790bdfc864804fa",
-      "sha256": "746e05ff4b1fcdc4d829062385ce6fd4e30789f942fb6761cbaeb530eaae669b"
+      "sourceSha256": "23cddb107b6a39cc952bee7bf5d1980bd4dda01a418bdd294f168bdfab73efeb",
+      "sha256": "fd7cfbaafd4346b9536932fb4943d4875cb3864123b5368818a021304af89c89"
     },
     "map-surface.js": {
       "sourceSha256": "5fd27ad109d5b7a5091b8e5a2598211492c92fab538d4c1cce040c0ce2215ee5",
@@ -244,6 +280,10 @@
     "march-dust.js": {
       "sourceSha256": "b6d494a4064c1e3c821b3e8baeb9772d9cc8b49d47d663ec411950b71b5e7e97",
       "sha256": "9ba5737ce0c483e4de9560469d5555a076013d44326bf44e21335a55ffed134c"
+    },
+    "market-street.js": {
+      "sourceSha256": "9bfb8793fcf928654a2b486cadfde80ed6f931d7d5b3cbf9ba5ebfc54617f559",
+      "sha256": "b3bbb6f43a697e0aff0b1103b057ff841882616a61eec37ae42dc7621d7a2fb5"
     },
     "menu-art.js": {
       "sourceSha256": "41ff3e514b37eecca98caa087b54ec9a84373f75959de18ee16ee1cd9227abf9",
@@ -297,9 +337,25 @@
       "sourceSha256": "3cff16b51e2e330f8aead39b1f9b24c888ed01af456d1ddba28d5e1c2b261efe",
       "sha256": "7cdfdde29528e64422a7d0865496fe6f76d4796bd31a8e3449635e50a00a1949"
     },
+    "port-flags.js": {
+      "sourceSha256": "c028bb1899b969f0000516ff3f758ed18dc9539564728e101e13aedcde9c46c6",
+      "sha256": "17cef296cb78a255a6c31b02352b1d886253b2921685bba77eeab1735368bf15"
+    },
     "portrait-gallery.js": {
       "sourceSha256": "4cb2ec808355c6105d2507b39cc9258f655107da3454cb70517cce599044caed",
       "sha256": "3b86f3d5c696b7369bbcb58b1d517073e1a0a62b79667a287c2021a72f7918fc"
+    },
+    "quay-bridge.js": {
+      "sourceSha256": "83cdc4f6046318ad2f4f231c3fb6b2b3265e372191d523c84a2938e2ef96da8d",
+      "sha256": "65e0d988e75a7f4f6e495ef860f87547167d18c263252b05632a02555c7ca35b"
+    },
+    "regional-borough.js": {
+      "sourceSha256": "07c0a0a29291423b7253aef3504dd6593491874d5641e59621beafd3aae8de3e",
+      "sha256": "ced3a491f7c8f87ac63a9361f1145726eb172e07bf8a0ad1f21fe6253790398e"
+    },
+    "regional-market.js": {
+      "sourceSha256": "d5dd3506a4671e7b4b9411196f9111baf00a411641c2c1d7819652640b867b77",
+      "sha256": "ca4d5b97792cdeea2fd3f2fe8a05604898ceefe2c6bbba60252a340c34b002e7"
     },
     "regional-strategy.js": {
       "sourceSha256": "eec8ca35e20db8e8bc48dcde9bcf9eb507a2fee21467118bf747c15250487dc1",
@@ -310,20 +366,36 @@
       "sha256": "bba3dbadd8d8b1074d6e4c6e0c51bb98be65512795fbd2814e781619c480fb03"
     },
     "rider.js": {
-      "sourceSha256": "14684c7d1dfe39dca53b8b80689a0eeaa478831364e2c52746d0a04596a6fc38",
-      "sha256": "8b263b6dc518e4c071a79f7a72095fcb3c486b16ce74bcf0fdc8e0b0a0d40d32"
+      "sourceSha256": "9012c6875e743f2e41470856f58b0f0ca17f7e478e074f744a8209767367fc55",
+      "sha256": "97a4b7d39d2880bb7ce1a1e7ec02e7932fb6ed673c364e165645ee29fd0eea83"
+    },
+    "river-bends.js": {
+      "sourceSha256": "d82956116b32adb29b2d942a4f7a82ee47ce6bfa7262230efa467561d58e9b26",
+      "sha256": "91b27f6715c54d9163ca2fbed43b6126e1c198e82111e84cae51328cab08f1fc"
+    },
+    "river-blocks.js": {
+      "sourceSha256": "66abb7cf4a398d04056c36d395e3311b614080d6007366b47022dfaae0867047",
+      "sha256": "b81749229ae23c3f7ed8e22ecf0877196e73a54629b539ac8b7fafd87c81df57"
+    },
+    "river-town.js": {
+      "sourceSha256": "2a58c07019ab04295c9558a235244ac36f8dce53b8f8600f8f41fb57aa8ddc4f",
+      "sha256": "0ad4600b41993d955227ca687946b1f792c0136b0f1cf585173742142ef0e536"
+    },
+    "river-works.js": {
+      "sourceSha256": "7b8c338756a375d8e669e70b3cddfff7401464266f179bf5d50d87ca6e82f917",
+      "sha256": "bbfef5ee0132b7a9d466c5bfbae8aef23f73382dd9615c3112590965a444b33e"
     },
     "rivers.js": {
-      "sourceSha256": "ee7f8445fa6df78da55b0cadbce6db751600c841b3465c81dd54d5bf3e2aef19",
-      "sha256": "059f019ce6f59927209c33e5d75f7f687c9224c980b09409d14f2a25de7d25ff"
+      "sourceSha256": "7ad31e987f8aa0f957dacb68ebbed9b49ad2dec6456a48fdc4333efeffa38050",
+      "sha256": "db57891bebc88006213240171cafdc497acf396f0b2dfc82c2bc08b223d402c7"
     },
     "roads.js": {
       "sourceSha256": "b29da69fd8c3c0530ca4cce7a2ffe5d610f088acbba3b9a0e65e45980339dfd2",
       "sha256": "cbd7dbf08e45ecbf9b4bbaf617f02d27c6db79e83bc4a267bcf0f9eca024611e"
     },
     "roof-post.js": {
-      "sourceSha256": "cce734ca5215805e82d6015559d6f427c5e331ff45f0335de7add2edf7861e89",
-      "sha256": "9274dc2c60722add981ddcf710cd6d39ed08ac3224a9b2d6be84613ba2490215"
+      "sourceSha256": "031450570b61042568e2c63e0ac4f9f3248b6a1c05d3f14bc26993274b0420d9",
+      "sha256": "a364b1abee2804a97124b9c1f02f1970e13e55b4bdc6b0e8ceaa3c9da67e8d07"
     },
     "runtime-compat.js": {
       "sourceSha256": "19e76e24af68634d20fd2fea8ca20c0571a599b790933ff8d8d71c0329bc9e1c",
@@ -338,8 +410,12 @@
       "sha256": "ae5aa064633613c6ae0b81fe72bc3036912639b90d6c2017e1f4111f9d191388"
     },
     "sea-motion.js": {
-      "sourceSha256": "a56f3aa0b428e11e6caa87c8439d6a08975e3b2ea0c5b39a466dd2260033f5fb",
-      "sha256": "8403077f5fb0987bf81f8721a59273569e9e7d161c3ffcedab15fbc1b35669f6"
+      "sourceSha256": "01b51b499e56f24ac5050f79c8f70e4f8181d41756e616bd5796cb07bf2327b8",
+      "sha256": "7c7424d6c81864f405e1b08f1408099b26b398917b6a452e5ab87e1cdca991d8"
+    },
+    "seawall.js": {
+      "sourceSha256": "d57358d375e47525805313db23c8bc2cdddd5911f9e078a283cfa76e368b6275",
+      "sha256": "fa5bae9c986e7036249cf0d1576c267fbeede630df59c06ec1c80cc51bdcf16e"
     },
     "skill-map.js": {
       "sourceSha256": "1d31f9147bc95038619e5ef2d2bcedcdeadb18ba60d1ba8409f7a58b44234523",
@@ -354,8 +430,8 @@
       "sha256": "b82c96599691d1c57e6c20f3ef27d4c91141621cf9806ce49db86866b9a02f5d"
     },
     "soldier.js": {
-      "sourceSha256": "bbf34096e0a0ce07e8315462d8cfdb2ca0d6ee0e4a219cf8d3422aea9ce830d1",
-      "sha256": "a4b9fbca9b4059f496f50f858b257a045e4a7e2f2584ce34a15409ec407c9429"
+      "sourceSha256": "1edcdda7500ccbb8eacba75f45f116d894dbe6515e9ec149e644e569c4414167",
+      "sha256": "1067fa471b04fe14837b7320d48418ac37dba8dfc34ba61ca019a2fd342c02a1"
     },
     "startup.js": {
       "sourceSha256": "1f55c5c4e7e47ed9d57c9d559160c3dcd859a54f91918ad677f9e59a53db0932",
@@ -365,21 +441,33 @@
       "sourceSha256": "2f2e92d7fe7caf014fb871a92fd87c4e5fed682e33375694601b6fb257758f95",
       "sha256": "3a46e4dd60b388bc92e1a32bd45288d9006d751f2c394118cd6cf6cb80a559ba"
     },
+    "street-barricades.js": {
+      "sourceSha256": "5250786a3b35ac644bc4b0b12660c45cac3ec9621aa1a370863a167f9d6c72c0",
+      "sha256": "8a987215030878399aeb17ec09186b2af27e11772886c90aafa363b23b8a9b9d"
+    },
+    "street-fight.js": {
+      "sourceSha256": "8bdfeeca2cc8cf00422eb9d6aae8164f0e36ddd8121d809427f50a5ad0d673dc",
+      "sha256": "90a1647d42ad44608eec3f3cc120a0ba91fc4dddc05b3e353e1f88782aa8e1c0"
+    },
+    "street-view.js": {
+      "sourceSha256": "1cf9db2e4869fd85f5bc1f0a2dd9c34277e848514b54d666b3ec95fa3599836e",
+      "sha256": "a3cd15051ebd43008cbb95b41880264616cf0209d3f52ff169a8db23b0095ac1"
+    },
     "supply.js": {
-      "sourceSha256": "db5bc6d371afc169af25cc6c3d9885733cef4406e4e73f412012bba7d0049d20",
-      "sha256": "c96b10751f6e3ff6e978338dec7eed84e766c21eadaec6156b60bc101c9b2bae"
+      "sourceSha256": "7bd5633e7838655b127e1bcdff4b66017b21be46401e514ac2d44b992b1abf9d",
+      "sha256": "c2911ce68416fef2c1a0e2df1b3f8aabc43d8f83a249568867d85aafe6b0aa39"
     },
     "terrain.js": {
-      "sourceSha256": "15b5077b710a9c839203f64543974a6d5a198f5dc97477b635d88a187f97a617",
-      "sha256": "4c47095114935bec0a4a77e04792bb8f87a9ba353d0af1d263626d7835099e52"
+      "sourceSha256": "13b2f8904dd3852839f230589abf8225faff6a3991197ead1be69eef7c9daf0e",
+      "sha256": "eded8f6e77dee4c8a7577c0d2b53f4647ec946962984c3b8c79caa2479abd0fb"
     },
     "three.min.js": {
       "sourceSha256": "170c6789f43217c96b3170f4b42fafe135de7f7cd48497a4218f9757ee1d49fa",
       "sha256": "96308d18d1c53f7cfcbc7093fde9686a5cce7cd297f2d3cdc96f78e40d2480f3"
     },
     "thrown-flag.js": {
-      "sourceSha256": "739ef5dee35d850e6c6b8ef6d6e3efeba9522df47dd155c6278ab59b2d7c7956",
-      "sha256": "06ee4332f51291a632d1345b32aba3334ac09b16c963c0e9842393dce1ad569a"
+      "sourceSha256": "5a4c93bb481838216fa75c8bab700c1b64af2b2f7540d730c81934810913d7a2",
+      "sha256": "48de74fbdef9ba79b348cec9e92ceb5da3d63a1a2bcdd5b11905536b7e686e98"
     },
     "training.js": {
       "sourceSha256": "09f3ceed8aae8afbd6320d169a9eddb24192c6ce37af6f423be94eebee50948a",
@@ -414,68 +502,68 @@
       "sha256": "5f52a3b53cef5f5bce857d53e230ca5426aaa9828a69091323840000a3c6b72b"
     },
     "upgrade-rig.js": {
-      "sourceSha256": "2b4a50a3600a272327755d66fc284fa936b7ae3a94a55bb33ab15c43ea06da4c",
-      "sha256": "5fafa2daf7dda3dc7aa16f9a6eb25cba075074554cbaf74eb4ad52504d760591"
+      "sourceSha256": "ca2bdb8e742e78da45689223ac702a946eadb2b551699f5dd127afcdcf4274e9",
+      "sha256": "008d98208101ab10b6b97cad74f353b1f41a8d810ea19928c6caf10c275e1315"
     },
     "upgrade-signs.js": {
-      "sourceSha256": "10c4bf87300ce6f9c92d5452d49a7c86900c69c59713ccda7a992b84b1748639",
-      "sha256": "4bb28397df1ac15c3f66e693afdf743755a079bb817878a37401b649ffdd2be5"
+      "sourceSha256": "4375450eafb206f23094e81694df56ea11961b5cb7bf2a028f697a42b85f8e78",
+      "sha256": "4abff189e7ffc3ae7d1494488cb84bba27196f2ddc771e289f0a7cac8d853e0b"
     },
     "upgrade-stud.js": {
-      "sourceSha256": "e2269b9dfc3cb232138f44d287f9b5756f84c696a8480ed3f96b74aa5fa2e98a",
-      "sha256": "3f1b470f6a5a6b23b571d7f6f9915d6732470c866aef98ca996e81fe3fce44a5"
+      "sourceSha256": "ff24a82816ae4031db747009c7e47df4a7360115ce17c88b52f5d0733ad88449",
+      "sha256": "12da59a0855e2d5447b8df45185cc0a407b192549ddafb62079cf3eeb3ce3375"
     },
     "upgrade.js": {
-      "sourceSha256": "a1ec4d8aff396ce710162202e18513d4bc73829ee37a2b5d685342e6b9090f16",
-      "sha256": "c9de9592ba8a1fbe66cb199320902b405277bff39c9044f319d8aa1251314855"
+      "sourceSha256": "bd99a74d3ba3d31294241ade9e9130cd4507dc8adb17dcf7eac86fcbefae84b7",
+      "sha256": "968e74cf9f40a7eba71fcd69fba623031dd486a46f9f7aa412ee9ed4d9fdeb20"
     },
     "victory-ui.js": {
       "sourceSha256": "7dcc9f99692402d2d19025bbe740cd5d41ff8a5dfc34b62a14b0c9f29afbdd7e",
       "sha256": "6b6099755f8c32d338b0868f9cc23aea4e6becf87a9fdbdebf477ddeed308a4c"
     },
     "watch-assault.js": {
-      "sourceSha256": "6c903805427e141d3ba96c8c62e99dab0c0aace59711a548d7c0185c2acd41dd",
-      "sha256": "e70fd38c8c4b6cc047cfd62eece51f8ccfa78bdd12078aa469370795580e068d"
+      "sourceSha256": "63e91056e88f99af4dd81009c2c7c459cef88d4691b3e7e92be8e8b6b47949f1",
+      "sha256": "d234eaee42ecf5548438abe8a9083f7f7732500df417cbc709413c9bf462148d"
     },
     "watch-barrage.js": {
       "sourceSha256": "fbd2b7e075310f0a0013aa5c6b4c1bf1d32833592e7fb7fea7f66bf9846998ee",
       "sha256": "9d9a53b6a565ea015120ef72f84173ced50bdc299d977e5c28030de941ee3252"
     },
     "watch-column.js": {
-      "sourceSha256": "e73f0d91134defa266d88dcabc6d9ebc23bc503757f2332458df1fd50b835abf",
-      "sha256": "29c1d95f56fc345fda2fc9ef94043f6348d0ad555a760e2e49cbc0933bda3c67"
+      "sourceSha256": "3fd315ff6fe623d81fa403ac9df66995dc615a686d067dbd3820f599bff56202",
+      "sha256": "9db370959d095a5332f5e74b212491033f79fe8bcd23696aab3de7135bacaf64"
     },
     "watch-engagement.js": {
       "sourceSha256": "263d5b36c2ff76c52d42a8fa0774a4b579c242b228dac4f14c2371c5397873a0",
       "sha256": "7f97c0878a1e97e322483463247f363f3f0d8a9f889ba02ab36e2aca17716d66"
     },
     "watch-field.js": {
-      "sourceSha256": "03245d8284a207647a887d8c8fd2427c01a8d558f342fa0229ae0773b4337fcc",
-      "sha256": "76bbcdb6ca946084b15ad596c3a5232e360b912ccdb074ab6cbb11d802f2315f"
+      "sourceSha256": "d848b9c728750f02725619b1f99c5a582f27eb00871735f899e9b1468a9bd27e",
+      "sha256": "b13bf85f33fefed0691590738d698200c597c1dc9860c13c6383f7e7c51e72c2"
     },
     "watch-foot.js": {
-      "sourceSha256": "3381ce19acdb24a802002354cf21caeeeac0c8daa6d9cdcfa44d249b27052b9a",
-      "sha256": "94ba04ff28facdf2e580f1274cfe29a25b04e10353e71f0008f14cfe491d59f9"
+      "sourceSha256": "e22830c69e85d0ee08bb7453bfbf98edca4f89c2b23f604a84d81a82ff0a9ae6",
+      "sha256": "dd1261b36bdd1781a03fb767b646971174521fa173ee853857f24f13325961d4"
     },
     "watch-gun.js": {
       "sourceSha256": "08dc22d94aee7543e7c5935a4861d15684d0fa99dd8a2880a30a588240093aca",
       "sha256": "0bca47aab98f502dc91d5b8bd48246f9e091e3cfd61b0bb533f672e936ceb220"
     },
     "watch-horse.js": {
-      "sourceSha256": "1343ffdeaa28ce3d5ee0deb0f5c21a274bbf0fb74610d59c2187ef70e10df62c",
-      "sha256": "86105bae1bf208d41282e7ffd012e00ad173177a50cb957ba705063ec3a8c8e9"
+      "sourceSha256": "55de0d8f75f4aa270a91901bf904e5c3a740b964390dbfd19ecafbc15cfef205",
+      "sha256": "375fbf68ed772b252b5667837db86681ce41ba9e41617d997f1d0cf71edd5ef4"
     },
     "watch-market.js": {
-      "sourceSha256": "b35e421e148cdb8cfc182d344f719f19de7bf7f47930b1be881476bbfc855a05",
-      "sha256": "3e2152ae131db29a2ea8562397afaf78ac18902d490ed9b69a35de3f9dcdae35"
+      "sourceSha256": "53932f045bd52aab9311b9b5e639e904763c62f17ea24a852f1bed95fc581c41",
+      "sha256": "5239577c279657624ffe6d0f37df6044cb1406df43534266d1804efd88a640ac"
     },
     "watch-player.js": {
-      "sourceSha256": "6e38eed07461c25e38fc5275bf15e75d313e9e3afdbc99078ae8a8c121644a59",
-      "sha256": "961343cc77fdf242e7e2216a335cb7b6774f5550e7f116fbb620ea68ef1677ae"
+      "sourceSha256": "adba018c857223884ee714826244801a4ea96c6ec08a2c0aa013cbafa4d17d38",
+      "sha256": "162eff32fe5c93c56f9f729e9e9d4d38a659b6b55f370b9e87e1130d30197005"
     },
     "watch-preview.js": {
-      "sourceSha256": "d061b3b495a4b0601a77e8ce95b0bf57efea2c1ca0930edbe5fb96c3672a17c3",
-      "sha256": "d47abead19982896377b13b81828019c3c365aadad816c24308a301115de9f14"
+      "sourceSha256": "f9aae3b28485ae4ed071049f6d864aed708cf6531f201b78d15299ae4aaa02ee",
+      "sha256": "d8bc70ff2453676b98cbef04eafe5828c31ee3d957f0d06370d6a2e07ce74df2"
     },
     "watch-shore.js": {
       "sourceSha256": "38a48f0ebf047717e5328de043d1802a79a62dc5e7f78d78158f2f28451a15c6",
@@ -486,44 +574,44 @@
       "sha256": "20f6ded51465e69a966473295bb4129319b21beedf9b9db10d2049d0ff4bb3af"
     },
     "watch-streets.js": {
-      "sourceSha256": "e1b9051abb28719cc4fc907e5199310f6052e2133e64866faff2f3e8aaeb336f",
-      "sha256": "593ef514bfe7622e31c9ab86b2c91fcde6dd253f3eae075dab70b26026068b1c"
+      "sourceSha256": "d92da6d5eb120a8137ae770c089272540dd87d885b01b2d527b5f44f4272e18d",
+      "sha256": "5075bb0039d78a29c4b1eda02ec35668924daebea5f73e70b1cd6602640afe03"
     },
     "watch-upgrade.js": {
-      "sourceSha256": "479d92ebd1b2f0281d43ad50bbc00b710fb1e1a515b50fcbfa73a283a6fb8512",
-      "sha256": "2a2e1e0740382318467b0bfe9938a970282c288383114756e3ff7f28f6aa9e65"
+      "sourceSha256": "b8b7bb0774e65d56979543ef7d045e6663d77a2eb8a4bb773aa5ec97d124ff50",
+      "sha256": "db48dd7c52bd77c0d597913289f8e052bb8122ed48dc32f94ef4f366eeaf975a"
     },
     "watch-yard.js": {
       "sourceSha256": "434c70b0c66b3c8bdda92e2e5643b557df7f217a21b7b2b604ec0cc6f4b545d6",
       "sha256": "7973ce6077bd2ac1b8d7cc2c4cf097b68cfa762843a8d487cff462618c5087c4"
     },
     "wildfire.js": {
-      "sourceSha256": "93c536c78f799abe0e1d19d22c862754470a82f206c515efe0f964d6867eb3f2",
-      "sha256": "a19197adc2fb3abe07e706e66ea3469740dbd9ec3bfd8724aa3a382669fc3d5f"
+      "sourceSha256": "1dd71437e23838d7d2b87d866c480cf7db032f038cf60040ee7c2e92cc69e974",
+      "sha256": "3a6480a3752dbc20fc1dcae2c57b9dfc92bcdb3ea2fc58b1ecc703f8cf37e06e"
     },
     "woodland.js": {
-      "sourceSha256": "42244c52e913f38aa0b28cdcba594aef1ac245ebe2a7cf1b31ab31aaed39b98c",
-      "sha256": "291968cc7e899ce0552cbabd46b92426a79f6395f0e7ddb562d78fd9e162475a"
+      "sourceSha256": "182f219438f540b4f5b951b7ddd30e48a0a9ce88b214016c65c3258e52def473",
+      "sha256": "50410749855f439b8af3deed52aa0bc38e1fda5bb3572cc9b8dbdf7579e77ee3"
     },
     "work-detail.js": {
-      "sourceSha256": "a95cce68780216dd63b74a56946476bde3a189e9d2d941fd60fc4d44be0225cc",
-      "sha256": "5ae9306436d174454e7cfde2688365d76a392178bc62a089477b34d9ee5572bd"
+      "sourceSha256": "a64d5a043646c91ed581828ae7852c4dd7ce640e3c11313f1d678cd2c2846714",
+      "sha256": "4e6f389d98ec368e9aef9a8dc5b39299ed3873d16eb394442e07d16f06289461"
     },
     "works-borough.js": {
-      "sourceSha256": "a428d12d38549bc015d8210ae46bb28e3049f453518a3dae1efbea6edc2a0bed",
-      "sha256": "7804825b5fd77916136bbe738b431c75541cd428f76a3db7d1696ad493665e41"
+      "sourceSha256": "00fa47d939dcaba238839865e7b0252aefe1db780f7edf27ac6f3c44e8e52a0f",
+      "sha256": "25795065b665b489f26e5bb8f050178bb37265f4ffb9cb860ca38038ac273c63"
     },
     "works-foundry.js": {
-      "sourceSha256": "27582edf648638bfff4c69abfb2d8f3ee107a39b422d847981f2a2f5d4a0e624",
-      "sha256": "a9fbcc4dd8d6961efd7f7e1d1e603291a616a7d5e4584e1e52556704a27c1d5e"
+      "sourceSha256": "a1f35577c479b2d211b62f3010309509103400e92c154efff3adb7c33870e050",
+      "sha256": "701bba099a8127bbcac2425c85b20e6d5580e263d99dd84e1fa0abbae53ff312"
     },
     "works-stud.js": {
-      "sourceSha256": "4519de30b2d1e9defa1aef3b4e8f9e202f40cad92b2d7374a313505759c5f013",
-      "sha256": "4afa4034254b385659909ea63aca7ddf75f061c2b32fedf724c0f2b939f6b682"
+      "sourceSha256": "e890a3d32ba512bfb78cd70eb52321b71930be083bde877c20cf5d5a5c4a9b20",
+      "sha256": "4d5460b4d665b4ec9933b32c575482dd58a6c26d023431590e9e598f74ae6283"
     },
     "wreckage.js": {
-      "sourceSha256": "1b6f8a3b9ea0bd8214d824bfbbc679da80f442e39ba87c9146f749f1dfa16c0a",
-      "sha256": "380988146ebb661fccbd8b87bd9dbc472b49bbae08351f9209904a771c6cfad5"
+      "sourceSha256": "396ab9f69974af30331b26c9508731495ff0b934e486ea0a03355f070ffea971",
+      "sha256": "c665cdc22e850e5fd383b1c4d4c5da173a34fe86539775f8e45cfda2965fd311"
     },
     "vendor/pixi-7.4.3.min.js": {
       "sourceSha256": "712a3e1943b062a907d86c5bb56b67c7b32a3f03b3654768b00b7016d30a24c6",
@@ -558,8 +646,8 @@
       "sha256": "cfedcf66bd72082b25029b6c5c7a6c58cb43c30b5ae63a38428e97879ef16436"
     },
     "glory.css": {
-      "sourceSha256": "f9a567f06ea54cfb1a6d3090b2880627998ee7faeeec1d9e66e2b8e1c166c864",
-      "sha256": "83ce696b5f007029ef0ae20bc351952e427417546f6585c734150b58aa1aaa4e"
+      "sourceSha256": "b4f8315eb196ab2de589a7641ac816d9da3df9bb204c0bca0ed20176ce90c015",
+      "sha256": "695e6947da315f43c72714bbeace752c1dbfce1305fcb6df80f4c523094b4aed"
     },
     "headquarters-presentation.css": {
       "sourceSha256": "59e82cdd50b8c1cd605f4cc7233fd438ee77d7b6409cffd570743b7ab481e7ca",

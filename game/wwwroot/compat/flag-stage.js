@@ -52,7 +52,7 @@ window.GloryFlagStage = function(T, canvas) {
   halo.rotation.x = -Math.PI / 2;
   halo.position.set(1, ground - 2.51, -0.6);
   scene.add(halo);
-  const plots = /* @__PURE__ */ new Map(), flags = GloryCityFlags(T, scene, plots, /* @__PURE__ */ new Map(), routeHeight);
+  const plots = /* @__PURE__ */ new Map(), flags = GloryCityFlags(T, scene, plots, /* @__PURE__ */ new Map(), routeHeight, /* @__PURE__ */ new Map(), /* @__PURE__ */ new Map());
   const rect = { left: -64, top: -64, width: 128, height: 128 };
   const orbit = (_a = window.Glory3D) != null ? _a : window.Glory3D = { yaw: 0, pitch: 43 };
   const canOrbit = !((_b = Object.getOwnPropertyDescriptor(orbit, "yaw")) == null ? void 0 : _b.get);
@@ -84,6 +84,7 @@ window.GloryFlagStage = function(T, canvas) {
       vertexColors: true,
       side: T.DoubleSide
     }), "stone"));
+    GloryArchitecture.blendSite(T, mesh, item.children, { kind: "plinth", tint: new T.Color(11250314), rect: new T.Vector4() });
     mesh.position.y = ground + 0.25;
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
@@ -106,17 +107,40 @@ window.GloryFlagStage = function(T, canvas) {
     current = null;
   }
   function load(city, fromFaction, toFaction) {
+    var _a2;
     from = fromFaction;
     to = toFaction;
-    if (current === city) {
+    if (current === city && city.kind !== "port") {
       flags.reset();
       return;
     }
     unload();
     const { special, cell, kind = "city" } = city;
-    const item = GloryArchitecture.build(T, kind, city.level, city.seed, city.name, special, null);
+    if (kind === "port") {
+      const angle = 1.24, d = 12 + 2 * (Math.min(5, city.level || 1) - 1);
+      const berth = { x: d * Math.sin(angle), y: d * Math.cos(angle) };
+      const plot = GloryPortFlags(T, scene, /* @__PURE__ */ new Map()).install({ x: 0, y: 0, angle, berth });
+      const sea = new T.Mesh(new T.CircleGeometry(38.3, 128), new T.MeshLambertMaterial({ color: 3503241 }));
+      sea.rotation.x = -Math.PI / 2;
+      sea.receiveShadow = true;
+      const quay = GloryHarbor.build(T, city.level, city.seed);
+      const ship = GloryNavy.build(T, city.profile || "frigate", toFaction.id, false, true);
+      ship.position.set(berth.x, 0.09, berth.y);
+      ship.scale.setScalar(Math.min(0.81, 34 / ship.userData.waterline.length));
+      ship.rotation.y = quay.rotation.y = angle;
+      plot.mesh.position.y = ground + 0.06;
+      plot.mesh.add(sea, quay, ship);
+      plot.ship = ship;
+      plots.set(cell, plot);
+      focus.set(plot.mast.x, plot.mesh.position.y + plot.mast.y + 3, plot.mast.z);
+      renderer.shadowMap.needsUpdate = true;
+      current = city;
+      return;
+    }
+    const plan = GloryChannelTowns.display(city);
+    const item = GloryArchitecture.build(T, kind, city.level, city.seed, city.name, special, null, 0, city.region, null, plan);
     item.rotation.y = city.angle;
-    item.scale.setScalar(special ? 1.04 : kind === "city" ? 0.94 : 1);
+    item.scale.setScalar(plan ? plan.waterTown.scale : special ? 1.04 : kind === "city" ? 0.94 : 1);
     const mesh = bake(item), origin = mesh.position.clone();
     const mast = GloryRoofPost.mast(item, special, mesh, kind);
     if (!mast) {
@@ -126,7 +150,8 @@ window.GloryFlagStage = function(T, canvas) {
     const watch = GloryFlagDetail.build(T, mast, GloryRoofPost.frame(T, mast));
     mesh.add(watch.root);
     scene.add(mesh);
-    plots.set(cell, { mesh, origin, mast, watch, streets: special ? special.slice(8, -4) : kind });
+    const details = ((_a2 = item.userData.site) == null ? void 0 : _a2.region) && GloryMarket(T, item, mesh);
+    plots.set(cell, { mesh, origin, mast, watch, details, streets: special ? special.slice(8, -4) : kind });
     focus.set(
       mast.x + (mast.lean ? -3 : Math.sign(mast.x) * 1.75),
       origin.y + mast.y + 3.8,
@@ -136,6 +161,7 @@ window.GloryFlagStage = function(T, canvas) {
     current = city;
   }
   function render(p, seconds, yawDegrees = 0, pitchDegrees = 43, zoom = 1) {
+    var _a2, _b2;
     if (!current) return;
     const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
@@ -154,6 +180,7 @@ window.GloryFlagStage = function(T, canvas) {
     }
     flags.preview(current.cell, to, from, Math.max(0, Math.min(1, p)));
     flags.animate(rect, seconds * 1e3, true);
+    (_b2 = (_a2 = plots.get(current.cell)).details) == null ? void 0 : _b2.call(_a2, seconds, true);
     const aspect = w / h, span = Math.max(86 / aspect, Math.max(66, 85 * Math.cos(tilt) + 8 * Math.sin(tilt))) / Math.max(0.1, zoom);
     camera.left = -span * aspect / 2;
     camera.right = -camera.left;

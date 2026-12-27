@@ -3,10 +3,10 @@
 // The bearing turns both the rank and the door it faces.
 window.GloryGarrisonPlots=(()=>{
   // Centre (x,z), approach in degrees, deck height and scale by branch.
-  // At Westminster the bridge deck lies above the Thames, between railings.
+  // The London vehicle waits on the north approach, facing Southwark.
   const squares={
     fr:     [ 1.27, 4.10,-64,.49,.103,.113,.14,.116],
-    gb:     [15.60, 9.30, 90,2.20,.065,.047,.104,.049],
+    gb:     [15.60,-2.40,  0,.49,.065,.047,.104,.049],
     common: [-7.57,11.61,-48,.49,.071,.088,.071,.082],
     pu:     [  .31, 8.63,-59,.49,.078,.113,.134,.107],
     au:     [  .02,19.16,-40,.53,.14,.17,.14,.144],
@@ -26,7 +26,7 @@ window.GloryGarrisonPlots=(()=>{
   return function(item,kind,special){
     const yard=item.userData.site?.court;
     if(yard){
-      if(kind==='city')return {...yard,foot:[.42,-.19,.171],armor:[0,.14,.16]};
+      if(kind==='city')return {foot:[.42,-.19,.171],armor:[0,.14,.16],...yard};
       if(kind==='stable')return {...yard,foot:[0,1.87,.25],armor:[0,2.2,.233]};
       return {...yard,foot:[0,1.30,.248],armor:[0,1.82,.21]};
     }

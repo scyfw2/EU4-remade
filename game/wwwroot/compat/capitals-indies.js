@@ -409,15 +409,18 @@ window.GloryIndies = function(k) {
     });
   }
   function longboat(x, z, a) {
-    at(x, z, a, () => {
+    at(x, z, a, () => k.afloat(0.499, [1, 0, 0], () => {
       const stem = (u, left) => p(u * 2.63, 0.77 + 0.64 * u * u, left * 0.66 * (1 - u * u));
+      const keel = (u) => p(u * 2.3, 0.24, 0);
       for (let i = -3; i < 3; i++) {
         const a2 = i / 3, b = (i + 1) / 3;
         quad(teak, stem(a2, 1), stem(b, 1), stem(b, -1), stem(a2, -1));
+        quad(teak, keel(a2), keel(b), stem(b, 1), stem(a2, 1));
+        quad(teak, keel(b), keel(a2), stem(a2, -1), stem(b, -1));
       }
       for (let j = -1; j <= 1; j++) box(ochre, 0.61 * j, 0.86, 0, 0.17, 0.18, 0.84);
       gable(11171145, 1.03, 1.67, 1.1, 0.484, 0);
-    });
+    }));
   }
   function sanctuary() {
     box(ivory, 0, 0, 0, 14.45, 2.32, 8.38);

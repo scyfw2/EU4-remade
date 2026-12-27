@@ -341,7 +341,7 @@ window.GloryFoot = (() => {
     }
   }
   function pose(team, a, origin, p) {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u;
     const { parts, kind, weapon } = a, { place, align, hide } = team;
     const mg = kind === 5, light = kind === 2, phase = (_a = p.cadence) != null ? _a : a.phase;
     team.orient(origin, (_b = p.facing) != null ? _b : 0);
@@ -349,8 +349,11 @@ window.GloryFoot = (() => {
     const t = p.throwTime, throwing = t != null, wind = throwing ? pulse(t, -0.58, -0.27, -0.185, 8e-3) : 0;
     const cast = throwing ? pulse(t, -0.19, 0.025, 0.155, 0.51) : 0;
     const brace = (_c = p.brace) != null ? _c : 0, ground = (_d = p.groundArms) != null ? _d : 0;
-    const job = parts.spade && ((_e = p.work) == null ? void 0 : _e.weight) > 0 ? workPose(p.work) : null;
-    const laboring = (_f = job == null ? void 0 : job.w) != null ? _f : 0;
+    const level = (_f = (_e = p.bayonet) == null ? void 0 : _e.weight) != null ? _f : 0, drive = level * ((_h = (_g = p.bayonet) == null ? void 0 : _g.thrust) != null ? _h : 0);
+    const windup = level * ((_j = (_i = p.bayonet) == null ? void 0 : _i.coil) != null ? _j : 0);
+    const planted = level * ((_l = (_k = p.bayonet) == null ? void 0 : _k.plant) != null ? _l : 0);
+    const job = parts.spade && ((_m = p.work) == null ? void 0 : _m.weight) > 0 ? workPose(p.work) : null;
+    const laboring = (_n = job == null ? void 0 : job.w) != null ? _n : 0;
     if (parts.spade) {
       hide(parts.spade);
       hide(parts.mallet);
@@ -358,9 +361,9 @@ window.GloryFoot = (() => {
       a.workTip = null;
     }
     const standUp = Math.max(pulse(load, 0, 0.14, 0.82, 1), throwing ? pulse(t, -0.84, -0.58, 0.35, 0.62) : 0);
-    const cover = ((_g = p.cover) != null ? _g : 0) * (1 - walk) * (1 - standUp) * (1 - fall);
+    const cover = ((_o = p.cover) != null ? _o : 0) * (1 - walk) * (1 - standUp) * (1 - fall);
     const duck = cover * (1 - aim);
-    const crouch = Math.max(((_h = p.crouch) != null ? _h : light ? aim : 0) * (1 - standUp) * (1 - walk), 0.78 * cover);
+    const crouch = Math.max(((_p = p.crouch) != null ? _p : light ? aim : 0) * (1 - standUp) * (1 - walk), 0.78 * cover);
     const stance = mg ? (0.74 + 0.26 * ready) * (1 - walk) : crouch + 0.08 * aim * (1 - crouch);
     const kneel = job ? stance + (job.kneel - stance) * laboring : stance;
     const wave = Math.sin(phase), bob = Math.cos(2 * phase);
@@ -370,28 +373,29 @@ window.GloryFoot = (() => {
     const handover = pulse(load, 0.226, 0.34, 0.786, 0.91);
     const readyDip = p.present || 0;
     const hip = add(origin, [
-      -0.6 + 1.7 * wave * walk - 1.9 * fire + 2 * aim + 1.35 * kneel - 2.4 * wind + 4.1 * cast - 5 * fall,
-      37.4 + bobY - 1.7 * ready * (1 - kneel) - 1.8 * readyDip * (1 - kneel) - (mg ? 15.65 : 16.8) * kneel - 2 * lower - 22 * fall,
+      -0.6 + 1.7 * wave * walk - 1.9 * fire + 2 * aim + 1.35 * kneel - 2.4 * wind + 4.1 * cast - 5 * fall + 6.5 * drive - 3.7 * windup,
+      37.4 + bobY - 1.7 * ready * (1 - kneel) - 1.8 * readyDip * (1 - kneel) - (mg ? 15.65 : 16.8) * kneel - 2 * lower - 22 * fall - 5.8 * drive - 1.5 * windup,
       0.85 * walk * wave + 0.72 * aim
     ]);
     if (job) hip[1] += (37.4 - 16.8 * job.kneel - (job.prop === "bag" ? 1.7 : 0) - hip[1] + origin[1]) * laboring;
     hip[1] -= 1.53 * duck;
     const lean = 0.028 + 0.15 * walk + 0.067 * ready + 0.099 * aim - 0.142 * fire + 0.227 * lower - 0.17 * wind + 0.35 * cast + (mg ? 0.28 : 0.155) * kneel + 0.1 * brace * (1 - aim) - 1.27 * fall;
-    const pitch = job ? lean + (job.bend - lean) * laboring : lean + 0.294 * duck;
-    const yaw = 0.115 + ready * 0.34 + aim * 0.49 + (0.35 * crouch + 0.29 * brace) * (1 - aim) * (1 - 0.55 * ready) - walk * (0.16 + 0.19 * wave) - 0.41 * lower + 0.7 * wind - 0.83 * cast - 0.24 * duck;
+    const pitch = job ? lean + (job.bend - lean) * laboring : lean + 0.294 * duck + 0.052 * level + 0.266 * drive - 0.143 * windup;
+    const yaw = 0.115 + ready * 0.34 + aim * 0.49 + (0.35 * crouch + 0.29 * brace) * (1 - aim) * (1 - 0.55 * ready) - walk * (0.16 + 0.19 * wave) - 0.41 * lower + 0.7 * wind - 0.83 * cast - 0.24 * duck + 0.27 * level - 0.28 * drive + 0.156 * windup;
     const up = unit([Math.sin(pitch), Math.cos(pitch), 0.052 * walk * wave + 0.072 * aim + fall * 0.5]);
     const side = unit(cross([Math.cos(yaw), 0, Math.sin(yaw)], up));
     const front = cross(up, side), neck = add(hip, up, 21.7);
     place(parts.coat, hip, front, up, side);
-    const sight = 0.05 + ready * 0.02 + 0.1 * wave * walk - 0.216 * aim + 0.29 * wind - 0.26 * cast - 0.63 * ((_i = p.inspect) != null ? _i : 0);
-    const nod = 0.04 + 0.063 * walk + 0.092 * aim + 0.34 * lower - 0.17 * readyDip - 0.12 * wind + 0.28 * cast + 0.88 * fall + 0.24 * duck + ((_j = job == null ? void 0 : job.bend) != null ? _j : 0) * 0.59 * laboring;
-    const face = unit([Math.cos(sight), -Math.sin(nod - ((_k = p.elevation) != null ? _k : 0)), Math.sin(sight)]);
+    const sight = 0.05 + ready * 0.02 + 0.1 * wave * walk - 0.216 * aim + 0.29 * wind - 0.26 * cast - 0.63 * ((_q = p.inspect) != null ? _q : 0);
+    const nod = 0.04 + 0.063 * walk + 0.092 * aim + 0.34 * lower - 0.17 * readyDip - 0.12 * wind + 0.28 * cast + 0.88 * fall + 0.24 * duck + ((_r = job == null ? void 0 : job.bend) != null ? _r : 0) * 0.59 * laboring + 0.23 * drive + 0.42 * planted;
+    const face = unit([Math.cos(sight), -Math.sin(nod - ((_s = p.elevation) != null ? _s : 0)), Math.sin(sight)]);
     const ear = unit(cross(face, [0, 1, 0.14 * aim]));
     place(parts.head, neck, face, cross(ear, face), ear);
     a.feet.length = 0;
     const knees = parts.kilt ? [] : null;
     for (const s of [-1, 1]) {
       const { position, roll: roll2 } = foot(phase, s, walk, ready, kneel, mg, p.mark);
+      if (s < 0) position[0] += 8.7 * Math.max(drive, planted);
       if ((job == null ? void 0 : job.prop) === "bag" && s < 0) position[0] -= 7.35 * laboring;
       const sole = add(origin, position), ankle = add(sole, Y, 3.05), joint = add(hip, side, s * 3.15);
       const knee = hinge(joint, ankle, [1, 0, 0.21 * s], 17.9);
@@ -404,7 +408,7 @@ window.GloryFoot = (() => {
       a.feet.push(team.point(sole));
     }
     if (knees) drape(team, parts, hip, front, up, side, knees);
-    const lowered = Math.max(crouch, brace, aim);
+    const lowered = Math.max(crouch, brace, aim, level);
     const shoulder = (s) => add(add(neck, up, -3.7), side, s * 6.97);
     function arm(s, grip2, axis2 = Y, raised = 0) {
       const top2 = shoulder(s);
@@ -474,7 +478,7 @@ window.GloryFoot = (() => {
       return;
     }
     if (parts.sabre) {
-      const order = ((_l = p.order) != null ? _l : 0) * (1 - fall);
+      const order = ((_t = p.order) != null ? _t : 0) * (1 - fall);
       const grip2 = add(shoulder(1), mix([12.1 + 1.24 * walk * wave, -4.1 - 2.6 * walk - 8 * fall, 5.2], [22, 2.9, 2.3], order));
       const axis2 = unit(mix([0.24 + 0.22 * walk * wave + 0.56 * fall, 1 - 0.82 * fall, 0.11], [0.966, 0.259, 0.02], order));
       arm(1, grip2, axis2, 0.43);
@@ -488,7 +492,7 @@ window.GloryFoot = (() => {
     angle += (1.692 + 0.032 * wave - angle) * walk;
     angle += (0.72 - 0.23 * mount - (0.62 - 0.23 * mount) * brace - angle) * low;
     angle += (0.102 - angle) * duck;
-    angle += (8e-3 + fire * 0.143 - angle) * aim;
+    angle += (8e-3 + ((_u = p.aimPitch) != null ? _u : 0) + fire * 0.143 - angle) * aim;
     angle += (1.47 - angle) * lower;
     let grip = add(hip, [9.85 + 1.45 * mount, 1.23 + 3.27 * mount, 13.42 - 4.12 * mount]);
     grip = mix(grip, add(hip, [9.94 + 0.58 * wave, 3.1 + 0.78 * wave, 13.7]), walk);
@@ -502,10 +506,18 @@ window.GloryFoot = (() => {
       angle += (0.97 - angle) * sling;
       grip = mix(grip, add(hip, [-1.5, -8.2, -9]), sling);
     }
+    if (level) {
+      angle += (p.bayonet.pitch + 0.025 * wave * walk - angle) * level;
+      grip = mix(grip, add(hip, [
+        9.3 + (11.8 - 7 * planted) * drive - 3.7 * windup,
+        8.4 + 0.8 * wave * walk + 13.7 * drive + 9.6 * windup + 6 * planted,
+        7.6 - 3.1 * drive + 3.4 * windup
+      ]), level);
+    }
     angle += (0.706 - angle) * ground;
-    const drag = (-0.038 * mount - 0.19 * low) * (1 - aim) * (1 - lower) - 0.045 * aim;
+    const drag = ((-0.038 * mount - 0.19 * low) * (1 - aim) * (1 - lower) - 0.045 * aim) * (1 - level) - 0.054 * level;
     const axis = unit([Math.cos(angle), Math.sin(angle), drag + (-0.076 - drag) * ground]);
-    const roll = 1.18 * (1 - aim) * (1 - lower) * (1 - low) * (throwing ? 0 : 1) + 1.24 * lower;
+    const roll = 1.18 * (1 - aim) * (1 - lower) * (1 - low) * (throwing ? 0 : 1) * (1 - level) + 1.24 * lower;
     const perpendicular = unit(cross(Z, axis));
     const top = add(mul(perpendicular, Math.cos(roll)), cross(axis, perpendicular), Math.sin(roll));
     const across = cross(axis, top);
@@ -520,8 +532,8 @@ window.GloryFoot = (() => {
     const muzzle = add(add(grip, axis, weapon.muzzle[0]), top, weapon.muzzle[1]);
     a.muzzle.set(...team.point(muzzle));
     const free = add(shoulder(-1), [2.2 + 10 * wave * walk, -20.25 + 4 * walk, -1.6]);
-    const hold = add(add(grip, axis, 12 + 14.8 * lower - 5.38 * aim - brace * (1 - aim)), top, -0.7);
-    let left = mix(free, hold, Math.max(mount, low, aim, lower, throwing ? pulse(t, -0.84, -0.53, 0.38, 0.63) : 0));
+    const hold = add(add(grip, axis, 12 + 14.8 * lower - 5.38 * aim - brace * (1 - aim) - 4.3 * drive), top, -0.7);
+    let left = mix(free, hold, Math.max(mount, low, aim, lower, level, throwing ? pulse(t, -0.84, -0.53, 0.38, 0.63) : 0));
     let right = grip;
     if (ground) {
       right = add(grip, axis, 14 * ground);
@@ -565,8 +577,8 @@ window.GloryFoot = (() => {
       if (load > 0.13 && load < 0.405) place(parts.cartridge, add(right, Y, 1.35), axis, top, across);
       if (ram > 0.01) place(parts.rod, muzzle, mul(axis, (length2 + 1) * ram / weapon.length), top, across);
     }
-    arm(-1, left, unit(mix(Y, axis, Math.max(aim, lower, low))));
-    arm(1, right, axis, wind + cast);
+    arm(-1, left, unit(mix(Y, axis, Math.max(aim, lower, low, level))));
+    arm(1, right, axis, wind + cast + 0.55 * windup + 0.49 * drive);
   }
   function snapshot(actor) {
     const joints = {};

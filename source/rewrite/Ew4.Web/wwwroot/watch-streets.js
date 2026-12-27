@@ -1,11 +1,14 @@
 // Local-space foot traffic for the garrison study. No access to game state.
-window.WatchStreets = function(group,code,density){
+window.WatchStreets = function(group,code,density,survey){
   'use strict';
-  const K=density||3,C=Math.round(128*K/3),N=2*C+1,L=N*N;
+  const K=density||3,C=Math.round((survey?.extent??128/3)*K),N=2*C+1,L=N*N;
   const x=i=>(i%N-C)/K,z=i=>(Math.floor(i/N)-C)/K;
   const id=(a,b)=>Math.round(b*K+C)*N+Math.round(a*K+C);
   const y=new Float32Array(L),clear=new Float32Array(L);
+  const crossStreet=code==='industry'?new Uint8Array(L):null;
   const clamp=n=>Math.max(0,Math.min(N-1,Math.floor(n*K+C)));
+  const onBridge=(a,b)=>code==='gb'&&Math.abs(a-GloryThames.bridgeX)<1.31&&
+    Math.abs(b-GloryThames.bridgeZ)<=GloryThames.edge+GloryThames.ramp;
   // Height field from the city itself. Steps and bridge decks take precedence
   // over the water. The deepest shadow on the square is still a walkable surface.
   group.traverse(m=>{
@@ -28,15 +31,23 @@ window.WatchStreets = function(group,code,density){
   });
   for(let i=0;i<L;i++){
     const a=x(i),b=z(i);
-    const river=code==='gb'&&a>-25&&a<24&&b>5.65&&b<13&&y[i]<.93;
+    // Count the grid square's edge at the Thames steps. A sample
+    // centre on the dry corner can still hang over the curved quay.
+    const bridge=onBridge(a,b),quay=code==='gb'&&y[i]>.1&&y[i]<=1.41;
+    if(bridge)y[i]=GloryThames.deck(b); // pass below the two Gothic towers and the high walkways
+    const river=code==='gb'&&!bridge&&
+      (GloryThames.water(a,b-.6/K)||GloryThames.water(a,b+.6/K));
     const canal=code==='common'&&((Math.abs(b-3.61)<3.22&&Math.abs(a)<24)||(Math.abs(a-6.66)<3.21&&b>6&&b<24))&&y[i]<1;
-    const bridge=code==='gb'&&Math.abs(a-15.6)<1.49&&b>=3&&b<=15;
     const lock=code==='ca'&&a>12.9&&a<18.2&&Math.abs(b)<18.2;
     const draw=code==='common'&&Math.abs(a+6)<1.6&&b>-.7&&b<8.3;
     if(draw)y[i]=1.48;
     // The riding school's high arch is passable underneath the roof.
     if(code==='stable'&&Math.abs(a)<2.72&&b>-17.5&&b<-6.3)y[i]=.26;
-    clear[i]=(!bridge&&!draw&&y[i]>1.41)||river||canal&&!draw||lock?0:99;
+    // Only prefer the paved strip where both the mill and its approach
+    // are open. Survey exclusions and formation width still take priority.
+    if(crossStreet&&Math.abs(b+4.33)<1.45&&Math.abs(a)<22&&y[i]>.52&&y[i]<.65)crossStreet[i]=1;
+    clear[i]=(!bridge&&!draw&&y[i]>1.41)||river||canal&&!draw||lock||
+      survey?.blocked(a,b,bridge||draw||quay||survey.crossing?.(a,b))?0:99;
   }
   // Chamfer distance makes wide groups prefer broad boulevards.
   for(const dir of [1,-1])for(let k=0;k<L;k++){
@@ -89,7 +100,8 @@ window.WatchStreets = function(group,code,density){
       for(let t=0;t<dirs.length;t++){
         const j=i+dirs[t];
         if(clear[j]<r*K||dist[j]<=d)continue;
-        const cost=(t<4?1:1.414)*(1+2.2/(1+clear[j]-r*K))+Math.abs(y[i]-y[j])*2;
+        const paving=crossStreet?.[j] ? .65 : 1;
+        const cost=(t<4?1:1.414)*paving*(1+2.2/(1+clear[j]-r*K))+Math.abs(y[i]-y[j])*2;
         // Compare at storage precision so equal-cost routes never requeue a
         // rounded-up distance. Open courtyards have many such paths.
         const next=Math.fround(d+cost);
@@ -99,9 +111,18 @@ window.WatchStreets = function(group,code,density){
     }
     return {prev,dist};
   }
-  const at=(a,b)=>id(Math.min(42,Math.max(-42,a)),Math.min(42,Math.max(-42,b)));
+  const limit=(C-1)/K;
+  const at=(a,b)=>id(Math.min(limit,Math.max(-limit,a)),Math.min(limit,Math.max(-limit,b)));
   function surface(a,b){
-    const i=at(a,b),v=y[i];return v<2.7?v:0;
+    if(onBridge(a,b))return GloryThames.deck(b);
+    // At the tower corners the nearest height sample may be a roof. A
+    // guard rounding the pier is still walking on the solid stone quay.
+    const v=y[at(a,b)],deck=v<2.7?v:0;
+    if(code==='gb'&&Math.abs(a)<16.65&&deck<.488){
+      const [north,south]=GloryThames.banks(a);
+      if((b<=north&&b>=north-3.11)||(b>=south&&b<=south+2.95))return .488;
+    }
+    return deck;
   }
   function sight(a,b,r){
     const n=Math.ceil(Math.hypot(x(a)-x(b),z(a)-z(b))*K*1.5);
@@ -119,5 +140,5 @@ window.WatchStreets = function(group,code,density){
     }
     return out;
   }
-  return {x,z,id,y,clear,surface,nearest,field,trace,K,N};
+  return {x,z,id,y,clear,surface,nearest,field,trace,K,N,thames:code==='gb'};
 };

@@ -215,5 +215,5 @@ window.GloryAtlas = (() => {
     spray.position.set(x0 + width / 2, -0.042, 0);
     return spray;
   }
-  return { bake, height, shore, finish, wake, shelter, noise: n };
+  return { bake, height, shore, finish, wake, shelter, grainMap, noise: n };
 })();

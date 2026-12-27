@@ -476,7 +476,7 @@
       for(const [id,transition] of this.moraleTransitions)if(this.unitById.get(id)?.morale!==transition.morale||this.time>=transition.started+transition.duration)this.moraleTransitions.delete(id);
     }
     syncMotions(){
-      for(const [id,combat] of this.combatMotions||[])if(!this.stationedHasUnit(id)||this.time>=combat.started+Math.max(combat.charge?.duration||0,combat.volley?combat.shot+(combat.volley.last+1.42)*1000/combat.speed:0,(combat.delay||0)+(combat.segments.at(-1)?.end||0)))this.combatMotions.delete(id);
+      for(const [id,combat] of this.combatMotions||[])if(!this.stationedHasUnit(id)||this.time>=combat.started+Math.max(combat.gunfire?.end||0,combat.assault?.duration||0,combat.charge?.duration||0,combat.fortFire?combat.shot+1160/combat.speed:0,combat.volley?combat.shot+(combat.volley.last+1.42)*1000/combat.speed:0,(combat.delay||0)+(combat.segments.at(-1)?.end||0)))this.combatMotions.delete(id);
       for(const id of this.unitMotions.keys())if(!this.stationedHasUnit(id))this.unitMotions.delete(id);
       const unit=this.selection&&this.selected,eligible=unit&&unit.owner===this.state.playerFaction&&this.state.activeFaction===this.state.playerFaction&&!unit.constructionTurns&&!this.combatMotions?.has(unit.id);
       const token=eligible?unit.id+':'+this.selectedAt:null;
@@ -1236,7 +1236,7 @@
         }
         draw.restore();
         if(this.glory?.hideBadge(unit,death)){draw.restore();continue;}
-        if(this.glory)this.glory.marker(draw,p,unit);
+        if(this.glory)this.glory.marker(draw,p,unit,true);
         this.unitBadge(unit,{x:p.x-13,y:p.y+15},profile,!!death,this.glory ? .82 : 1);
         if(!this.glory&&unit.transport&&unit.category!=='naval'&&unit.category!=='fort')this.api.sprite('buildings','ship_mark.png',p.x+19,p.y+17);
         if(unit.burning>0){const fire=this.api.libraries.get('anim_fire'),item=fire?.byName.get(['1','3','2'][unit.burning-1]);if(item){draw.save();draw.globalAlpha=.5;draw.translate(p.x,p.y);this.api.animation(fire,item,time/1000*fire.fps);draw.restore();}}

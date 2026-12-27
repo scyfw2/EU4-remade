@@ -137,8 +137,10 @@ window.GloryTerrain = (() => {
         var _a;
         if (m.isMesh) {
           m.geometry.dispose();
-          if (!m.userData.sharedTexture) (_a = m.material.map) == null ? void 0 : _a.dispose();
-          m.material.dispose();
+          for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+            if (!m.userData.sharedTexture) (_a = mat.map) == null ? void 0 : _a.dispose();
+            mat.dispose();
+          }
         } else if (m.isSprite) m.material.dispose();
       });
       root.removeFromParent();
@@ -196,6 +198,20 @@ window.GloryTerrain = (() => {
       box(W + 26, 8, H + 26, -8, 7423787);
       box(W + 10, 3, H + 10, -4, 14791785);
       box(W + 3, 2, H + 3, -2, 4666152);
+    }
+    function urban(kind) {
+      return kind === "city" || kind === "industry" || kind === "factory" || kind === "stable";
+    }
+    function cityStyle(st, i, c) {
+      var _a;
+      const site = c.buildingKind === "factory" ? { ...c, buildingKind: "industry" } : c;
+      const layers = B.buildingLayers(st, i, site, manifest.capitals);
+      const row = Math.floor(i / st.width), col = i % st.width, europe = st.map === "europe" && st.width === 79;
+      const balkans = europe && col >= 45 && col <= 62 && row >= 30 && row <= 58;
+      const eastern = balkans && c.buildingStyle === 2 || /^(?:city|factory|stable)_east_/.test(layers == null ? void 0 : layers[0]);
+      const special = c.buildingKind === "city" && (((_a = GloryAsia.find(c.name)) == null ? void 0 : _a.special) || (layers == null ? void 0 : layers.find((file) => (file == null ? void 0 : file.startsWith("capital_")) && (!eastern || file !== "capital_common.png"))));
+      const africa = europe && (row >= 60 || row >= 52 && col <= 44);
+      return { special, region: eastern && !special ? africa ? "maghreb" : "ottoman" : null };
     }
     function relief(s, map) {
       var _a, _b, _c;
@@ -262,21 +278,41 @@ window.GloryTerrain = (() => {
         }
       }
       const ridge = GloryHighlands.build(tw, th, left, top, active, features, rand, GloryAtlas.noise, sample);
+      const { towns, grades, banks, spans } = GloryRiverTown.chart(
+        active,
+        { left, top, tw, th, sample, step, water, wet },
+        (i) => urban(s.cells[i].buildingKind) && { kind: s.cells[i].buildingKind, ...cityStyle(s, i, s.cells[i]) }
+      );
+      const waterTowns = GloryChannelTowns.survey(s, active, { left, top, tw, th, sample, water, wet, grades }, towns, cityStyle);
       const coast = GloryAtlas.shore(tw, th, water);
+      const clearance = GloryDefenses.dryRadius(water, coast, clampIndex, left, top, W, H, sample);
       for (let i = 0; i < ridge.length; i++) {
         if (!ridge[i] || coast[i] * sample >= 16) continue;
         const t = water[i] ? 0 : coast[i] * sample / 16;
         ridge[i] *= t * t * (3 - 2 * t);
       }
+      const stride4 = Math.ceil(W / 4) + 2, aprons = new Uint8Array(stride4 * (Math.ceil(H / 4) + 2));
+      const apronAt = (x, z) => Math.round(z / 4) * stride4 + Math.round(x / 4);
       const built = new Set(s.units.filter((u) => u.category === "fort").map((u) => u.cell));
       for (const { i, p } of active) {
         const c = s.cells[i];
         if (!c.buildingKind && !built.has(i) && !c.installationKind) continue;
-        for (let z = -34; z <= 34; z += sample) for (let x = -34; x <= 34; x += sample) {
+        if (built.has(i) && !c.buildingKind && ["mountain", "hill"].includes(features.get(i))) continue;
+        const pad = urban(c.buildingKind) ? 30 : 21, edge = pad + 13;
+        if (pad === 30) {
+          const cx2 = Math.round((p.x - left) / 4), cz2 = Math.round((p.y - top) / 4);
+          for (let u = -11; u <= 11; u++) for (let v = -11; v <= 11; v++) {
+            if (cx2 + u < 0 || cx2 + u >= stride4 || cz2 + v < 0) continue;
+            const k = (cz2 + v) * stride4 + cx2 + u;
+            const w = clamp((44 - 4 * Math.hypot(u, v)) / 11, 0, 1);
+            aprons[k] = Math.max(aprons[k], Math.round(255 * w * w * (3 - 2 * w)));
+          }
+        }
+        for (let z = -edge; z <= edge; z += sample) for (let x = -edge; x <= edge; x += sample) {
           const d2 = x * x + z * z;
-          if (d2 > 1156) continue;
+          if (d2 > edge * edge) continue;
           const at = clampIndex(p.x - left + x, p.y - top + z);
-          const t = clamp((d2 - 441) / 715, 0, 1);
+          const t = clamp((d2 - pad * pad) / (edge * edge - pad * pad), 0, 1);
           zone[at] *= 0.08 + 0.92 * t;
           ridge[at] *= t * t * (3 - 2 * t);
         }
@@ -297,7 +333,25 @@ window.GloryTerrain = (() => {
         const idx = clampIndex(X, Z);
         const h = GloryAtlas.height(X, Z, zone[idx]) + ridge[idx] * Math.max(0, 1 - 2 * wet2);
         const shore = 4 * wet2 * (1 - wet2);
-        return (h * (1 - wet2) - wet2 * 5) * (1 - 0.39 * shore) + shore * (rand(idx) - 0.5) * 0.8;
+        const raw2 = (h * (1 - wet2) - wet2 * 5) * (1 - 0.39 * shore) + shore * (rand(idx) - 0.5) * 0.8;
+        const grade = grades.get(idx);
+        if (grade) return raw2 + grade.mix * (grade.y - raw2);
+        const mix = aprons[apronAt(X, Z)] / 255;
+        return mix && wet2 === 0 && coast[idx] * sample > 4 ? raw2 + mix * (5 - raw2) : raw2;
+      }
+      const detail = new Uint8Array(cols * rows);
+      for (const { x, z } of [...spans, ...waterTowns.values()]) {
+        const col = Math.floor((x - left) / step), row = Math.floor((z - top) / step);
+        const n = Math.ceil(52 / step);
+        for (let b = Math.max(0, row - n); b <= Math.min(rows - 1, row + n); b++)
+          for (let a = Math.max(0, col - n); a <= Math.min(cols - 1, col + n); a++) {
+            const i = b * cols + a;
+            detail[i] |= 16;
+            if (a > 0) detail[i - 1] |= 4;
+            if (b > 0) detail[i - cols] |= 2;
+            if (a + 1 < cols) detail[i + 1] |= 1;
+            if (b + 1 < rows) detail[i + cols] |= 8;
+          }
       }
       const corners = new Float32Array((cols + 1) * (rows + 1));
       for (let z = 0; z <= rows; z++) for (let x = 0; x <= cols; x++) {
@@ -306,9 +360,11 @@ window.GloryTerrain = (() => {
       function altitude(X, Z) {
         const x = clamp((X - left) / step, 0, cols - 1e-3), z = clamp((Z - top) / step, 0, rows - 1e-3);
         const ix = x | 0, iz = z | 0, dx = x - ix, dz = z - iz, k = iz * (cols + 1) + ix;
-        if (Math.max(corners[k], corners[k + 1], corners[k + cols + 1], corners[k + cols + 2]) > 9) {
-          const half = step / 2, ix2 = Math.floor(x * 2), iz2 = Math.floor(z * 2);
-          const x0 = half * ix2, z0 = half * iz2, a = x * 2 - ix2, b = z * 2 - iz2;
+        const urbanReach = detail[iz * cols + ix] & 16;
+        if (urbanReach || Math.max(corners[k], corners[k + 1], corners[k + cols + 1], corners[k + cols + 2]) > 9) {
+          const n = urbanReach ? 4 : 2;
+          const half = step / n, ix2 = Math.floor(x * n), iz2 = Math.floor(z * n);
+          const x0 = half * ix2, z0 = half * iz2, a = x * n - ix2, b = z * n - iz2;
           return Math.max(0, (heightAt(x0, z0) * (1 - a) + heightAt(x0 + half, z0) * a) * (1 - b) + (heightAt(x0, z0 + half) * (1 - a) + heightAt(x0 + half, z0 + half) * a) * b);
         }
         return Math.max(0, (corners[k] * (1 - dx) + corners[k + 1] * dx) * (1 - dz) + (corners[k + cols + 1] * (1 - dx) + corners[k + cols + 2] * dx) * dz);
@@ -320,11 +376,44 @@ window.GloryTerrain = (() => {
         c.y = top + c.y * sample;
       }
       const ocean = GlorySea.mask(tw, th, left, top, sample, water, coast, active, s.cells);
-      return { ocean, active, altitude, corners, heightAt, features, land, sea, wet, channels, continental: sample > 1 };
+      function quayside(x, z) {
+        for (const b of spans) {
+          const u = x - b.x, v = z - b.z;
+          if (Math.abs(u) > 56 || Math.abs(v) > 56) continue;
+          for (const r of b.runs || []) {
+            if (r.tail) continue;
+            for (let j = 0; j < r.line.length; j += 4) {
+              const p = r.line[j];
+              if ((p.x - x) ** 2 + (p.z - z) ** 2 < 18 * 18) return true;
+            }
+          }
+          const d = u * b.nx + v * b.nz, t = Math.abs(u * b.nz - v * b.nx);
+          if (d > -b.width / 2 - 10 && d < b.width / 2 + (t < 13 ? 17 : 11) && t < 22) return true;
+        }
+        return false;
+      }
+      function exposure(x, z) {
+        if (!ocean) return 0;
+        const i = Math.floor((x - left) / (2 * sample)), j = Math.floor((z - top) / (2 * sample));
+        if (i < 0 || j < 0 || i >= ocean.cols || j >= ocean.rows) return 0;
+        return ocean.data[2 * (j * ocean.cols + i) + 1];
+      }
+      return { ocean, exposure, clearance, active, towns, waterTowns, banks, spans, quayside, detail, altitude, corners, heightAt, features, land, sea, wet, channels, continental: sample > 1 };
     }
     function topography(r) {
       const half = step / 2, stride = cols * 2 + 1;
       const layout = new Uint32Array(stride * (rows * 2 + 1)), xyz = [], uv = [], indices = [];
+      const fine = /* @__PURE__ */ new Map(), delta = step / 4;
+      function vertex(x, z) {
+        if (!(x % half || z % half)) return at(x, z);
+        const key = z * (W + 1) + x;
+        if (fine.has(key)) return fine.get(key);
+        const index = xyz.length / 3;
+        fine.set(key, index);
+        xyz.push(x - W / 2, r.heightAt(x, z), z - H / 2);
+        uv.push(x / W, 1 - z / H);
+        return index;
+      }
       function at(x, z) {
         const k = z / half * stride + x / half;
         if (layout[k]) return layout[k] - 1;
@@ -335,8 +424,16 @@ window.GloryTerrain = (() => {
         uv.push(x / W, 1 - z / H);
         return index;
       }
+      const strip = 32 * step, bands = Math.ceil(W / strip);
+      const starts = new Uint32Array(rows * bands + 1);
       for (let z = 0; z < H; z += step) for (let x = 0; x < W; x += step) {
-        let edge = function(i, j, hi, hj, X, Z) {
+        let edge = function(i, j, hi, hj, X, Z, side2) {
+          if (detail & side2) {
+            const dx = side2 === 2 ? delta : side2 === 8 ? -delta : 0, dz = side2 === 1 ? delta : side2 === 4 ? -delta : 0;
+            const a2 = vertex(X - dx, Z - dz), b2 = at(X, Z), c2 = vertex(X + dx, Z + dz);
+            indices.push(centre, i, a2, centre, a2, b2, centre, b2, c2, centre, c2, j);
+            return;
+          }
           if (Math.max(hi, hj) <= 9 && hi < 0 === hj < 0) {
             indices.push(centre, i, j);
             return;
@@ -344,27 +441,77 @@ window.GloryTerrain = (() => {
           const mid = at(X, Z);
           indices.push(centre, i, mid, centre, mid, j);
         };
+        if (x % strip === 0) starts[z / step * bands + x / strip] = indices.length;
+        const detail = r.detail[z / step * cols + x / step];
+        if (detail & 16) {
+          for (let j = z; j < z + step; j += delta) for (let i = x; i < x + step; i += delta) {
+            const a2 = vertex(i, j), b2 = vertex(i + delta, j), c2 = vertex(i + delta, j + delta), d2 = vertex(i, j + delta);
+            indices.push(a2, d2, b2, b2, d2, c2);
+          }
+          continue;
+        }
         const a = at(x, z), b = at(x + step, z), c = at(x + step, z + step), d = at(x, z + step);
         const ha = xyz[a * 3 + 1], hb = xyz[b * 3 + 1], hc = xyz[c * 3 + 1], hd = xyz[d * 3 + 1];
         const upland = Math.max(ha, hb, hc, hd) > 9;
-        if (!upland && (Math.min(ha, hb, hc, hd) > 3 || Math.max(ha, hb, hc, hd) < -3)) {
+        if (!detail && !upland && (Math.min(ha, hb, hc, hd) > 3 || Math.max(ha, hb, hc, hd) < -3)) {
           indices.push(a, d, b, b, d, c);
           continue;
         }
         const centre = at(x + step / 2, z + step / 2);
-        edge(a, d, ha, hd, x, z + step / 2);
-        edge(d, c, hd, hc, x + step / 2, z + step);
-        edge(c, b, hc, hb, x + step, z + step / 2);
-        edge(b, a, hb, ha, x + step / 2, z);
+        edge(a, d, ha, hd, x, z + step / 2, 1);
+        edge(d, c, hd, hc, x + step / 2, z + step, 2);
+        edge(c, b, hc, hb, x + step, z + step / 2, 4);
+        edge(b, a, hb, ha, x + step / 2, z, 8);
       }
       const geo = new T.BufferGeometry();
       geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
       geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
       geo.setIndex(indices);
       geo.computeVertexNormals();
-      return geo;
+      const ix = geo.index.array, offsets = new Uint32Array(starts.length);
+      starts[starts.length - 1] = ix.length;
+      let dest = 0;
+      for (let b = 0; b < bands; b++) for (let z = 0; z < rows; z++) {
+        const k = z * bands + b;
+        offsets[b * rows + z] = dest;
+        for (let j = starts[k]; j < starts[k + 1]; j++) ix[dest++] = indices[j];
+      }
+      offsets[offsets.length - 1] = dest;
+      geo.addGroup(0, dest, 0);
+      return {
+        geo,
+        clipGround: groundClip(geo, offsets, strip, bands),
+        inkSurface: { ground: geo, offsets, bands, strip, rows, step, cx, cz, left, top }
+      };
+    }
+    function groundClip(geo, offsets, strip, bands) {
+      geo.computeBoundingBox();
+      const relief2 = Math.max(Math.abs(geo.boundingBox.min.y - 4), Math.abs(geo.boundingBox.max.y - 4));
+      let west = -1, east = -1, north = -1, south = -1;
+      return (rect, slope) => {
+        const extra = relief2 * slope;
+        const x0 = clamp(Math.floor((rect.left - left - extra) / strip), 0, bands);
+        const x1 = clamp(Math.ceil((rect.left + rect.width - left + extra) / strip), 0, bands);
+        const z0 = clamp(Math.floor((rect.top - top - extra) / step), 0, rows);
+        const z1 = clamp(Math.ceil((rect.top + rect.height - top + extra) / step), 0, rows);
+        if (west === x0 && east === x1 && north === z0 && south === z1) return;
+        west = x0;
+        east = x1;
+        north = z0;
+        south = z1;
+        geo.clearGroups();
+        if (z0 === 0 && z1 === rows) {
+          geo.addGroup(offsets[x0 * rows], offsets[x1 * rows] - offsets[x0 * rows], 0);
+          return;
+        }
+        for (let b = x0; b < x1; b++) {
+          const start = offsets[b * rows + z0];
+          geo.addGroup(start, offsets[b * rows + z1] - start, 0);
+        }
+      };
     }
     function create(s, map) {
+      var _a, _b;
       const scene = new T.Scene(), camera = new T.OrthographicCamera(-1, 1, 1, -1, 10, 8500);
       scene.background = new T.Color(2110521);
       const hemi = new T.HemisphereLight(13821695, 14403770, 1.29);
@@ -386,8 +533,39 @@ window.GloryTerrain = (() => {
       }
       tex.scale(tex.canvas.width / W, tex.canvas.height / H);
       const surface = texture(tex.canvas);
-      const ground = topography(r);
-      const island = new T.Mesh(ground, GloryAtlas.finish(T, new T.MeshLambertMaterial({ map: surface, color: new T.Color(1.04, 1.12, 1.2) }), "earth"));
+      const { geo: ground, clipGround, inkSurface } = topography(r);
+      const terraces = GloryHighlands.terraces(T, r, inkSurface), summits = /* @__PURE__ */ new Map();
+      let terraceKey = "";
+      function fitSummits(st, forts) {
+        const sites = [];
+        for (const [i, u] of forts) {
+          const f = r.features.get(i);
+          if ((f === "mountain" || f === "hill") && !st.cells[i].buildingKind)
+            sites.push([i, u.profile.split(".").at(-2)]);
+        }
+        const key = sites.sort((a, b) => a[0] - b[0]).join("/");
+        if (key === terraceKey) return;
+        terraceKey = key;
+        terraces.restore();
+        summits.clear();
+        for (const [i, kind] of sites) {
+          const p = B.point(i, st.width), q = GloryDefenses.fitBank(r, p, anchor(p), kind, r.features.get(i));
+          const radius = kind === "small_fortress" ? 26 : kind === "large_fortress" ? 30 : 29;
+          const feature = r.features.get(i);
+          const level = feature === "mountain" && q.fit !== 0 ? GloryDefenses.mountainLevel(kind, {
+            x: q.x,
+            z: q.y,
+            fit: q.fit,
+            feature,
+            angle: fortAngle(kind, q, i, st, true),
+            altitude: r.altitude
+          }) : null;
+          summits.set(i, { ...q, radius, level });
+        }
+        terraces.grade(summits.values());
+      }
+      const soil = GloryAtlas.finish(T, new T.MeshLambertMaterial({ map: surface, color: new T.Color(1.04, 1.12, 1.2) }), "earth");
+      const island = new T.Mesh(ground, [soil]);
       island.position.set(cx, 0, cz);
       island.receiveShadow = true;
       scene.add(island);
@@ -416,27 +594,69 @@ window.GloryTerrain = (() => {
       scene.add(new T.Mesh(rimGeo, new T.MeshLambertMaterial({ color: 9464645, side: T.DoubleSide })));
       const fleets = /* @__PURE__ */ new Map(), positions = /* @__PURE__ */ new Map(), fields = /* @__PURE__ */ new Map();
       const landmarks = /* @__PURE__ */ new Map(), defenses = /* @__PURE__ */ new Map(), bridges = [], projection = new Ew4MapViews.Projection();
-      const plots = /* @__PURE__ */ new Map(), bearings = /* @__PURE__ */ new Map();
+      const plots = /* @__PURE__ */ new Map(), shores = /* @__PURE__ */ new Map(), wheels = /* @__PURE__ */ new Set();
+      const districts = GloryDistricts.controller(T, r, anchor, waterfront, plots, scene, combine, discard, cityStyle);
+      const recruiting = (_a = window.GloryCorpsCamp) == null ? void 0 : _a.call(window, T, scene, r, plots, districts, combine, discard);
+      const barricades = GloryStreetBarricades.create(T, scene, combine, discard, r);
+      const breach = GloryBreach(T, scene, discard);
+      const streetSkirmish = GloryStreetSkirmish(T, scene, discard, r, districts, plots, positions, barricades);
       const upgrades = GloryUpgrade.controller(T);
-      const cityFlags = GloryCityFlags(T, scene, plots, upgrades, routeHeight);
+      const cityFlags = GloryCityFlags(T, scene, plots, upgrades, routeHeight, positions, fleets);
       const garrisonImpact = GloryGarrisonImpact(T, scene, routeHeight);
       const woods = GloryWoodland.create(T, scene, r, combine, settle, discard, rand);
-      const garrison = GloryGarrison.create(plots, positions, upgrades, routeHeight, woods);
-      const batteries = GloryBatteries.create(T, scene, plots, routeHeight, discard, bearings, upgrades, garrison, woods);
-      const cavalry = GloryCavalry.create(T, scene, routeHeight, discard, batteries.berth);
+      const modelFor = (id) => {
+        var _a2, _b2, _c, _d;
+        return (_d = (_c = (_b2 = (_a2 = fleets.get(id)) != null ? _a2 : infantry.models.get(id)) != null ? _b2 : cavalry.models.get(id)) != null ? _c : batteries.models.get(id)) != null ? _d : armor.models.get(id);
+      };
+      const garrison = GloryGarrison.create(
+        plots,
+        positions,
+        upgrades,
+        routeHeight,
+        woods,
+        modelFor,
+        r,
+        districts,
+        GloryStreetView(T, plots, districts),
+        streetSkirmish
+      );
+      const gateDetail = GloryWorkDetail.gateDetail(T, scene, routeHeight, r, discard, garrison, modelFor);
+      const fieldDrill = GloryFieldDrill.create();
+      const batteries = GloryBatteries.create(T, scene, plots, routeHeight, discard, upgrades, garrison, woods, fieldDrill.posts);
+      const cavalry = GloryCavalry.create(T, scene, routeHeight, discard, batteries.berth, r.wet);
       const armor = GloryArmor.create(T, scene, routeHeight, discard, batteries.berth);
       const keeps = /* @__PURE__ */ new Map();
       const training = GloryTraining.create(T, garrison, fleets, keeps);
-      const fortWork = GloryFortWork.create(T, keeps, r.altitude);
-      const loss = GloryLoss.create(T, scene, discard);
+      const buildingWork = GloryBuildingWork.create(T, scene, plots, r.altitude, discard);
+      const fortWork = GloryFortWork.create(T, keeps, r.altitude, scene, discard, buildingWork.sites);
+      const loss = GloryLoss.create(T, scene, discard, r.wet);
       const shipPick = GloryNavy.selection();
       const broadside = GloryBroadside.create(T, scene, fleets, positions, routeHeight, discard);
-      const fieldDrill = GloryFieldDrill.create();
       const workDetail = GloryWorkDetail.create(T, scene, r.altitude, discard, positions, fieldDrill.posts);
       const wildfire = GloryWildfire.create(T, scene, r, positions, workDetail, rand);
       const infantry = GloryInfantry.create(T, scene, routeHeight, discard, batteries.berth);
+      const corps = (_b = window.GloryCorpsModel) == null ? void 0 : _b.call(
+        window,
+        T,
+        scene,
+        routeHeight,
+        discard,
+        (id) => {
+          var _a2, _b2, _c;
+          return (_c = (_b2 = (_a2 = infantry.models.get(id)) != null ? _a2 : cavalry.models.get(id)) != null ? _b2 : batteries.models.get(id)) != null ? _c : armor.models.get(id);
+        },
+        garrison
+      );
+      const powder = GloryVolley.powder(T, scene, infantry.models);
       const marchDust = GloryMarchDust(T, scene, routeHeight, infantry.models, batteries.models, armor.models);
       let streams = [];
+      const baseGround = {
+        kind: "map",
+        texture: surface,
+        tint: soil.color,
+        rect: new T.Vector4(cx, cz, 1 / W, -1 / H)
+      };
+      const blendSite = (mesh, parts) => GloryArchitecture.blendSite(T, mesh, parts, baseGround);
       function sitePaint(group, item) {
         group.position.copy(item.position);
         group.rotation.copy(item.rotation);
@@ -452,6 +672,7 @@ window.GloryTerrain = (() => {
           part.material.vertexColors = true;
           part.material.color.setHex(16777215);
           GloryAtlas.finish(T, part.material, "stone");
+          blendSite(part, [part]);
           offset += n;
         }
       }
@@ -462,8 +683,9 @@ window.GloryTerrain = (() => {
         return mesh;
       }
       function plot(i, p, item, style, kind, field, special) {
-        var _a;
+        var _a2, _b2, _c, _d, _e;
         const mesh = localMesh(item, style), origin = item.position.clone();
+        if (urban(kind)) blendSite(mesh, item.children);
         const court = kind && !field && GloryGarrisonPlots(item, kind, special);
         let yard = null;
         if (court) {
@@ -486,12 +708,18 @@ window.GloryTerrain = (() => {
           fieldPost = { x: at.x, z: at.z };
         }
         const details = kind && item.userData.site ? GloryGarrison.details(T, item, mesh) : null;
-        const mast = (kind === "city" || kind === "industry" || kind === "stable") && GloryRoofPost.mast(item, special, mesh, kind);
+        const mast = urban(kind) && GloryRoofPost.mast(item, special, mesh, kind === "factory" ? "industry" : kind);
         const watch = mast && GloryFlagDetail.build(T, mast, GloryRoofPost.frame(T, mast));
         if (watch) mesh.add(watch.root);
         const streets = typeof special === "string" ? special.slice(8, -4) : kind;
-        const columnSite = yard && { posts: (_a = item.userData.site) == null ? void 0 : _a.posts, angle: item.rotation.y, scale: item.scale.x };
-        plots.set(i, { mesh, origin, mast, watch, streets, weight: 0, apron: batteries.layout(p), yard, fieldPost, details, columnSite });
+        const columnSite = yard && { posts: (_a2 = item.userData.site) == null ? void 0 : _a2.posts, angle: item.rotation.y, scale: item.scale.x };
+        const streetEnds = (_b2 = item.userData.avenues) == null ? void 0 : _b2.map(({ to, from, width, artery }) => ({
+          artery,
+          to: item.localToWorld(new T.Vector3(...to)),
+          from: item.localToWorld(new T.Vector3(...from)),
+          width: width * item.scale.x
+        }));
+        plots.set(i, { mesh, origin, mast, watch, streets, streetEnds, program: item.userData.plan, region: (_e = (_c = item.userData.site) == null ? void 0 : _c.region) != null ? _e : (_d = item.userData.site) == null ? void 0 : _d.workStyle, weight: 0, apron: batteries.layout(p), yard, fieldPost, details, columnSite });
         scene.add(mesh);
         return mesh;
       }
@@ -506,9 +734,8 @@ window.GloryTerrain = (() => {
         }
         chunk.entries.push(entry);
       }
-      function waterfront(p, level) {
+      function waterfront(p, neighbours = []) {
         let best, score = -Infinity;
-        const limit = 12 + 2 * (Math.min(5, level || 1) - 1);
         for (let n = 0; n < 48; n++) {
           const angle = n * Math.PI / 24, dx = Math.sin(angle), dz = Math.cos(angle);
           for (let lateral = -15; lateral <= 15; lateral += 3) for (let normal = -24; normal <= 24; normal += 2) {
@@ -520,22 +747,33 @@ window.GloryTerrain = (() => {
               quality += 4 * wet(u, -6) + 6 * wet(u, 3) + 4 * wet(u, 12) - 3 * wet(u, -13) - 8 * wet(u, -19);
               if (Math.abs(u) <= 18) quality += 5 * wet(u, 21);
             }
-            const berth = { x: x + dx * limit, y: z + dz * limit };
+            for (const near of neighbours) {
+              const vx = near.q.x - x, vz = near.q.y - z;
+              if (near.kind === "port") {
+                quality -= Math.max(0, 64 - Math.hypot(vx, vz)) * 4 + Math.max(0, Math.abs(vx * dx + vz * dz) - 8) * 1.7;
+                if (near.q.angle != null) quality -= 24 * (1 - Math.cos(angle - near.q.angle));
+                continue;
+              }
+              quality -= Math.max(0, vx * dx + vz * dz + 7) * 2.2;
+              const along = Math.max(0, Math.abs(vx * dz - vz * dx) - 23);
+              const rear = Math.max(0, Math.abs(vx * dx + vz * dz + 15) - 7);
+              quality -= Math.max(0, 38 - Math.hypot(along, rear)) * 3.8;
+            }
             const drift = Math.hypot(x + dx * 16 - p.x, z + dz * 16 - p.y);
             const value = quality - 0.75 * Math.hypot(lateral, normal) - 0.47 * drift - Math.max(0, drift - 21) * 6;
             if (value > score) {
               score = value;
-              best = { x, y: z, angle, berth, access: { x: x - 19 * dx, y: z - 19 * dz } };
+              best = { x, y: z, angle, access: { x: x - 19 * dx, y: z - 19 * dz } };
             }
           }
         }
-        if (!best) best = { ...p, angle: 0, berth: p, access: p };
+        if (!best) best = { ...p, angle: 0, access: p, landlocked: true };
         return best;
       }
-      function anchor(p, margin = 0) {
+      function anchor(p, margin = 0, drift = 15) {
         let best = { x: p.x, y: p.y }, score = -Infinity;
         for (let k = 0; k < 51; k++) {
-          const angle = k * 2.39996, rad = 15 * Math.sqrt(k / 50);
+          const angle = k * 2.39996, rad = drift * Math.sqrt(k / 50);
           const x = p.x + Math.sin(angle) * rad, z = p.y + Math.cos(angle) * rad;
           const h = r.altitude(x, z);
           let value = Math.min(5, h) * 1.65 - rad * 0.18;
@@ -549,6 +787,85 @@ window.GloryTerrain = (() => {
           }
         }
         return best;
+      }
+      function embankment(mesh, parts) {
+        const o = mesh.position;
+        let exposed = false;
+        for (let a = 0; a < 2 * Math.PI; a += Math.PI / 8) {
+          if (r.altitude(o.x + 30 * Math.cos(a), o.z + 30 * Math.sin(a)) < o.y - 1.7) {
+            exposed = true;
+            break;
+          }
+        }
+        if (!exposed) return;
+        const v = mesh.geometry.attributes.position.array, points = /* @__PURE__ */ new Map();
+        for (let j = 0; j < v.length; j += 3) {
+          if (v[j + 1] < -0.01 || v[j + 1] > 1.5) continue;
+          const x = Math.round(4 * v[j]), z = Math.round(4 * v[j + 2]);
+          points.set(x * 1024 + z, [x * 0.257, z * 0.257]);
+        }
+        const edge = [...points.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        function chain(list) {
+          const line = [];
+          for (const p of list) {
+            while (line.length > 1) {
+              const b = line[line.length - 1], a = line[line.length - 2];
+              if ((b[0] - a[0]) * (p[1] - a[1]) > (b[1] - a[1]) * (p[0] - a[0])) break;
+              line.pop();
+            }
+            line.push(p);
+          }
+          line.pop();
+          return line;
+        }
+        const rim2 = chain(edge).concat(chain(edge.reverse())), top2 = -0.27, floor = -o.y - 1;
+        if (rim2.length < 3 || rim2.every(([x, z]) => r.altitude(o.x + x, o.z + z) > o.y - 1.7)) return;
+        const faces = [];
+        const crest = (x, z) => {
+          const delta = r.altitude(o.x + x, o.z + z) - o.y;
+          return delta < -1.7 ? top2 : Math.min(top2, delta - 0.45);
+        };
+        let [u, w] = rim2[rim2.length - 1], prev = crest(u, w);
+        for (const [x, z] of rim2) {
+          const h = crest(x, z);
+          faces.push(
+            0,
+            top2,
+            0,
+            x,
+            h,
+            z,
+            u,
+            prev,
+            w,
+            u,
+            prev,
+            w,
+            x,
+            h,
+            z,
+            x,
+            floor,
+            z,
+            u,
+            prev,
+            w,
+            x,
+            floor,
+            z,
+            u,
+            floor,
+            w
+          );
+          u = x;
+          w = z;
+          prev = h;
+        }
+        const g = new T.BufferGeometry();
+        g.setAttribute("position", new T.Float32BufferAttribute(faces, 3));
+        const wall = new T.Mesh(g, new T.MeshLambertMaterial({ color: 9800055 }));
+        wall.position.copy(o);
+        parts.push(wall);
       }
       function settle(group) {
         group.updateMatrixWorld(true);
@@ -573,13 +890,24 @@ window.GloryTerrain = (() => {
           }
         });
       }
-      function seaward(q) {
+      function fortAngle(kind, q, i, st, survey = false) {
+        if (kind !== "coastal_fort") return (rand(i * 34) - 0.5) * 0.52;
+        return seaward(q, i, st, survey);
+      }
+      function seaward(q, i, st, survey) {
+        const sectors = [];
+        if (!survey) for (let d = 0; d < 6; d++) {
+          const p = positions.get(B.neighbor(i, d, st.width, st.height));
+          if (!(p == null ? void 0 : p.berth)) continue;
+          sectors.push(Math.atan2(p.x - 16 * Math.sin(p.angle) - q.x, p.y - 16 * Math.cos(p.angle) - q.y));
+        }
         let best = -Infinity, angle = 0;
         for (let j = 0; j < 32; j++) {
           const a = Math.PI * j / 16;
           let score = 0;
           for (const offset of [-0.38, 0, 0.38]) for (let d = 12; d < 76; d += 6)
             score += r.wet(q.x + Math.sin(a + offset) * d, q.y + Math.cos(a + offset) * d) * (1 - d / 105);
+          for (const direction of sectors) score -= Math.max(0, Math.cos(a - direction) - 0.78) * 36;
           if (score > best) {
             best = score;
             angle = a;
@@ -605,10 +933,15 @@ window.GloryTerrain = (() => {
         return item;
       }
       function landscape(st, forts, chunk) {
-        var _a;
-        const parts = [], wild = [], groves = [];
+        var _a2, _b2, _c;
+        const parts = [], wild = [], groves = [], boats = [];
         if (upgrades.moving) for (const { i } of chunk.entries) upgrades.detach(i);
-        for (const mesh of chunk.meshes) discard(mesh);
+        for (const { i } of chunk.entries) buildingWork.remove(i);
+        for (const mesh of chunk.meshes) {
+          wheels.delete(mesh);
+          seaMotion.forget(mesh);
+          discard(mesh);
+        }
         chunk.meshes.length = 0;
         for (const { i, p } of chunk.entries) {
           const old = plots.get(i);
@@ -616,40 +949,92 @@ window.GloryTerrain = (() => {
             discard(old.mesh);
             plots.delete(i);
           }
+          const wall = (_a2 = shores.get(i)) == null ? void 0 : _a2.mesh;
+          if (wall) discard(wall);
           positions.delete(i);
+          shores.delete(i);
           landmarks.delete(i);
           fields.delete(i);
           woods.remove(i);
           const c = st.cells[i], kind = c.buildingKind, feature = r.features.get(i);
           if (c.sea && !kind) continue;
-          const q = kind === "port" ? waterfront(p, c.buildingLevel) : !kind && !forts.has(i) && GloryWoodland.valid(feature) ? p : anchor(p, kind === "farmland" ? 23 : 0);
+          const river = urban(kind) ? r.towns.get(i) : null;
+          const lot = districts.site(i), waterTown = kind === "city" && r.waterTowns.get(i);
+          const q = waterTown ? waterTown.q : lot ? lot.q : river ? river.q : kind === "port" ? waterfront(p) : urban(kind) ? anchor(p, 25, r.altitude(p.x, p.y) < 3 ? 10 : 4) : !kind && !forts.has(i) && GloryWoodland.valid(feature) ? p : anchor(p, kind === "farmland" ? 23 : 0);
           if (kind) {
-            const special = kind === "city" && (((_a = GloryAsia.find(c.name)) == null ? void 0 : _a.special) || B.buildingLayers(st, i, c, manifest.capitals).find((file) => file == null ? void 0 : file.startsWith("capital_")));
+            if (kind === "port") {
+              const d = 12 + 2 * (Math.min(5, c.buildingLevel || 1) - 1);
+              q.berth = q.landlocked ? p : { x: q.x + d * Math.sin(q.angle), y: q.y + d * Math.cos(q.angle) };
+            }
+            const { special, region } = urban(kind) ? cityStyle(st, i, c) : {};
             if (special) landmarks.set(i, special);
             const field = kind === "farmland" ? GloryFields.plan(i, rand) : null;
-            const item = kind === "airfield" ? airfield() : GloryArchitecture.build(T, kind, c.buildingLevel, i, c.name, special, field);
-            item.scale.setScalar(special ? 1.04 : kind === "city" ? 0.94 : 1);
-            item.rotation.y = kind === "port" ? q.angle : special ? 0 : (rand(i * 34) - 0.5) * 0.72;
-            item.position.set(q.x, kind === "port" ? 0 : r.altitude(q.x, q.y) + 0.25, q.y);
+            const angle = waterTown ? waterTown.angle : special ? 0 : river && (kind === "city" || !lot) ? Math.atan2(river.nx, river.nz) : (_b2 = lot == null ? void 0 : lot.angle) != null ? _b2 : (rand(i * 34) - 0.5) * 0.72;
+            const plan = waterTown ? { angle, exits: [], waterTown } : urban(kind) ? GloryDistricts.design(lot, q, angle, river, i) : null;
+            const item = kind === "airfield" ? airfield() : GloryArchitecture.build(T, kind, c.buildingLevel, i, c.name, special, field, 0, region, river, plan, boats);
+            if (river) GloryRiverTown.place(item, river, special, kind, lot == null ? void 0 : lot.angle);
+            else {
+              item.rotation.y = kind === "port" ? q.angle : angle;
+              item.scale.setScalar(GloryArchitecture.mapScale(item, kind, special, item.rotation.y));
+              item.position.set(q.x, waterTown ? 4.62 : kind === "port" ? 0 : r.altitude(q.x, q.y) + 0.25, q.y);
+            }
             if (field) {
               item.rotation.y = field.angle;
               item.position.y -= 0.35;
               fields.set(i, GloryFields.paint(field, r, q, i));
               settle(item);
             }
+            const moored = boats.length > 0;
+            if (kind === "port" && moored && !GloryHarbor.fitLaunch(q, r, boats[0])) boats.length = 0;
+            if (boats.length) seaMotion.moor(boats, item, i, chunk.meshes);
             positions.set(i, q);
+            buildingWork.locate(i, item, field);
             const batched = kind === "port" || kind === "airfield";
             if (batched && !upgrades.has(i)) parts.push(item);
             else {
               const mesh = batched ? localMesh(item, "stone") : plot(i, p, item, "stone", kind, field, special);
               if (batched) chunk.meshes.push(mesh);
+              if (urban(kind) && !waterTown && !(river == null ? void 0 : river.thames)) embankment(mesh, parts);
+              const extensions = [];
+              if (urban(kind) && !waterTown) shores.set(i, { rivers: r.banks.get(i) || [], sea: [] });
+              if (river) {
+                let houses = 0;
+                for (const bank of [river, ...river.more]) {
+                  if (bank.native) {
+                    const outlet = GloryRiverTown.joins(T, bank, item);
+                    if (outlet) parts.push(outlet);
+                    continue;
+                  }
+                  const block = GloryRiverTown.make(T, { ...bank, kind }, c.buildingLevel, region, i, (_c = plots.get(i)) == null ? void 0 : _c.streetEnds, boats);
+                  seaMotion.moor(boats, block.root, i, chunk.meshes);
+                  if (bank === river) houses = block.houses;
+                  if (kind === "industry" || kind === "factory" || bank.partner === "industry" || bank.partner === "factory") {
+                    const wheel = GloryRiverWorks.wheel(T, bank);
+                    chunk.meshes.push(wheel);
+                    wheels.add(wheel);
+                  }
+                  if (upgrades.has(i) && block.root.userData.extension) {
+                    const addition = localMesh(block.root, "stone");
+                    chunk.meshes.push(addition);
+                    extensions.push(GloryRiverTown.extension(item, addition, block.root));
+                  } else parts.push(block.root);
+                }
+                if (river.thames) mesh.userData.thames = true;
+                plots.get(i).river = { ...river, houses };
+              }
+              const extension = extensions.length ? { fronts: extensions.map((x) => x.front), raise: (t) => extensions.forEach((x) => x.raise(t)) } : null;
               if (upgrades.has(i)) upgrades.attach(i, mesh, item, {
                 kind,
                 level: c.buildingLevel,
                 seed: i,
                 name: c.name,
                 special,
+                region,
                 field,
+                river,
+                extension,
+                moored,
+                mapItem: item,
                 paint: (group) => sitePaint(group, item),
                 ground: (x, z) => {
                   const c2 = Math.cos(item.rotation.y), s2 = Math.sin(item.rotation.y), k = item.scale.x;
@@ -664,14 +1049,17 @@ window.GloryTerrain = (() => {
                 } : null
               });
             }
+            const current = plots.get(i);
+            if ((old == null ? void 0 : old.outskirts) && current) current.outskirts = old.outskirts;
           } else if (forts.has(i)) {
-            positions.set(i, q);
+            const kind2 = forts.get(i).profile.split(".").at(-2);
+            positions.set(i, summits.get(i) || GloryDefenses.fitBank(r, p, q, kind2, feature));
           } else if (feature === "mountain") {
             for (let j = 0; j < (r.continental ? 1 : 7); j++) {
               const angle = j * 2.4 + rand(i), rad = 17 + rand(i * 79 + j) * 16;
               const x = p.x + rad * Math.sin(angle), z = p.y + rad * Math.cos(angle);
               const h = r.altitude(x, z);
-              if (h < 5 || h > 15 || Math.abs(r.altitude(x - 3, z) - r.altitude(x + 3, z)) > 4) continue;
+              if (h < 5 || h > 15 || r.quayside(x, z) || Math.abs(r.altitude(x - 3, z) - r.altitude(x + 3, z)) > 4) continue;
               const trees = GloryNature.build(T, "timberline", i * 14 + j);
               trees.position.set(x, h - 0.14, z);
               settle(trees);
@@ -690,7 +1078,7 @@ window.GloryTerrain = (() => {
           if (!c.sea && !feature && !c.installationKind && !positions.has(i) && rand(i) > (r.continental ? 0.97 : 0.83)) {
             const x = p.x + (rand(i + 900) - 0.5) * 47, z = p.y + (rand(i + 300) - 0.5) * 41;
             const y = r.altitude(x, z);
-            if (y < 3 || y > 14) continue;
+            if (y < 3 || y > 14 || r.quayside(x, z)) continue;
             const group = GloryNature.build(T, "brush", i * 7 + 1);
             group.position.set(x, y - 0.12, z);
             settle(group);
@@ -703,9 +1091,9 @@ window.GloryTerrain = (() => {
         for (const mesh of chunk.meshes) scene.add(mesh);
       }
       function bridge(parts, st, c, i, p, j) {
-        var _a, _b;
+        var _a2, _b2, _c;
         const k = B.neighbor(i, j, st.width, st.height);
-        if (!((_a = st.cells[k]) == null ? void 0 : _a.active)) return;
+        if (!((_a2 = st.cells[k]) == null ? void 0 : _a2.active)) return;
         const b = B.point(k, st.width), len = Math.hypot(b.x - p.x, b.y - p.y);
         const dx = (b.x - p.x) / len, dz = (b.y - p.y) / len;
         let lo = len / 2, hi = lo;
@@ -715,40 +1103,31 @@ window.GloryTerrain = (() => {
           hi = Math.max(hi, d);
         }
         const mid = (lo + hi) / 2, x = p.x + dx * mid, z = p.y + dz * mid;
+        for (const id of [i, k]) {
+          if ((_b2 = shores.get(id)) == null ? void 0 : _b2.rivers.some((b2) => !b2.native && Math.hypot(b2.x - x, b2.z - z) < 19)) return;
+        }
         const length = clamp(hi - lo + 13, 26, 43);
         const h = Math.max(5, r.altitude(x - length * dx / 2, z - length * dz / 2), r.altitude(x + length * dx / 2, z + length * dz / 2));
-        const style = (_b = [0, 1, 2].find((s2) => c["bridgeStyle" + s2] & 1 << j)) != null ? _b : 0;
+        const style = (_c = [0, 1, 2].find((s2) => c["bridgeStyle" + s2] & 1 << j)) != null ? _c : 0;
         const m = GloryDefenses.bridge(T, style, length);
         m.position.set(x, h, z);
         m.rotation.y = -Math.atan2(dz, dx);
         parts.push(m);
         bridges.push({ x, z, h, dx, dz, length });
       }
-      function parapet(i, p) {
-        const seed = rand(i * 1153 + 731) * Math.PI * 2;
-        let best = seed, least = Infinity;
-        for (let k = 0; k < 16; k++) {
-          const a = seed + k * 2.399963;
-          const u = Math.sin(a), v = Math.cos(a);
-          let cost = k * 0.08;
-          for (const [x, z] of [[-24, 11], [-14, 15], [0, 17], [14, 15], [24, 11], [0, -13], [-13, -9], [13, -9]]) {
-            const h = r.altitude(p.x + x * v + z * u, p.y - x * u + z * v);
-            cost += Math.max(0, 3.5 - h) * 4;
-          }
-          if (cost < least) {
-            least = cost;
-            best = a;
-          }
-          if (cost === 0) break;
+      function nearKeep(changes) {
+        for (const i of changes) {
+          const q = positions.get(i);
+          if (!q) continue;
+          for (const m of keeps.values()) if ((q.berth || m.userData.bastion || m.name === "coastal_fort") && Math.hypot(m.position.x - q.x, m.position.z - q.y) < 116) return true;
         }
-        return best % (2 * Math.PI);
+        return false;
       }
       function fieldworks(st, forts) {
-        for (const post of fieldDrill.posts.values()) discard(post.group);
-        const oldKeeps = new Map(keeps);
+        var _a2;
+        const oldPosts = new Map(fieldDrill.posts), oldKeeps = new Map(keeps);
         keeps.clear();
         fieldDrill.posts.clear();
-        bearings.clear();
         const parts = [];
         defenses.clear();
         bridges.length = 0;
@@ -757,8 +1136,29 @@ window.GloryTerrain = (() => {
           for (let j = 0; j < 3; j++) if (c.bridgeEdges & 1 << j) bridge(parts, st, c, i, p, j);
           const kind = (fort == null ? void 0 : fort.profile.split(".").at(-2)) || c.installationKind;
           if (!kind) continue;
-          const q = positions.get(i) || anchor(p);
-          const key = fort && [i, kind, fort.level, fort.owner, q.x, q.y].join("/");
+          const field = ["trench", "fence", "bunker"].includes(kind);
+          let q = positions.get(i) || anchor(p);
+          const prior = field && oldPosts.get(i);
+          if (prior && prior.kind === kind) {
+            oldPosts.delete(i);
+            fieldDrill.posts.set(i, prior);
+            defenses.set(i, kind);
+            continue;
+          }
+          if (field || fort && c.buildingKind) q = GloryDefenses.fitBank(r, p, q, kind, r.features.get(i));
+          if (q.fit === 0) continue;
+          const aim = fortAngle(kind, q, i, st);
+          const key = fort && [
+            i,
+            kind,
+            fort.level,
+            fort.owner,
+            q.x,
+            q.y,
+            q.fit,
+            aim,
+            summits.has(i) ? ground.attributes.position.version : 0
+          ].join("/");
           const existing = fort && oldKeeps.get(fort.id);
           if (existing && existing.userData.keepKey === key) {
             defenses.set(i, kind);
@@ -766,12 +1166,19 @@ window.GloryTerrain = (() => {
             oldKeeps.delete(fort.id);
             continue;
           }
-          const item = GloryDefenses.build(T, kind, i, (fort == null ? void 0 : fort.level) || 1, fort == null ? void 0 : fort.owner);
-          if (!fort) {
-            item.rotation.y = parapet(i, q);
-            bearings.set(i, item.rotation.y);
-          } else item.rotation.y = kind === "coastal_fort" ? seaward(q) : (rand(i * 34) - 0.5) * 0.52;
-          item.position.set(q.x, r.altitude(q.x, q.y) + 0.18, q.y);
+          const item = GloryDefenses.build(
+            T,
+            kind,
+            i,
+            (fort == null ? void 0 : fort.level) || 1,
+            fort == null ? void 0 : fort.owner,
+            { x: q.x, z: q.y, fit: q.fit, angle: aim, altitude: r.altitude, feature: r.features.get(i), terraced: summits.has(i) }
+          );
+          if (fort) {
+            item.rotation.y = aim;
+            item.scale.multiplyScalar(q.fit || 1);
+          }
+          item.position.set(q.x, r.altitude(q.x, q.y) + 0.18 + (((_a2 = item.userData.foundation) == null ? void 0 : _a2.rise) || 0), q.y);
           defenses.set(i, kind);
           if (fort) {
             const m = item.children[0], { position, color } = m.geometry.attributes;
@@ -782,7 +1189,7 @@ window.GloryTerrain = (() => {
             item.userData.keepKey = key;
             keeps.set(fort.id, item);
             scene.add(item);
-          } else if (["trench", "fence", "bunker"].includes(kind)) {
+          } else if (field) {
             const { scale } = batteries.ground(i, p, kind);
             GloryAtlas.finish(T, item.children[0].material, "stone");
             fieldDrill.place(item, i, r.altitude, scale);
@@ -792,6 +1199,8 @@ window.GloryTerrain = (() => {
             parts.push(item);
           }
         }
+        GloryCoastLinks(T, st, r, forts, keeps, positions, plots, parts, shores, districts.groups);
+        for (const post of oldPosts.values()) discard(post.group);
         for (const keep of oldKeeps.values()) discard(keep);
         if (works) discard(works);
         works = clusters(parts, "stone");
@@ -799,13 +1208,20 @@ window.GloryTerrain = (() => {
       }
       function routeHeight(x, z) {
         let h = r.altitude(x, z);
+        for (const b of r.spans) {
+          const u = x - b.x, v = z - b.z;
+          if (b.native || Math.abs(u) > 19 || Math.abs(v) > 19) continue;
+          const t = Math.abs(u * b.nz - v * b.nx), a = Math.abs(u * b.nx + v * b.nz);
+          if (t < 2.1 && a < b.width / 2 + 1) h = Math.max(h, b.deck + 0.25 - 0.21 * (a / (b.width / 2 + 1)) ** 2);
+          else if (t < 13 && a >= b.width / 2 && a < b.width / 2 + 5) h = Math.max(h, b.deck);
+        }
         for (const b of bridges) {
           const u = x - b.x, v = z - b.z;
           if (Math.abs(u * b.dz - v * b.dx) > 8) continue;
           const t = (u * b.dx + v * b.dz) * 2 / b.length;
           if (Math.abs(t) < 1) h = Math.max(h, b.h + 1.6 * (1 - t * t));
         }
-        return h;
+        return districts.height(x, z, h);
       }
       let seaCoverage;
       function paint(st, mode) {
@@ -823,9 +1239,9 @@ window.GloryTerrain = (() => {
           let c = site(i);
           if (c.sea) {
             const around = Array.from({ length: 6 }, (_, j) => site(B.neighbor(i, j, st.width, st.height)));
-            const shores = around.filter((n) => (n == null ? void 0 : n.active) && !n.sea && n.owner);
-            if (!shores.length) continue;
-            if (shores.some((n) => n.owner !== shores[0].owner)) {
+            const shores2 = around.filter((n) => (n == null ? void 0 : n.active) && !n.sea && n.owner);
+            if (!shores2.length) continue;
+            if (shores2.some((n) => n.owner !== shores2[0].owner)) {
               for (let j = 0; j < 6; j++) {
                 const n = around[j];
                 if (!(n == null ? void 0 : n.active) || n.sea || !n.owner) continue;
@@ -840,7 +1256,7 @@ window.GloryTerrain = (() => {
               }
               continue;
             }
-            c = shores[0];
+            c = shores2[0];
           }
           if (!c.owner) continue;
           polygon(tex, p);
@@ -886,7 +1302,7 @@ window.GloryTerrain = (() => {
             tex.fillRect(p.x - 53, p.y - 53, 106, 106);
           }
           if (positions.has(i) || r.features.has(i) && r.features.get(i) !== "mountain") {
-            const rad = c.buildingKind === "city" ? 36 : positions.has(i) ? 31 : 27;
+            const rad = urban(c.buildingKind) ? landmarks.has(i) ? 44 : 40 : positions.has(i) ? 31 : 27;
             const shade = tex.createRadialGradient(spot.x + 2, spot.y + 4, 3, spot.x + 2, spot.y + 4, rad);
             shade.addColorStop(0, "#171a12a8");
             shade.addColorStop(0.56, "#1b1b134e");
@@ -934,60 +1350,98 @@ window.GloryTerrain = (() => {
         tex.restore();
         surface.needsUpdate = true;
       }
-      function sync(st, mode, motions, facings, time, combat, deaths, selected, tour, skip, selectedAt) {
-        var _a, _b, _c, _d, _e, _f;
+      function sync(st, mode, motions, facings, time, combat, deaths, selected, tour, skip, selectedAt, visibleRect) {
+        var _a2, _b2, _c, _d, _e, _f, _g;
+        const entry = GloryCityEntry.frame(st);
+        if (entry && !tour && !skip) {
+          st = entry.world;
+          combat = entry.fire;
+          deaths = entry.falls;
+          selected = void 0;
+        }
         let dirty = false;
         if (priorState !== st || oldMode !== mode) {
           const forts = new Map(st.units.filter((u) => u.category === "fort").map((u) => [u.cell, u]));
-          const colors = [mode, mode === "supply" ? (_a = st.supplyCoverage) == null ? void 0 : _a.join(".") : ""], works2 = [];
+          const colors = [mode, mode === "supply" ? (_a2 = st.supplyCoverage) == null ? void 0 : _a2.join(".") : ""], works2 = [], lots = [];
           const newPalette = projection.sync(st, map, false);
           for (const { i } of r.active) {
             const c = projection.display(st.cells[i], i), fort = forts.get(i);
             if (c.installationKind || fort || c.bridgeEdges) works2.push([i, c.buildingKind, c.installationKind, fort == null ? void 0 : fort.id, fort == null ? void 0 : fort.profile, fort == null ? void 0 : fort.level, fort == null ? void 0 : fort.owner, c.bridgeEdges, c.bridgeStyle0, c.bridgeStyle1, c.bridgeStyle2]);
+            if (GloryDistricts.belongs(st.cells[i].buildingKind)) lots.push(i, st.cells[i].buildingKind);
             colors.push(c.owner, mode === "district" ? c.jurisdictionCenter : "");
           }
+          fitSummits(st, forts);
+          districts.prepare(st, lots.join(","));
           const palette = colors.join(","), defenseKey = JSON.stringify(works2);
+          const tiers = /* @__PURE__ */ new Set();
+          let tierOnly = !!priorState && defenseKey === worksKey;
           for (const chunk of chunks.values()) {
             const list = [];
             for (const { i } of chunk.entries) {
               const c = st.cells[i];
-              if (c.buildingKind) list.push([i, c.buildingKind, c.buildingLevel, c.name, c.buildingImage, c.buildingStyle]);
-              if (forts.has(i)) list.push([i, "fort"]);
+              if (c.buildingKind) list.push([i, c.buildingKind, c.buildingLevel, c.name, c.buildingImage, c.buildingStyle, (_b2 = districts.site(i)) == null ? void 0 : _b2.stamp]);
+              if (forts.has(i)) list.push([i, "fort", forts.get(i).profile]);
               if (c.installationKind && r.features.has(i)) list.push([i, "clearing"]);
             }
             const key = JSON.stringify(list);
             if (chunk.key === key) continue;
-            landscape(st, forts, chunk);
+            const shape = JSON.stringify(list.map((row) => {
+              if (row.length !== 7) return row;
+              const [i, kind, , name, , style, stamp2] = row;
+              return [i, kind, name, style, stamp2, urban(kind) ? cityStyle(st, i, st.cells[i]) : null];
+            }));
+            const sameLayout = !!priorState && shape === chunk.shape;
+            if (!sameLayout) tierOnly = false;
+            const changed = sameLayout ? chunk.entries.filter(({ i }) => {
+              var _a3, _b3;
+              return st.cells[i].buildingLevel !== ((_a3 = priorState.cells[i]) == null ? void 0 : _a3.buildingLevel) || st.cells[i].buildingImage !== ((_b3 = priorState.cells[i]) == null ? void 0 : _b3.buildingImage);
+            }) : [];
+            for (const { i } of changed) tiers.add(i);
+            if (changed.length && changed.every(({ i }) => st.cells[i].buildingKind === "farmland"))
+              landscape(st, forts, { entries: changed, meshes: [] });
+            else landscape(st, forts, chunk);
             chunk.key = key;
-            paletteKey = "";
+            chunk.shape = shape;
             dirty = true;
           }
-          if (defenseKey !== worksKey) {
+          if (dirty) {
+            districts.refresh(st);
+            GlorySeawall.refresh(T, st, r, shores, plots, positions, districts.groups, scene, combine, discard);
+          }
+          const local = tierOnly && tiers.size ? tiers : null;
+          if (dirty || defenseKey !== worksKey) districts.expand(st, shores, positions, forts, woods, local);
+          if (dirty && !local) paletteKey = "";
+          if (defenseKey !== worksKey || dirty && forts.size && (!local || nearKeep(local))) {
             fieldworks(st, forts);
             worksKey = defenseKey;
-            paletteKey = "";
             dirty = true;
+            if (!local) paletteKey = "";
           }
+          if (dirty) seaMotion.breakwaters(keeps, shores, plots);
+          if (barricades.sync(st, districts.groups, plots, positions)) dirty = true;
+          if (recruiting == null ? void 0 : recruiting.sync(st)) dirty = true;
+          if (buildingWork.sync(st)) dirty = true;
           if (!paletteKey) streams = GloryRivers.visible(r.channels, r, bridges, positions);
           if (newPalette || palette !== paletteKey) {
             paint(st, mode);
             paletteKey = palette;
             dirty = true;
           }
-          wildfire.sites(st);
+          wildfire.sites(st, barricades.embers);
           priorState = st;
           oldMode = mode;
         }
         if (upgrades.sync(time)) dirty = true;
         if (cityFlags.sync(st, time, skip, motions)) dirty = true;
-        if (garrison.sync(st, time, motions, combat, deaths, selected, tour, skip, training)) dirty = true;
+        if (garrison.sync(st, time, motions, combat, deaths, selected, tour, skip, training, visibleRect)) dirty = true;
         if (garrisonImpact.sync(time)) dirty = true;
+        woods.begin(time, selected);
         const afloat = /* @__PURE__ */ new Set();
         for (const u of st.units) {
           if (u.category === "fort" || u.layer === "air") continue;
           const motion = motions.get(u.id), moving = motion && B.pose(motion, st.width, time);
-          const cell = (_b = moving == null ? void 0 : moving.cell) != null ? _b : u.cell;
-          if (!((_c = st.cells[cell]) == null ? void 0 : _c.sea)) continue;
+          const cell = (_c = moving == null ? void 0 : moving.cell) != null ? _c : u.cell;
+          if (!((_d = st.cells[cell]) == null ? void 0 : _d.sea)) continue;
           const p = moving || B.point(cell, st.width);
           afloat.add(u.id);
           let ship = fleets.get(u.id);
@@ -1015,13 +1469,13 @@ window.GloryTerrain = (() => {
             dirty = true;
           }
           if ((deaths == null ? void 0 : deaths.has(u.id)) && priorYaw != null) continue;
-          const facing = motion ? p.facing : (_d = facings.get(u.id)) != null ? _d : u.facing === 0 ? -1 : 1;
-          let yaw = facing < 0 ? Math.PI + 0.39 : -0.39, x = p.x, z = p.y, scale = 1;
+          const facing = motion ? p.facing : (_e = facings.get(u.id)) != null ? _e : u.facing === 0 ? -1 : 1;
+          let yaw = facing < 0 ? Math.PI + 0.39 : -0.39, x = p.x, z = p.y, scale = woods.scaleUnit(u.id, "sea", motion);
           let sideSign = facing < 0 ? -1 : 1;
           if (sailing) {
-            const from = (_e = motion.departureYaw) != null ? _e : motion.departureYaw = priorYaw != null ? priorYaw : yaw;
+            const from = (_f = motion.departureYaw) != null ? _f : motion.departureYaw = priorYaw != null ? priorYaw : yaw;
             yaw = GloryBatteries.course(motion, st.width, time, from);
-            sideSign = (_f = motion.departureSide) != null ? _f : motion.departureSide = priorSide != null ? priorSide : sideSign;
+            sideSign = (_g = motion.departureSide) != null ? _g : motion.departureSide = priorSide != null ? priorSide : sideSign;
             ship.userData.sailed = true;
           } else if (ship.userData.sailed && !moored) {
             yaw = priorYaw;
@@ -1035,7 +1489,12 @@ window.GloryTerrain = (() => {
             const reverse = sailing || priorYaw != null && moored ? Math.cos(dock.angle - (sailing ? yaw : priorYaw)) < 0 : Math.cos(dock.angle) * facing < 0;
             const a = dock.angle + (reverse ? Math.PI : 0) - yaw;
             yaw += Math.atan2(Math.sin(a), Math.cos(a)) * k;
-            scale -= k * (1 - garrison.show(u.id)) * (1 - Math.min(0.81, 34 / ship.userData.waterline.length));
+            scale -= k * (1 - garrison.show(u.id)) * (scale - Math.min(0.81, 34 / ship.userData.waterline.length));
+          }
+          if (!motion) {
+            const pose = { scale };
+            garrison.alignPose(u.id, pose);
+            scale = pose.scale;
           }
           if (moored && priorSide) sideSign = priorSide;
           const mirror = sideSign * scale;
@@ -1057,27 +1516,39 @@ window.GloryTerrain = (() => {
         if (training.sync(st, time, motions, combat, deaths, tour || skip)) dirty = true;
         if (workDetail.sync(st, time, skip)) dirty = true;
         const garrisons = /* @__PURE__ */ new Map();
-        woods.begin(time, selected);
         const riding = cavalry.sync(st, motions, facings, time, combat, deaths, garrisons, training);
         const driving = armor.sync(st, motions, facings, time, combat, deaths, garrisons, training);
         if (fieldDrill.update(st, time, motions, infantry.models, r.altitude)) dirty = true;
         const marching = infantry.sync(st, motions, facings, time, combat, deaths, garrisons, fieldDrill.posts, training);
-        const firing = batteries.sync(st, motions, facings, time, combat, deaths, garrisons, training);
-        if (woods.sync(garrisons)) dirty = true;
+        if (powder.sync(time, combat, tour || skip)) dirty = true;
+        const firing = batteries.sync(st, motions, facings, time, combat, deaths, garrisons, training, tour || skip);
+        if (woods.sync(garrisons, garrison.lane)) dirty = true;
+        if (woods.hospitals(st, { plots, keeps, fleets, groups: districts.groups }, motions, combat, deaths, skip)) dirty = true;
         if (marchDust(st, motions, time, skip || tour)) dirty = true;
         const shooting = broadside.sync(time, combat, deaths, motions);
-        const dying = loss.sync(time, deaths, formations);
+        const dying = loss.sync(time, deaths, formations, tour || skip);
+        if (corps == null ? void 0 : corps.sync(st, motions, time, combat, deaths, selected, training)) dirty = true;
+        if (gateDetail.sync(st, tour || skip)) dirty = true;
+        if (streetSkirmish.sync(time, tour || skip)) dirty = true;
+        if (breach.sync(time)) dirty = true;
+        if (garrison.illuminate(motions, corps)) dirty = true;
         return dying || shooting || firing || riding || marching || driving || dirty;
       }
       let animatedSites = false;
       function animateSites(rect, time, near, allowMotion) {
-        var _a, _b, _c;
+        var _a2, _b2, _c;
         const animate = near && allowMotion;
         const visible = ({ x, z }) => x >= rect.left && x <= rect.left + rect.width && z >= rect.top && z <= rect.top + rect.height;
         const redraw = animatedSites;
         animatedSites = cityFlags.animate(rect, time, near);
         animatedSites = woods.animate(rect, time, animate) || woods.moving || animatedSites;
         if (!redraw && !animate) return animatedSites;
+        if (animate) {
+          for (const wheel of wheels) if (visible(wheel.position)) {
+            wheel.rotation.x = -time * 47e-5;
+            animatedSites = true;
+          }
+        }
         for (const [id, plot2] of plots) {
           if (!plot2.details) continue;
           const show = animate && visible(plot2.origin) && !plot2.weight && !upgrades.has(id);
@@ -1087,9 +1558,10 @@ window.GloryTerrain = (() => {
         if (animate) for (const model of cavalry.models.values()) {
           if (!model.userData.guard) continue;
           if (!visible(model.position)) continue;
-          (_b = (_a = model.children[1].userData).flutter) == null ? void 0 : _b.call(_a, time * 1e-3, 0);
+          (_b2 = (_a2 = model.children[1].userData).flutter) == null ? void 0 : _b2.call(_a2, time * 1e-3, 0);
           animatedSites = true;
         }
+        if (animate && (corps == null ? void 0 : corps.animate(visible, time))) animatedSites = true;
         if (animate) for (const model of batteries.models.values()) {
           const e = model.userData.escort;
           if (!(e == null ? void 0 : e.root.visible) || e.weight !== 1 || e.actors[0].walk) continue;
@@ -1101,14 +1573,21 @@ window.GloryTerrain = (() => {
           const d = model.userData;
           if (d.guard !== 1 || d.onGate || !((_c = d.colours) == null ? void 0 : _c.root.visible) || d.impact) continue;
           if (!visible(model.position)) continue;
-          d.colours.update({ time: time * 1e-3, cover: garrison.cover(id) });
+          const cover = garrison.cover(id);
+          if (!cover) infantry.patrol(d, time);
+          d.colours.update({ time: time * 1e-3, cover });
           animatedSites = true;
         }
         return animatedSites || redraw;
       }
       const animations = [
+        loss,
+        powder,
         wildfire,
         workDetail,
+        gateDetail,
+        streetSkirmish,
+        breach,
         fortWork,
         training,
         shipPick,
@@ -1123,9 +1602,15 @@ window.GloryTerrain = (() => {
         broadside
       ];
       function clearPresentation() {
+        batteries.clear();
+        powder.clear();
         training.clear();
         fortWork.clear();
         wildfire.clear();
+        loss.clear();
+        breach.clear();
+        barricades.open(null);
+        gateDetail.clear();
         garrison.clear();
         cityFlags.reset();
         garrisonImpact.clear();
@@ -1160,36 +1645,45 @@ window.GloryTerrain = (() => {
         }
       }
       let lastLight = "";
-      function illuminate(x, y, span) {
+      function illuminate(x, y, span, rect) {
         if (!wide) return false;
         const scale = Math.min(3.32 * sample, Math.max(0.66, Math.ceil(span / 256) * 256 / 1010));
         const ax = Math.round(x / 192) * 192, ay = Math.round(y / 192) * 192;
-        const key = [ax, ay, scale].join("/");
+        const distance = 1010 * scale, flat = Math.hypot(920, 317);
+        const east = rect.width / 2 + 96, south = rect.height / 2 + 96;
+        const spanX = (317 * east + 920 * south) / flat;
+        const spanY = (920 * east + 317 * south) / flat * 820 / Math.hypot(flat, 820) + 64;
+        const limit = (d) => Math.min(distance, Math.max(384, Math.ceil(d / 64) * 64));
+        const right = limit(spanX), top2 = limit(spanY);
+        const key = [ax, ay, scale, right, top2].join("/");
         if (lastLight === key) return false;
         lastLight = key;
         sun.position.set(ax - 920 * scale, 820 * scale, ay + 317 * scale);
         sun.target.position.set(ax, 0, ay);
-        const distance = 1010 * scale;
-        Object.assign(sun.shadow.camera, { left: -distance, right: distance, top: distance, bottom: -distance, far: 2750 * scale });
+        Object.assign(sun.shadow.camera, { left: -right, right, top: top2, bottom: -top2, far: 2750 * scale });
         sun.shadow.camera.updateProjectionMatrix();
         return true;
       }
       function working(cell, id) {
-        var _a;
-        return workDetail.has(cell) || ((_a = fortWork.pose(id)) == null ? void 0 : _a.kind) === "build";
+        var _a2;
+        return workDetail.has(cell) || ((_a2 = fortWork.pose(id)) == null ? void 0 : _a2.kind) === "build";
       }
       function release() {
+        batteries.clear();
         fortWork.clear();
+        buildingWork.clear();
         wildfire.dispose();
         workDetail.clear();
         seaMotion.dispose();
         training.clear();
         cityFlags.clear();
         upgrades.clear();
+        breach.clear();
+        gateDetail.clear();
         garrison.clear();
         garrisonImpact.clear();
         broadside.clear();
-        loss.sync(0, null, []);
+        loss.clear();
         sun.shadow.dispose();
         discard(scene);
         scene.clear();
@@ -1198,10 +1692,16 @@ window.GloryTerrain = (() => {
         scenario: s.scenario,
         scene,
         camera,
+        inkSurface,
+        shores,
         sync,
+        corps,
         clearPresentation,
+        get ensembles() {
+          return districts.groups;
+        },
         get moving() {
-          return animatedSites || animations.some((animation) => animation.moving);
+          return animatedSites || woods.moving || animations.some((animation) => animation.moving);
         },
         training,
         seaMotion,
@@ -1209,6 +1709,7 @@ window.GloryTerrain = (() => {
         fortWork,
         workDetail,
         working,
+        buildingSite: (i) => buildingWork.sites.has(i),
         get shipsMoving() {
           return shipPick.moving;
         },
@@ -1216,14 +1717,18 @@ window.GloryTerrain = (() => {
         get animatedSites() {
           return animatedSites;
         },
+        clipGround,
         renderTowns,
         garrison,
+        streetSkirmish,
+        breach,
+        barricades,
         cityFlags,
         garrisonImpact,
         plot: (i) => plots.get(i),
         court: (i) => {
-          var _a;
-          return (_a = plots.get(i)) == null ? void 0 : _a.yard;
+          var _a2;
+          return (_a2 = plots.get(i)) == null ? void 0 : _a2.yard;
         },
         illuminate,
         release,
@@ -1245,7 +1750,6 @@ window.GloryTerrain = (() => {
         fleets,
         landmarks,
         defenses,
-        bearings,
         bridges,
         routeHeight,
         projection

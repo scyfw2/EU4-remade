@@ -125,14 +125,14 @@ window.Glory3D=(()=>{
   // departure site and into the destination without snapping at cell edges.
   const formation=id=>board.batteries.models.get(id)??board.cavalry.models.get(id)??board.infantry.models.get(id)??board.armor.models.get(id);
   function combatPoint(u){
-    const model=formation(u.id)??board.fleets.get(u.id);
+    const model=formation(u.id)??board.fleets.get(u.id)??board.keeps.get(u.id);
     if(!model)return B.unitPoint(state,u);
     return {x:model.position.x,y:model.position.z};
   }
   function position(p,u){
     if(u?.layer==='air')return project(p);
     const sea=u&&state.cells[p.cell??u.cell]?.sea;
-    const gun=formation(u?.id);
+    const gun=u?.category==='fort'?board.keeps.get(u.id):formation(u?.id);
     if(gun){
       const {x,y:h,z}=gun.position;
       return project({...p,x,y:z,depth:(x*sn+z*cs)*rise+h*foreshorten},h);
@@ -175,6 +175,7 @@ window.Glory3D=(()=>{
     document.documentElement.classList.add('has-glory');
   }
   function release(){
+    playerOrders.skip();
     stopTurn();tour=null;ctl.clean=false;
     if(board){board.release();renderer?.renderLists.dispose();}
     board=null;areaState=null;cachedArea=null;previous='';drawn=false;
@@ -201,6 +202,7 @@ window.Glory3D=(()=>{
     wasOn=on;
   }
   function fallback(error){
+    playerOrders.skip();
     fault=error.message||String(error);
     console.error('Glory 3D:',error);visibility(false);
     notice('3D 画面不可用，已切回 2D。'+fault);requestRender();
@@ -213,15 +215,16 @@ window.Glory3D=(()=>{
     const key=[w,h,density,view.x,view.y,view.zoom,ctl.yaw,ctl.pitch].join(',');
     const unitsChanged=bareTowns!==(!!tour&&!tour.units);
     const picked=battlefield.pendingSelection?.unit??(battlefield.selection&&!battlefield.selection.groundOnly?battlefield.selected:null);
-    const changed=board.sync(state,tour?'scenery':mapViews.mode,motions,facings,time,combatMotions,deaths,
-      picked?.id,!!tour,aiRunning&&skipAi,picked?selectedAt:0);
+    const changed=board.sync(battlefield.state,tour?'scenery':mapViews.mode,motions,facings,time,combatMotions,deaths,
+      picked?.id,!!tour,aiRunning&&skipAi,picked?selectedAt:0,rect);
     const ambient=!stillWater.matches&&!conquestEditor?.simulating&&!(aiRunning&&skipAi);
     const animated=board.animateSites(rect,time,!!tour||view.zoom>=3.3,!stillWater.matches);
     const waves=board.seaMotion.update(rect,time,view.zoom,ambient,requestRender);
     const labor=board.fortWork.animate(rect,time,ambient&&view.zoom>=.67,requestRender);
     const fire=board.wildfire.update(rect,time,ambient);
-    if(key!==previous||changed||unitsChanged||animated||waves||labor||fire){
-      if(board.illuminate(view.x,view.y,.53*Math.hypot(w,h/foreshorten)/view.zoom+165)||changed||unitsChanged)
+    const ink=window.CorpsMove?.footprints(battlefield,board,!!tour);
+    if(key!==previous||changed||unitsChanged||animated||waves||labor||fire||ink){
+      if(board.illuminate(view.x,view.y,.53*Math.hypot(w,h/foreshorten)/view.zoom+165,rect)||changed||unitsChanged)
         renderer.shadowMap.needsUpdate=true;
       camera.left=-w/2/view.zoom;camera.right=-camera.left;camera.top=h/2/view.zoom;camera.bottom=-camera.top;
       const {W,H}=bounds();
@@ -232,8 +235,10 @@ window.Glory3D=(()=>{
       camera.lookAt(view.x,4,view.y);camera.updateProjectionMatrix();
       if(layer.width!==Math.round(w*density)||layer.height!==Math.round(h*density))
         renderer.setSize(Math.round(w*density),Math.round(h*density),false);
+      board.clipGround(rect,rise/foreshorten);
       bareTowns=!!tour&&!tour.units;
       if(bareTowns)board.renderTowns(renderer);
+      else if(board.corps)board.corps.render(renderer,camera);
       else renderer.render(scene,camera);
       previous=key;
     }
@@ -265,7 +270,8 @@ window.Glory3D=(()=>{
     // Let the native sprite library advance the objective and moving-unit rings.
     if(!ctl.clean)b.objectives();
     if(!b.pendingSelection&&b.selection){
-      for(const [list,fill,edge] of [[b.selection.range,'#78e9c453','#d5ffe4'],[b.selection.targets,'#f5382b5a','#ff8969']]){
+      const moves=b.corpsMarch?window.CorpsMove.bands(b.corpsMarch):[[b.selection.range,'#78e9c453','#d5ffe4']];
+      for(const [list,fill,edge] of [...moves,[b.selection.targets,'#f5382b5a','#ff8969']]){
         for(const i of list||[]){
           if(i===b.selection.cell||!state.cells[i]?.active)continue;
           const p=point(i);d.save();d.translate(p.x,p.y);d.scale(.91,.91);
@@ -279,8 +285,11 @@ window.Glory3D=(()=>{
   function around(d,p,size){
     d.translate(p.x,p.y);d.scale(size,size);d.translate(-p.x,-p.y);
   }
-  function marker(d,p,u){
+  function marker(d,p,u,badge=false){
     const compact=u&&!motions.has(u.id)?board.garrison.compact(u.id):0;
+    // Keep the work platform visible below the garrison. Move just the
+    // lower badge, leaving morale, the officer and the flag in place.
+    if(badge&&compact&&board.buildingSite(u.cell))d.translate(-12*compact,-2*compact);
     around(d,p,clamp(foreshorten+.035,.64,.86)*(1-.26*compact));
   }
   function figure(d,p,u){
@@ -314,7 +323,7 @@ window.Glory3D=(()=>{
       // A friendly rank in front of its own flag needs no second pennant.
       const local=state.cells[u.cell],roof=local.owner===u.owner&&board.cityFlags.has(u.cell);
       const center=roof&&B.point(u.cell,state.width);
-      if(!roof||motions.has(u.id)||gun&&Math.hypot(gun.position.x-center.x,gun.position.z-center.y)>42)
+      if(!board.corps?.has(u.id)&&(!roof||motions.has(u.id)||gun&&Math.hypot(gun.position.x-center.x,gun.position.z-center.y)>42))
         b.flag(WatchFoot.flagCode(faction),anchor,B.flagAnimated(u,state),faction.flagImage);
       d.restore();
     }
@@ -352,7 +361,7 @@ window.Glory3D=(()=>{
       const actor=deployed&&position(p,u);
       const ahead=actor?clamp((actor.y-pt.y)/9,0,1)*deployed:0;
       const shift=ahead?clamp((pt.x-actor.x)/13,-1,1)*18*ahead:0;
-      const x=pt.x+shift,y=pt.y+(u?21:17);
+      const x=pt.x+shift,y=pt.y+(board.buildingSite(cell)?28:u?21:17);
       const opacity=(1-ahead*(1-Math.abs(shift)/18))*labelWeight(u?.id,cell);
       const size=clamp(13/zoom,8,16);
       d.font='bold '+size+'px Georgia, "Times New Roman", serif';
@@ -366,6 +375,7 @@ window.Glory3D=(()=>{
     const d=b.draw;
     drawField(viewport.w,viewport.h,viewport.dpr,b.time,d,b.visibleRect);
     if(tour)return;
+    window.CorpsFog?.draw(d,b.state);
     onGrid(d,()=>groundMarks(b));
     b.supplyRoute();
     b.units();if(!ctl.clean){b.unitMarkers();titles(b);}
@@ -442,7 +452,7 @@ window.Glory3D=(()=>{
       const pending=pendingSelection?.state===state&&!aiControl.mode?pendingSelection:null;
       const rect=extent(w,h);
       battlefield.glory=api;
-      battlefield.frame({draw:d,state,map:manifest.maps[state.map],visibleRect:rect,zoom:view.zoom,detailScale:1.02,
+      battlefield.frame({draw:d,state:playerOrders.view(state),map:manifest.maps[state.map],visibleRect:rect,zoom:view.zoom,detailScale:1.02,
         showGrid:showGrid||editing(),selection:editing()&&conquestEditor.cell!=null?{cell:conquestEditor.cell}:pending?null:selection,pendingSelection:pending,selected,selectedAt,motions,facings,arrivals,
         arrivalSpeed:Math.sqrt(settings.speed),recruitSpeed:B.recruitSpeed(settings.speed,aiRunning),deaths,combatMotions,
         tutorialCell:!aiControl.mode&&tutorial?.wait?.name==='wait area'?Number(tutorial.wait.id):null,aiOverlay:aiControl.overlay()},time);
@@ -455,13 +465,65 @@ window.Glory3D=(()=>{
     finally{ctx=previousContext;battlefield.glory=null;}
   }
   const workNames={city:'城镇',industry:'工厂',stable:'马场',farmland:'农田',port:'港口'};
+  // Keep the live map mounted while the isolated viewer owns the screen.
+  function openDrills(source='drills.html'){
+    if(document.getElementById('drill-viewer'))return;
+    const viewer=document.createElement('dialog');
+    viewer.id='drill-viewer';viewer.setAttribute('aria-label','演练观摩');
+    const title=document.title,address=location.href,focused=document.activeElement,visible=appVisible;
+    const frame=document.createElement('iframe');
+    frame.title='演练观摩';frame.src=new URL(source,location.href).href;
+    // A bookmark or reload should open only the drill, even on the demo server.
+    function showAddress(url){
+      const flagView=new URL(url).pathname.endsWith('/flags.html');
+      viewer.classList.toggle('flags',flagView);
+      document.title=frame.title=flagView?'换旗演示 · 演练观摩':'演练观摩 · 平衡版 3D';
+      viewer.setAttribute('aria-label',frame.title);
+      popout.href=url;
+      if(location.href!==url)history.replaceState(history.state,'',url);
+    }
+    const actions=document.createElement('div');
+    const back=document.createElement('button'),popout=document.createElement('a');
+    back.type='button';back.title='退出演练观摩 · Esc';
+    back.setAttribute('aria-label',tour?'返回近景':'返回菜单');
+    back.onclick=()=>viewer.close();
+    popout.target='_blank';popout.rel='noopener';
+    popout.setAttribute('aria-label','独立打开');popout.title='在新标签页打开当前演练';
+    frame.onload=()=>{
+      if(!viewer.open)return;
+      const preview=frame.contentWindow;
+      const sync=()=>{if(viewer.open&&preview.location.origin===location.origin)showAddress(preview.location.href);};
+      preview.addEventListener('drillchange',sync);sync();
+      preview.addEventListener('flagdrill',e=>{
+        if(!tour)return;
+        const cell=tour.cells[tour.index],site=e.detail;
+        if(site.special?site.special===board.landmarks.get(cell):site.cell===cell&&site.level===state.cells[cell].buildingLevel){
+          site.url=GloryFlagLink.link(state,board,cell);
+        }
+      });
+      preview.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();viewer.close();}
+      });
+      preview.focus();
+    };
+    actions.append(back,popout);viewer.append(frame,actions);
+    viewer.onkeydown=e=>e.stopPropagation();
+    viewer.onclose=()=>{
+      viewer.remove();document.title=title;
+      history.replaceState(history.state,'',address);
+      if(visible)window.ew4SetAppVisible(true);
+      focused?.focus({preventScroll:true});
+    };
+    document.body.appendChild(viewer);
+    viewer.showModal();showAddress(frame.src);
+    if(visible)window.ew4SetAppVisible(false);
+  }
   function training(){
     const cell=tour.cells[tour.index],c=state.cells[cell],capital=board.landmarks.get(cell);
     const q=new URLSearchParams();
     if(c.buildingKind==='farmland'||c.buildingKind==='port'){
       q.set('site',c.buildingKind);q.set('level',Math.min(3,1+Number(c.buildingLevel||1)));
-      window.open('garrison.html?'+q+'#upgrade','_blank','noopener');
-      return;
+      return openDrills('drills.html?'+q+'#upgrade');
     }
     const garrison=state.units.find(u=>u.cell===cell&&!u.constructionTurns&&u.layer!=='air');
     if(garrison?.category==='artillery')q.set('branch','gun');
@@ -469,10 +531,12 @@ window.Glory3D=(()=>{
     if(capital)q.set('site',capital.slice(8,-4));
     else{
       const nations={fra:'fr',gbr:'gb',pru:'pu',rus:'ru',spa:'es',koi:'it',aus:'au',ned:'common',tur:'tk',hre:'au',pie:'it',nap:'it',swe:'pu',den:'gb',por:'es',pol:'pu',mar:'tk',alg:'tk',tun:'tk'};
+      const region=board.plot(cell)?.region;
+      if(region)q.set('region',region);
       q.set('kind',c.buildingKind);q.set('level',c.buildingLevel);q.set('cell',cell);
       q.set('name',c.name||'');q.set('home',nations[c.owner?.split('.').at(-1)]||'fr');
     }
-    window.open('garrison.html?'+q+'#garrison','_blank','noopener');
+    openDrills('drills.html?'+q+'#garrison');
   }
   function refresh(){
     if(!panel)return;
@@ -488,7 +552,7 @@ window.Glory3D=(()=>{
     panel.querySelector('[data-g=flags]').hidden=!tour||!board.cityFlags.has(tour.cells[tour.index]);
     if(tour){
       const c=state.cells[tour.cells[tour.index]],title=c.name||workNames[c.buildingKind];
-      drill.title=c.buildingKind==='farmland'||c.buildingKind==='port'?'在新标签页查看建筑升级演练':'在新标签页查看据点驻防与交战演练';
+      drill.title=c.buildingKind==='farmland'||c.buildingKind==='port'?'观摩建筑升级':'观摩据点驻防与城防交战';
       city.dataset.text=names[title.toUpperCase()]||GloryAsia.find(title)?.zh||title;
       city.setAttribute('aria-label',city.dataset.text);
       city.title=title;
@@ -504,12 +568,24 @@ window.Glory3D=(()=>{
     const mode=panel.querySelector('[data-g="mode"]');
     mode.dataset.text=enabled()?'2D':'3D';
     mode.title=enabled()?'切换为原版平面视图':'切换为立体沙盘';
-    panel.querySelector('[data-g="tilt"]').dataset.text=ctl.pitch===0?'俯视':(90-ctl.pitch)+'°';
+    showElevation();
     panel.querySelector('.g-north').style.transform='rotate('+ctl.yaw+'deg)';
     mode.setAttribute('aria-label',mode.title);
+    window.CorpsHex?.orient(active()?ctl.yaw:0);
     requestRender();
   }
-  const rotates=k=>k==='left'||k==='right';
+  // The camera stores tilt away from the vertical, the HUD reads degrees
+  // above the horizon. Keep a finite ground projection even at street level.
+  const vertical=k=>k==='up'||k==='down';
+  const rotates=k=>k==='left'||k==='right'||vertical(k);
+  const bearing=k=>vertical(k)?ctl.pitch:ctl.yaw;
+  const direction=k=>k==='left'||k==='up'?-1:1;
+  const limitPitch=angle=>clamp(angle,0,80);
+  function showElevation(){
+    const badge=panel.querySelector('[data-g=tilt]');
+    const text=Math.round(90-ctl.pitch)+'°';
+    if(badge.dataset.text!==text)badge.dataset.text=text;
+  }
   let turn=null;
   function stopTurn(){
     if(!turn)return;
@@ -517,32 +593,41 @@ window.Glory3D=(()=>{
     turn.button?.classList.remove('turning');
     turn=null;
   }
-  function turnTo(angle){
+  function turnTo(key,angle){
+    if(vertical(key)){
+      const next=limitPitch(angle);
+      if(ctl.pitch===next)return;
+      ctl.pitch=next;axes();showElevation();requestRender();
+      return;
+    }
     ctl.yaw=((angle%360)+360)%360;axes();
+    window.CorpsHex?.orient(ctl.yaw);
     panel.querySelector('.g-north').style.transform='rotate('+ctl.yaw+'deg)';
     requestRender();
   }
   const canTurn=()=>active()&&!panel.hidden&&!$('play').hidden&&$('pause').hidden&&$('settings').hidden&&$('detail-modal').hidden;
   function tapTurn(key,remain=0){
-    const from=ctl.yaw,angle=(key==='left'?-15:15)+remain;
+    const from=bearing(key),step=direction(key)*(vertical(key)?5:15)+remain;
+    const angle=vertical(key)?limitPitch(from+step)-from:step;
+    if(!angle)return;
     if(!canTurn())return;
-    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return turnTo(from+angle);
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches)return turnTo(key,from+angle);
     const start=performance.now(),duration=215;
     turn={key,remain:angle};
     function tick(time){
       if(!canTurn())return stopTurn();
       const t=clamp((time-start)/duration,0,1),travel=angle*t*t*(3-2*t);
       turn.remain=angle-travel;
-      turnTo(from+travel);
+      turnTo(key,from+travel);
       if(t<1)turn.frame=requestAnimationFrame(tick);
       else stopTurn();
     }
     turn.frame=requestAnimationFrame(tick);
   }
   function beginTurn(key,button,id){
-    const remain=turn?.remain??0;
+    const remain=turn&&vertical(turn.key)===vertical(key)?turn.remain:0;
     stopTurn();
-    const start=performance.now()+175,dir=key==='left'?-1:1;
+    const start=performance.now()+175,dir=direction(key);
     turn={key,button,id,last:start,remain,moved:false};
     button.classList.add('turning');
     function tick(time){
@@ -550,8 +635,9 @@ window.Glory3D=(()=>{
       if(time>turn.last){
         const elapsed=Math.min(95,time-turn.last);
         turn.last=time;turn.moved=true;
-        const speed=.067*clamp((time-start)/125,.22,1);
-        turnTo(ctl.yaw+dir*speed*elapsed);
+        const speed=(vertical(key)?.041:.067)*clamp((time-start)/125,.22,1);
+        turnTo(key,bearing(key)+dir*speed*elapsed);
+        if(vertical(key)&&ctl.pitch===(dir<0?0:80))return stopTurn();
       }
       turn.frame=requestAnimationFrame(tick);
     }
@@ -566,7 +652,8 @@ window.Glory3D=(()=>{
   function visitCity(step){
     tour.index=(tour.index+step+tour.cells.length)%tour.cells.length;
     const p=board.positions.get(tour.cells[tour.index]);
-    const zoom=step?view.zoom:tour.units?Math.min(innerWidth/68,innerHeight/59,18):
+    const london=board.landmarks.get(tour.cells[tour.index])==='capital_gb.png';
+    const zoom=step?view.zoom:london?Math.min(innerWidth/103,innerHeight/78,14):tour.units?Math.min(innerWidth/68,innerHeight/59,18):
         Math.min(innerWidth/85,innerHeight/68,14);
     view.x=p.x;view.y=p.y;cityPivot(-1);
     focus(view.x,view.y,zoom);refresh();
@@ -575,12 +662,14 @@ window.Glory3D=(()=>{
     stopTurn();
     if(!isGlory()||fault)return;
     if(tour&&k==='flags'){
-      return GloryFlagLink.open(state,board,tour.cells[tour.index]);
+      const link=GloryFlagLink.link(state,board,tour.cells[tour.index]);
+      if(link)openDrills(link);
+      return;
     }
     if(tour&&k==='training')return training();
     if(k==='paris'||k==='cities'){
       if(tour)return leaveTour();
-      if(!active()||!board||aiRunning||busy||state.dialogue)return;
+      if(!active()||!board||aiRunning||busy||state.dialogue||playerOrders.size)return;
       // Stay in the same family when browsing. P still jumps to the capital tour.
       const pick=k==='cities'?(editing()?conquestEditor.cell:selection?.cell??selected?.cell):null;
       const kind=state.cells[pick]?.buildingKind;
@@ -599,8 +688,11 @@ window.Glory3D=(()=>{
       const occupied=(!!yard||kind==='port'||kind==='farmland')&&state.units.some(u=>u.cell===pick&&!u.constructionTurns&&
         (formation(u.id)||board.fleets.has(u.id)));
       tour={...view,yaw:ctl.yaw,pitch:ctl.pitch,revision:state.revision,cells,index:Math.max(0,index),units:occupied};
-      ctl.pitch=occupied?25:54;
-      ctl.yaw=occupied&&yard?(yard.horse.angle*180/Math.PI+347)%360:351;
+      // The Westminster garrison is on the bridge. Look across the
+      // Thames instead of sighting along the ranks behind the towers.
+      const london=board.landmarks.get(tour.cells[tour.index])==='capital_gb.png';
+      ctl.pitch=london?43:occupied?25:54;
+      ctl.yaw=occupied&&yard&&!london?(yard.horse.angle*180/Math.PI+347)%360:351;
       axes();return visitCity(0);
     }
     if(tour&&(k==='prev'||k==='next'))return visitCity(k==='prev'?-1:1);
@@ -609,10 +701,11 @@ window.Glory3D=(()=>{
       leaveTour();
     }
     if(k==='mode'){
+      playerOrders.skip();
       if(editing())ctl.editor=!ctl.editor;
       else ctl.enabled=!ctl.enabled;
       visibility(active());clampView();
-    }else if(rotates(k))ctl.yaw=(ctl.yaw+(k==='left'?345:15))%360;
+    }else if(rotates(k))return turnTo(k,bearing(k)+direction(k)*(vertical(k)?5:15));
     else if(k==='tilt')ctl.pitch=({0:43,43:54,54:25,25:0})[ctl.pitch]??43;
     else if(k==='navy'){
       const index=fleet();if(index<0)return;
@@ -631,12 +724,14 @@ window.Glory3D=(()=>{
     panel.innerHTML='<button data-g="left" title="向左旋转 · 长按连续旋转 · Q" aria-label="向左旋转">↶</button>'+
       '<button data-g="reset" title="回到初始视角 · R" aria-label="回到初始视角"><svg class="g-north" width="26" height="26" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" stroke="currentColor" fill="none"/><path d="M15 3 10 19 15 16 20 19Z" fill="#f0d498"/><path d="M15 27 11 18 15 20 19 18Z" fill="#b46549"/></svg></button>'+
       '<button data-g="right" title="向右旋转 · 长按连续旋转 · E" aria-label="向右旋转">↷</button>'+
-      '<button data-g="tilt" title="调整俯角 · T" aria-label="调整俯角"></button>'+
+      '<button data-g="up" title="升高视角 · 长按连续调节 · W" aria-label="升高视角">▲</button>'+
+      '<button data-g="tilt" title="切换预设俯角 · T" aria-label="切换预设俯角"></button>'+
+      '<button data-g="down" title="降低视角 · 长按连续调节 · S" aria-label="降低视角">▼</button>'+
       '<button data-g="prev" hidden title="上一个据点" aria-label="上一个据点">‹</button>'+
       '<span class="g-city" aria-live="polite" hidden></span>'+
       '<button data-g="next" hidden title="下一个据点" aria-label="下一个据点">›</button>'+
-      '<button data-g="flags" hidden title="在新标签页回放据点换旗">换旗</button>'+
-      '<button data-g="training" hidden title="在新标签页查看据点驻防与交战演练">演练</button>'+
+      '<button data-g="flags" hidden title="观摩当前据点的换旗过程">换旗演示</button>'+
+      '<button data-g="training" hidden title="打开演练观摩">演练观摩</button>'+
       '<button data-g="paris" title="查看所选据点 · P 浏览名城">近景</button>'+
       '<button data-g="navy" title="定位所选舰艇、己方舰队或港口">舰队</button>'+
       '<button data-g="overview" title="缩放至全图 · F">全图</button>'+
@@ -681,7 +776,7 @@ window.Glory3D=(()=>{
       if(tour&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
         e.preventDefault();command(e.key==='ArrowLeft'?'prev':'next');return;
       }
-      const key=({q:'left',e:'right',p:'paris',r:'reset',t:'tilt',f:'overview',h:'detail',v:'mode'})[e.key.toLowerCase()];
+      const key=({q:'left',e:'right',w:'up',s:'down',p:'paris',r:'reset',t:'tilt',f:'overview',h:'detail',v:'mode'})[e.key.toLowerCase()];
       if(key&&(active()||key==='mode')){
         e.preventDefault();
         if(!rotates(key))command(key);
@@ -722,6 +817,10 @@ window.Glory3D=(()=>{
   }
   function ready(){
     makePanel();
+    const drills=document.createElement('button');
+    drills.id='drills-open';drills.className='native-command blue';
+    drills.textContent='演练观摩';drills.onclick=()=>openDrills();
+    $('main-menu').appendChild(drills);
     if(!demo)return;
     function entry(id,text,target){
       const button=document.createElement('button');button.id=id;button.textContent=text;
@@ -741,7 +840,7 @@ window.Glory3D=(()=>{
     const tilt=(m.y-4)*rise/foreshorten;
     return {x:m.x-sn*tilt,y:m.z-cs*tilt,rot:-yaw*180/Math.PI};
   }
-  function salvo(id,q){
+  function salvo(id,q,charge,assault,guardCover){
     if(!active())return;
     // Each vehicle owns one original burst, including both cars in a pair.
     const column=board?.armor.models.get(id);
@@ -754,7 +853,9 @@ window.Glory3D=(()=>{
     const ranks=board?.infantry.models.get(id);
     if(ranks){
       const emit=i=>{
+        if(assault)i=assault.cover[i];
         const m=GloryInfantry.muzzle(ranks,i);
+        if(m===null)return false;
         if(!m)return;
         return muzzlePoint(m,ranks.rotation.y+(ranks.userData.squad.actors[i].facing||0));
       };
@@ -764,13 +865,13 @@ window.Glory3D=(()=>{
     const squad=board?.cavalry.models.get(id);
     if(squad?.name==='guards_cavalry'){
       const emit=i=>{
-        const horse=squad.children[i],rider=horse?.userData.rider;
+        const horse=squad.children[guardCover?.index??charge?.marksmen?.[i]??i],rider=horse?.userData.rider;
         if(!rider?.userData.muzzle)return;
         const m=rider.localToWorld(rider.userData.muzzle.clone());
-        return muzzlePoint(m,squad.rotation.y+horse.rotation.y);
+        return muzzlePoint(m,guardCover?-Math.atan2(q.y-m.z,q.x-m.x):squad.rotation.y+horse.rotation.y+(charge?.marksmen?.length ? .05:0));
       };
-      // The last pair shares the final report. Reserves keep arms raised.
-      emit.soldiers=squad.userData.slots.length;
+      // Stationary volleys keep the stock shared final report.
+      emit.soldiers=charge?.marksmen?.length??squad.userData.slots.length;
       return emit;
     }
     const gun=board?.batteries.models.get(id);

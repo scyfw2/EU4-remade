@@ -595,6 +595,7 @@ async function showMain(immediate = false) {
   diplomacyUi.reset();
   if (sessionTransition) return;
   sessionTransition = true;
+  playerOrders.skip();
   cancelBattlePreload();
   const wasBusy = busy && !aiRunning;
   try {
@@ -1271,8 +1272,239 @@ function battleLibraries(next, center) {
     return p ? (effects == null ? void 0 : effects.profileLibraries(p)) || [p.library] : [];
   }).filter(Boolean))];
 }
-async function installState(next, center = false, move = null, measurement = null) {
-  var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w;
+const playerOrders = /* @__PURE__ */ (() => {
+  const active = /* @__PURE__ */ new Set(), supported = /* @__PURE__ */ new Set(["move", "attack", "train", "upgrade", "installation", "building", "recruit"]);
+  const limits = { orders: 3, battles: 2 };
+  const battles = () => [...active].filter((job) => job.combat && !job.settled).length;
+  const reloads = /* @__PURE__ */ new WeakSet(), waiting = /* @__PURE__ */ new Set();
+  let cached;
+  function release() {
+    cached = null;
+    for (const wake of waiting) wake();
+    waiting.clear();
+    requestRender();
+  }
+  function view2(current) {
+    if (!active.size || !current) return current;
+    if ((cached == null ? void 0 : cached.source) === current && cached.units === current.units) return cached.display;
+    const actors = /* @__PURE__ */ new Map();
+    for (const j of active) if (j.combat)
+      for (const u of j.actors) actors.set(u.id, u);
+    if (!actors.size) return current;
+    const units = current.units.map((u) => {
+      const original = actors.get(u.id);
+      actors.delete(u.id);
+      return original || u;
+    });
+    units.push(...actors.values());
+    const display = { ...current, units };
+    cached = { source: current, units: current.units, display };
+    return display;
+  }
+  function locked(id, cell) {
+    for (const j of active) if (j.ids.has(id) || j.cells.has(cell)) return true;
+    return false;
+  }
+  function blocked(op, extra) {
+    var _a2;
+    if (!active.size || !supported.has(op)) return false;
+    const id = (_a2 = extra.unit) != null ? _a2 : selected == null ? void 0 : selected.id;
+    return locked(id, extra.cell) || locked(extra.target, null);
+  }
+  function plan(before, next, order, entries) {
+    var _a2, _b, _c;
+    if (!order || !supported.has(order.op) || !before || !Glory3D.active() || !Glory3D.scene || aiRunning || skipAi || sessionTransition || (conquestEditor == null ? void 0 : conquestEditor.active) || tutorial || (entries == null ? void 0 : entries.length) || next.phase !== "Active" || next.activeFaction !== next.playerFaction || next.activeFaction !== before.activeFaction || next.round !== before.round || next.dialogue || next.story || next.scenarioPopup || next.orderReaction || next.revision <= before.revision || next.suppliedUnit || battleDialogues.length) return;
+    const combat = next.combat, moves = next.movements || [], recruited = next.recruited || [];
+    if (combat) {
+      if (order.op !== "attack" || moves.length || ((_a2 = combat.movements) == null ? void 0 : _a2.length) || ((_b = next.notices) == null ? void 0 : _b.some((n) => {
+        var _a3, _b2, _c2, _d;
+        return n.kind === "battle.kill_dialogue" || n.kind === "battle.kill_context" && ((_d = (_c2 = (_b2 = catalog.commanderDialogues) == null ? void 0 : _b2[(_a3 = before.units.find((u) => u.id === n.subject)) == null ? void 0 : _a3.commanderDefinitionId]) == null ? void 0 : _c2.killRules) == null ? void 0 : _d.length);
+      }))) return;
+    } else if (order.op === "attack") return;
+    if (order.op === "move" && (!moves.length || moves.some((m) => m.instant || m.path.length < 2))) return;
+    if (moves.length && order.op !== "move") return;
+    const ids = /* @__PURE__ */ new Set(), cells = /* @__PURE__ */ new Set(), gone = /* @__PURE__ */ new Set(), actors = [];
+    if (order.unit != null) ids.add(order.unit);
+    if (order.cell != null) cells.add(order.cell);
+    if (combat) {
+      for (const id of [combat.attacker, combat.defender, combat.splashTarget]) if (id != null) ids.add(id);
+    }
+    for (const move of moves) {
+      ids.add(move.unit);
+      for (const i of move.path) cells.add(i);
+    }
+    for (const id of recruited) ids.add(id);
+    for (const n of next.notices || []) {
+      if (n.kind === "unit.trained" || n.kind === "installation.built" || n.kind === "building.constructed") ids.add(n.subject);
+      if (n.kind === "building.upgraded") cells.add(Number(n.subject));
+    }
+    const alive = new Set(next.units.map((u) => u.id));
+    for (const u of before.units) {
+      if (ids.has(u.id)) {
+        cells.add(u.cell);
+        if (combat) actors.push(u);
+      }
+      if (!alive.has(u.id)) {
+        if (combat && ids.has(u.id)) gone.add(u.id);
+        else if ((_c = next.notices) == null ? void 0 : _c.some((n) => n.kind === "unit.destroyed" && n.subject === u.id)) return;
+      }
+    }
+    for (const u of next.units) if (ids.has(u.id)) cells.add(u.cell);
+    if (combat && (!actors.some((u) => u.id === combat.attacker) || !actors.some((u) => u.id === combat.defender))) return;
+    if (!ids.size && !cells.size) return;
+    const timers = /* @__PURE__ */ new Set();
+    const j = {
+      ids,
+      cells,
+      gone,
+      actors,
+      combat,
+      moves,
+      recruited,
+      sleep(ms) {
+        if (j.cancelled) return Promise.resolve();
+        return new Promise((resolve) => {
+          const finish = () => {
+            clearTimeout(timer);
+            timers.delete(finish);
+            resolve();
+          };
+          const timer = setTimeout(finish, Math.max(0, ms));
+          timers.add(finish);
+        });
+      },
+      cancel() {
+        j.cancelled = true;
+        for (const finish of timers) finish();
+      }
+    };
+    return j;
+  }
+  function intersects(a, b) {
+    for (const id of a.ids) if (b.ids.has(id)) return true;
+    for (const i of a.cells) if (b.cells.has(i)) return true;
+    return false;
+  }
+  async function wait(job) {
+    while (active.size && (!job || active.size >= limits.orders || job.combat && battles() >= limits.battles || [...active].some((other) => intersects(other, job))))
+      await new Promise((wake) => waiting.add(wake));
+  }
+  async function fight(j, before, measurement) {
+    var _a2;
+    try {
+      await playCombat(j.combat, j.gone, measurement, j, before);
+    } finally {
+      if (!j.cancelled) (_a2 = Glory3D.scene) == null ? void 0 : _a2.garrison.finish(j.combat);
+    }
+    if (j.cancelled) return;
+    for (const u of j.actors) {
+      const clip = combatMotions.get(u.id);
+      if (clip) reloads.add(clip);
+    }
+    if (!j.gone.size) return;
+    for (const id of j.gone) {
+      const c = j.combat, source = id === c.attacker ? c.defender : c.attacker;
+      beginDeath(id, j.actors.find((u) => u.id === source), void 0, before);
+    }
+    j.settled = true;
+    j.ids = j.gone;
+    function retainCasualties() {
+      j.actors = j.actors.filter((u) => j.gone.has(u.id));
+      j.cells = new Set(j.actors.map((u) => u.cell));
+      release();
+    }
+    retainCasualties();
+    await Promise.all(j.actors.map(async (u) => {
+      const d = deaths.get(u.id), left = d.started + d.duration - performance.now();
+      if (left > 0) await j.sleep(left);
+      if (j.cancelled) return;
+      if (deaths.get(u.id) === d) deaths.delete(u.id);
+      j.gone.delete(u.id);
+      if (j.gone.size) retainCasualties();
+    }));
+  }
+  async function until(j, pending, bound) {
+    const deadline = performance.now() + bound;
+    while (!j.cancelled && !document.hidden && appVisible && performance.now() < deadline && pending()) {
+      requestRender();
+      await j.sleep(32);
+    }
+  }
+  async function animate(j, before, next, measurement, construction) {
+    if (j.combat) return fight(j, before, measurement);
+    const board = Glory3D.scene;
+    let travel = 0;
+    const paths = j.moves.map((m) => motions.get(m.unit)).filter(Boolean);
+    const arrival = j.recruited.some((id) => arrivals.has(id)) ? Ew4Battlefield.recruitDuration(Ew4Battlefield.recruitSpeed(settings.speed, false)) : 0;
+    for (const m of paths) travel = Math.max(travel, (m.path.length - 1) * m.stepMs);
+    const duration = Math.max(travel, arrival, construction);
+    if (duration > 0) await j.sleep(duration);
+    if (j.cancelled) return;
+    if (paths.length) await until(j, () => paths.some((m) => m.pending || m.frameTime == null || m.frameTime - m.started < (m.path.length - 1) * m.stepMs), travel + 1700);
+    if (!board || j.cancelled) return;
+    await until(j, () => {
+      for (const id of j.ids) if (board.training.has(id)) return true;
+      for (const cell of j.cells) if (board.upgrades.has(cell)) return true;
+      return false;
+    }, 9700);
+  }
+  function start2(j, before, next, measurement, construction, keepUnit, keepCell, move) {
+    const stamp = selectionRequest;
+    active.add(j);
+    cached = null;
+    for (const id of j.ids) if (reloads.has(combatMotions.get(id))) combatMotions.delete(id);
+    animate(j, before, next, measurement, construction).catch((error) => {
+      console.error("3D animation", error);
+    }).finally(() => {
+      var _a2;
+      if (j.cancelled) return;
+      for (const m of j.moves) motions.delete(m.unit);
+      for (const id of j.recruited) arrivals.delete(id);
+      for (const id of j.gone) deaths.delete(id);
+      active.delete(j);
+      if (move == null ? void 0 : move.measurement) movementDiagnostics.mark(move.measurement, "arrived");
+      release();
+      if (busy || sessionTransition || state !== next || stamp !== selectionRequest || pendingSelection || selection || !$("pause").hidden || !$("detail-modal").hidden || $("play").hidden) return;
+      const unit = keepUnit && next.units.find((u) => u.id === keepUnit);
+      const cell = (_a2 = unit == null ? void 0 : unit.cell) != null ? _a2 : keepUnit ? null : keepCell;
+      if (cell != null && !locked(unit == null ? void 0 : unit.id, cell)) selectCell(cell, true, false, unit == null ? void 0 : unit.id).catch(() => {
+      });
+    });
+    requestRender();
+  }
+  function skip() {
+    let pending = active.size > 0;
+    for (const [id, clip] of combatMotions) if (reloads.has(clip)) {
+      combatMotions.delete(id);
+      pending = true;
+    }
+    if (!pending) return;
+    for (const j of active) {
+      j.cancel();
+      for (const id of j.ids) {
+        motions.delete(id);
+        combatMotions.delete(id);
+        deaths.delete(id);
+        arrivals.delete(id);
+      }
+    }
+    active.clear();
+    const board = Glory3D.scene;
+    board == null ? void 0 : board.clearPresentation();
+    board == null ? void 0 : board.upgrades.clear();
+    board == null ? void 0 : board.fieldDrill.clear();
+    effects == null ? void 0 : effects.clear();
+    damageNumbers == null ? void 0 : damageNumbers.clear();
+    release();
+  }
+  return { view: view2, locked, blocked, plan, wait, start: start2, skip, get size() {
+    return active.size;
+  }, get battles() {
+    return battles();
+  } };
+})();
+async function installState(next, center = false, move = null, measurement = null, parallelMarch = false, order = null, outside = false) {
+  var _a2, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z;
   if (center) storyPlayer.reset();
   if (center) diplomacyUi.reset();
   skillTargeting.close();
@@ -1298,38 +1530,54 @@ async function installState(next, center = false, move = null, measurement = nul
     unitNavigation.reset();
   }
   const keepUnit = center ? null : selected == null ? void 0 : selected.id, keepCell = center ? null : selection == null ? void 0 : selection.cell;
-  const simpleMove = move && !center && next.phase === "Active" && next.activeFaction === state.activeFaction && !next.combat && !next.dialogue && !next.story && !next.scenarioPopup && !next.orderReaction && !next.suppliedUnit && !((_b = next.recruited) == null ? void 0 : _b.length) && ((_c = next.movements) == null ? void 0 : _c.length) === 1 && next.movements[0].unit === move.unit && !next.movements[0].instant && next.movements[0].path.length > 1 && ((_d = next.notices) == null ? void 0 : _d.every((notice2) => notice2.kind === "unit.moved" || notice2.kind === "cell.owner_changed"));
+  if (!center && order && (move || ((_b = next.movements) == null ? void 0 : _b.length) || ((_d = (_c = next.combat) == null ? void 0 : _c.movements) == null ? void 0 : _d.length))) {
+    selectionRequest++;
+    pendingSelection = selection = selected = void 0;
+    $("selection").hidden = true;
+    resetSelectionActions();
+    refreshSelectionControls();
+    requestRender();
+  }
+  if (next.dialogue && !next.story && !next.scenarioPopup) prepareDialogue(next);
+  const simpleMove = move && !center && next.phase === "Active" && next.activeFaction === state.activeFaction && !next.combat && !next.dialogue && !next.story && !next.scenarioPopup && !next.orderReaction && !next.suppliedUnit && !((_e = next.recruited) == null ? void 0 : _e.length) && ((_f = next.movements) == null ? void 0 : _f.length) === 1 && next.movements[0].unit === move.unit && !next.movements[0].instant && next.movements[0].path.length > 1 && ((_g = next.notices) == null ? void 0 : _g.every((notice2) => notice2.kind === "unit.moved" || notice2.kind === "cell.owner_changed"));
   if (simpleMove) {
     const profile = visualProfile(next.units.find((u) => u.id === move.unit), next);
     const missing = (profile ? (effects == null ? void 0 : effects.profileLibraries(profile)) || [profile.library] : []).filter((name) => name && !libraries.has(name));
     if (missing.length) await Promise.all(missing.map(loadLibrary));
-  } else {
+  } else if (!outside) {
     const used = battleLibraries(next, center);
     await performanceLog.stage("libraries", () => Promise.all([...used, "choose", "maptext", "anim_fire", "anim_upgrade", "anim_smoke"].map(loadLibrary)));
   }
   if (center) await performanceLog.stage("map-fonts", () => prepareMapFonts(next));
   if (measurement) movementDiagnostics.mark(measurement, "presentationAssetsReady");
-  if (center || fastSkipping()) (_e = Glory3D.scene) == null ? void 0 : _e.fieldDrill.clear();
+  if (center || fastSkipping()) (_h = Glory3D.scene) == null ? void 0 : _h.fieldDrill.clear();
   if (!center) focusAiAction(next);
-  if (!center && next.combat && !(aiRunning && skipAi)) {
+  const streetEntries = !center && !parallelMarch && !fastSkipping() && Glory3D.active() && Glory3D.scene && GloryCityEntry.find(previous, next);
+  let job = !center && playerOrders.plan(previous, next, order, streetEntries);
+  if (playerOrders.size) {
+    await playerOrders.wait(job);
+    if (!Glory3D.active() || !Glory3D.scene) job = null;
+  }
+  const presentedEntry = !!(streetEntries == null ? void 0 : streetEntries.length) && await GloryCityEntry.play(previous, next, streetEntries);
+  if (!outside && !job && !center && next.combat && !(aiRunning && skipAi)) {
     selection = void 0;
     $("selection").hidden = true;
-    const moves = ((_f = next.combat.movements) == null ? void 0 : _f.length) ? next.combat.movements : next.movements || [];
+    const moves = ((_i = next.combat.movements) == null ? void 0 : _i.length) ? next.combat.movements : next.movements || [];
     if (moves.length) {
       state = { ...state, units: state.units.map((u) => {
         const move2 = moves.find((m) => m.unit === u.id);
         return move2 ? { ...u, cell: move2.path.at(-1) } : u;
       }) };
-      await playMovements(moves);
+      if (!presentedEntry) await playMovements(moves);
       playOccupationSound(next, moves);
     }
     try {
       await playCombat(next.combat, new Set(state.units.filter((u) => !nextUnitIds.has(u.id)).map((u) => u.id)), measurement);
     } finally {
-      (_g = Glory3D.scene) == null ? void 0 : _g.garrison.finish();
+      (_j = Glory3D.scene) == null ? void 0 : _j.garrison.finish(next.combat);
     }
   }
-  if (!center && !(aiRunning && skipAi)) {
+  if (!outside && !job && !center && !(aiRunning && skipAi)) {
     const destroyed = (next.notices || []).filter((n) => n.kind === "unit.destroyed").map((n) => n.subject);
     const destroyedIds = new Set(destroyed);
     const victims = state.units.filter((u) => !nextUnitIds.has(u.id) && (next.combat || destroyedIds.has(u.id)));
@@ -1345,7 +1593,7 @@ async function installState(next, center = false, move = null, measurement = nul
       })));
     }
   }
-  deaths.clear();
+  if (!job) deaths.clear();
   if (!center && !(aiRunning && skipAi) && state && next.revision > state.revision) {
     const units = [...next.units, ...state.units], handled = /* @__PURE__ */ new Set();
     for (const notice2 of next.notices || []) {
@@ -1362,7 +1610,7 @@ async function installState(next, center = false, move = null, measurement = nul
         const source = units.find((u) => u.id === notice2.subject), victim = state.units.find((u) => u.id === notice2.target);
         const speaker2 = source && !next.units.some((u) => u.id === source.id) ? { ...source, health: 0 } : source;
         if (!(speaker2 == null ? void 0 : speaker2.commanderImage) || !victim) continue;
-        const rule = (_j = (_i = (_h = catalog.commanderDialogues) == null ? void 0 : _h[speaker2.commanderDefinitionId]) == null ? void 0 : _i.killRules) == null ? void 0 : _j.find((rule2) => killDialogueMatches(rule2, next, speaker2, victim) && rule2.chance > 0 && (rule2.chance === 100 || Math.random() * 100 < rule2.chance));
+        const rule = (_m = (_l = (_k = catalog.commanderDialogues) == null ? void 0 : _k[speaker2.commanderDefinitionId]) == null ? void 0 : _l.killRules) == null ? void 0 : _m.find((rule2) => killDialogueMatches(rule2, next, speaker2, victim) && rule2.chance > 0 && (rule2.chance === 100 || Math.random() * 100 < rule2.chance));
         if (rule) {
           queueBattleDialogue(speaker2, rule.lines[rule.selection === "first" ? 0 : Math.floor(Math.random() * rule.lines.length)]);
           handled.add(notice2.target);
@@ -1372,15 +1620,15 @@ async function installState(next, center = false, move = null, measurement = nul
       if (notice2.kind !== "battle.kill_dialogue" || handled.has(notice2.target)) continue;
       const speaker = units.find((u) => u.commanderId === notice2.subject && u.commanderImage);
       if (!speaker) continue;
-      const dedicated = (_l = (_k = catalog.commanderDialogues) == null ? void 0 : _k[speaker.commanderDefinitionId]) == null ? void 0 : _l.kill;
+      const dedicated = (_o = (_n = catalog.commanderDialogues) == null ? void 0 : _n[speaker.commanderDefinitionId]) == null ? void 0 : _o.kill;
       const choices = (dedicated == null ? void 0 : dedicated.length) ? dedicated : Object.entries(manifest.strings).filter(([key, text]) => /^desc_destroy enemy [1-6]$/.test(key) && text).map(([, text]) => text);
       if (!choices.length) continue;
       queueBattleDialogue(speaker, choices[Math.floor(Math.random() * choices.length)]);
     }
   }
   if (center || fastSkipping() || !Glory3D.active()) {
-    (_m = Glory3D.scene) == null ? void 0 : _m.clearPresentation();
-    (_n = Glory3D.scene) == null ? void 0 : _n.upgrades.clear();
+    (_p = Glory3D.scene) == null ? void 0 : _p.clearPresentation();
+    (_q = Glory3D.scene) == null ? void 0 : _q.upgrades.clear();
   } else if (Glory3D.scene) {
     const board = Glory3D.scene, speed = Math.sqrt(settings.speed);
     board.upgrades.queue(previous, next, speed, aiRunning);
@@ -1413,19 +1661,21 @@ async function installState(next, center = false, move = null, measurement = nul
   else clampView();
   if (center) {
     const map = manifest.maps[state.map];
-    const files = [...map.tiles.map((t) => t.file), "images/map_pt@2x.png", (_o = manifest.mapDrawing) == null ? void 0 : _o.borderTexture, "images/tiles.png", "images/tiles_hd.png", "images/buildings.png", "images/buildings_hd.png"].filter(Boolean);
+    const files = [...map.tiles.map((t) => t.file), "images/map_pt@2x.png", (_r = manifest.mapDrawing) == null ? void 0 : _r.borderTexture, "images/tiles.png", "images/tiles_hd.png", "images/buildings.png", "images/buildings_hd.png"].filter(Boolean);
     if (Glory3D.isGlory()) await Glory3D.colours(state);
     await performanceLog.stage("images", () => Promise.all(files.map(loadImage)));
     await performanceLog.stage("templates", () => battlefield.prewarm(state, map));
   }
   if (!simpleMove) refreshHud();
-  motions.clear();
-  arrivals.clear();
+  if (!job) {
+    if (!parallelMarch) motions.clear();
+    arrivals.clear();
+  }
   const navigationSource = next.navigationPending ? state : null;
-  const now = performance.now(), stepMs = movementStepMs(((_q = (_p = next.combat) == null ? void 0 : _p.movements) == null ? void 0 : _q.length) ? next.combat.movements : next.movements), recruitSpeed = Ew4Battlefield.recruitSpeed(settings.speed, aiRunning);
-  if (!center && !fastSkipping()) {
-    const moves = skipAi && ((_s = (_r = next.combat) == null ? void 0 : _r.movements) == null ? void 0 : _s.length) ? next.combat.movements : next.movements || [];
-    if (!next.combat || skipAi) {
+  const now = performance.now(), stepMs = movementStepMs(((_t = (_s = next.combat) == null ? void 0 : _s.movements) == null ? void 0 : _t.length) ? next.combat.movements : next.movements), recruitSpeed = Ew4Battlefield.recruitSpeed(settings.speed, aiRunning);
+  if (!outside && !center && !fastSkipping()) {
+    const moves = skipAi && ((_v = (_u = next.combat) == null ? void 0 : _u.movements) == null ? void 0 : _v.length) ? next.combat.movements : next.movements || [];
+    if (!presentedEntry && (!next.combat || skipAi)) {
       for (const move2 of moves) if (!move2.instant && move2.path.length > 1) {
         combatMotions.delete(move2.unit);
         motions.set(move2.unit, { path: move2.path, started: now, stepMs, pending: true });
@@ -1437,12 +1687,12 @@ async function installState(next, center = false, move = null, measurement = nul
     if ((move == null ? void 0 : move.measurement) && motions.has(move.unit)) {
       const record = move.measurement;
       record.steps = motions.get(move.unit).path.length - 1;
-      record.occupation = !!((_t = next.notices) == null ? void 0 : _t.some((notice2) => notice2.kind === "cell.owner_changed"));
+      record.occupation = !!((_w = next.notices) == null ? void 0 : _w.some((notice2) => notice2.kind === "cell.owner_changed"));
       movementDiagnostics.mark(record, "motionQueued");
     }
     if (!skipAi) for (const id of next.recruited || []) {
       const unit = state.units.find((u) => u.id === id);
-      if (!unit || unit.category === "fort" || !((_u = next.notices) == null ? void 0 : _u.some((n) => n.kind === "unit.recruited" && n.subject === id))) continue;
+      if (!unit || unit.category === "fort" || !((_x = next.notices) == null ? void 0 : _x.some((n) => n.kind === "unit.recruited" && n.subject === id))) continue;
       arrivals.set(id, now);
       const p = point(unit.cell);
       effects == null ? void 0 : effects.sound("sfx_draft.wav");
@@ -1450,7 +1700,7 @@ async function installState(next, center = false, move = null, measurement = nul
     }
     const duration = Math.max(...[...motions.values()].map((m) => (m.path.length - 1) * stepMs), arrivals.size ? Ew4Battlefield.recruitDuration(recruitSpeed) : 0);
     updateAiCamera(now);
-    if (duration) {
+    if (duration && !parallelMarch && !job) {
       const settled = presentationDelay(duration);
       const unit = keepUnit && state.units.find((u) => u.id === keepUnit);
       const restoring = unit && moves.some((move2) => move2.unit === keepUnit) && state.activeFaction === state.playerFaction && !state.dialogue && !state.story;
@@ -1459,10 +1709,17 @@ async function installState(next, center = false, move = null, measurement = nul
     }
     if (!next.combat && !skipAi) playOccupationSound(next, moves);
   }
-  motions.clear();
-  arrivals.clear();
+  if (!job) {
+    if (!parallelMarch) motions.clear();
+    arrivals.clear();
+  }
   if (!center && !fastSkipping() && Glory3D.active()) {
-    const construction = (_v = Glory3D.scene) == null ? void 0 : _v.fieldDrill.construct(previous, next, Math.sqrt(settings.speed));
+    const construction = ((_y = Glory3D.scene) == null ? void 0 : _y.fieldDrill.construct(previous, next, Math.sqrt(settings.speed))) || 0;
+    if (job) {
+      playerOrders.start(job, previous, next, measurement, construction, keepUnit, keepCell, move);
+      if (navigationSource) scheduleMovementNavigation(navigationSource);
+      return;
+    }
     if (construction) {
       requestRender();
       await presentationDelay(construction);
@@ -1472,7 +1729,7 @@ async function installState(next, center = false, move = null, measurement = nul
   requestRender();
   if (!center && !selection && state.activeFaction === state.playerFaction && !state.dialogue) {
     const unit = state.units.find((u) => u.id === keepUnit);
-    const cell = (_w = unit == null ? void 0 : unit.cell) != null ? _w : keepUnit ? null : keepCell;
+    const cell = (_z = unit == null ? void 0 : unit.cell) != null ? _z : keepUnit ? null : keepCell;
     if (cell != null) await selectCell(cell, true);
   }
   if (dialoguePresentationTask) await dialoguePresentationTask;
@@ -1543,6 +1800,84 @@ function movementStepMs(moves) {
   const step = Glory3D.active() ? Glory3D.travelTime(moves) : 255;
   return step / Math.sqrt(settings.speed);
 }
+"use strict";
+const GloryAi = /* @__PURE__ */ (() => {
+  function observed(next) {
+    var _a2;
+    if (!state.corps || !next.corps) return next;
+    const seen = new Set(state.units.map((u) => u.id));
+    for (const u of next.units) seen.add(u.id);
+    let combat = next.combat;
+    if (combat && ![combat.attacker, combat.defender, combat.splashTarget].some((id) => seen.has(id))) combat = null;
+    const movements = (next.movements || []).filter((m) => seen.has(m.unit));
+    if ((_a2 = combat == null ? void 0 : combat.movements) == null ? void 0 : _a2.length) combat = { ...combat, movements: combat.movements.filter((m) => seen.has(m.unit)) };
+    return { ...next, combat, movements };
+  }
+  function independent(m) {
+    if (m.instant || m.path.length < 2 || motions.has(m.unit) || motions.size >= 3) return false;
+    if (!state.units.some((u) => u.id === m.unit && u.cell === m.path[0])) return false;
+    for (const prior of motions.values()) {
+      for (const cell of prior.path) {
+        if (m.path.includes(cell)) return false;
+        if (settings.followAi) {
+          const a = point(cell);
+          for (const i of m.path) {
+            const b = point(i);
+            if ((Math.hypot(a.x - b.x, a.y - b.y) + 52) * view.zoom > Math.min(viewport.w, viewport.h) * 0.42) return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+  async function drain() {
+    if (!motions.size) return;
+    await presentationDelay(0);
+    motions.clear();
+    requestRender();
+  }
+  function outsideView(next, plain) {
+    var _a2, _b, _c, _d;
+    const c = next.combat;
+    if (!plain && !c || settings.followAi || !Glory3D.rendered || !Glory3D.active() || fastSkipping() || state.activeFaction === state.playerFaction || !viewport.w || !viewport.h || pointers.size || next.phase !== "Active" || next.round !== state.round || next.activeFaction !== state.activeFaction || next.scenario !== state.scenario || next.map !== state.map || next.story || next.dialogue || next.scenarioPopup || next.orderReaction || battleDialogues.length || next.suppliedUnit || ((_a2 = next.recruited) == null ? void 0 : _a2.length) || ((_b = next.notices) == null ? void 0 : _b.some((n) => n.kind === "battle.kill_dialogue" || n.kind === "battle.kill_context" || n.kind === "battle.medal_dropped"))) return false;
+    const moves = ((_c = c == null ? void 0 : c.movements) == null ? void 0 : _c.length) ? c.movements : next.movements || [];
+    if (!moves.length && !c || moves.length && GloryCityEntry.find(state, next, moves).length) return false;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    function add(cell) {
+      var _a3;
+      if (!Number.isInteger(cell) || !((_a3 = state.cells[cell]) == null ? void 0 : _a3.active)) return false;
+      const p = Glory3D.screen(point(cell));
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+      return true;
+    }
+    if (c) for (const id of [c.attacker, c.defender, c.splashTarget]) {
+      if (id == null) continue;
+      const u = state.units.find((v2) => v2.id === id), v = next.units.find((v2) => v2.id === id);
+      if (!add(u == null ? void 0 : u.cell) || v && !add(v.cell)) return false;
+    }
+    for (const m of moves) if (!((_d = m.path) == null ? void 0 : _d.length) || !m.path.every(add)) return false;
+    const margin = 112 * view.zoom + 60;
+    return minX !== Infinity && (maxX < -margin || minX > viewport.w + margin || maxY < -margin || minY > viewport.h + margin);
+  }
+  async function step(snapshot) {
+    var _a2, _b;
+    for (const [id, m] of motions)
+      if (!m.pending && m.frameTime - m.started >= (m.path.length - 1) * m.stepMs) motions.delete(id);
+    const next = observed(snapshot), moves = next.movements || [];
+    const plain = Glory3D.active() && !fastSkipping() && next.phase === "Active" && next.round === state.round && next.activeFaction === state.activeFaction && next.scenario === state.scenario && next.map === state.map && !next.combat && !next.story && !next.dialogue && !next.scenarioPopup && !next.orderReaction && !next.suppliedUnit && !((_a2 = next.recruited) == null ? void 0 : _a2.length) && !battleDialogues.length && ((_b = next.notices) == null ? void 0 : _b.every((n) => ["unit.moved", "ai.unit_held", "ai.strategy_goal"].includes(n.kind)));
+    const quiet = plain && !moves.length;
+    const parallel = plain && moves.length === 1 && !GloryCityEntry.find(state, next, moves).length && independent(moves[0]) && next.units.some((u) => u.id === moves[0].unit && u.cell === moves[0].path.at(-1));
+    const continuing = (quiet || parallel) && [...motions.keys()].every((id) => next.units.some((u) => u.id === id && u.cell === motions.get(id).path.at(-1)));
+    if (!continuing) await drain();
+    const outside = outsideView(next, plain);
+    await installState(next, false, null, null, continuing, null, outside);
+    return !quiet && !outside;
+  }
+  return { step, drain };
+})();
 function clearAiPresentation() {
   var _a2, _b;
   (_a2 = Glory3D.scene) == null ? void 0 : _a2.clearPresentation();
@@ -1577,6 +1912,14 @@ function focusAiAction(next) {
 function updateAiCamera(time) {
   var _a2;
   if (!followingAi()) return;
+  const entry = GloryCityEntry.frame(state);
+  if ((entry == null ? void 0 : entry.focus) && Glory3D.active() && Glory3D.scene) {
+    const q = Glory3D.combatPoint(entry.focus);
+    view.x = q.x;
+    view.y = q.y;
+    clampView();
+    return;
+  }
   const motion = motions.get(aiFocus.unit), unit = state.units.find((u) => u.id === aiFocus.unit);
   const p = motion ? Ew4Battlefield.pose(motion, state.width, time) : point((_a2 = unit == null ? void 0 : unit.cell) != null ? _a2 : aiFocus.cell);
   view.x = p.x;
@@ -1613,10 +1956,10 @@ function presentationDelay(duration) {
     };
   });
 }
-function beginDeath(id, source, profile) {
+function beginDeath(id, source, profile, snapshot = state) {
   if (deaths.has(id)) return;
   const speed = Math.sqrt(settings.speed), started = performance.now();
-  deaths.set(id, Glory3D.active() ? GloryLoss.begin(state, id, source, profile, speed, started) : { started, duration: 500 / speed });
+  deaths.set(id, Glory3D.active() ? GloryLoss.begin(snapshot, id, source, profile, speed, started) : { started, duration: 500 / speed });
 }
 function playMovementSound(move) {
   var _a2;
@@ -1640,19 +1983,23 @@ async function playMovements(moves) {
   await presentationDelay(Math.max(0, ...moves.filter((m) => !m.instant).map((m) => (m.path.length - 1) * stepMs)));
   motions.clear();
 }
-async function playCombat(combat, destroyed = /* @__PURE__ */ new Set(), measurement = null) {
-  var _a2, _b;
+async function playCombat(combat, destroyed = /* @__PURE__ */ new Set(), measurement = null, job = null, snapshot = state) {
+  var _a2, _b, _c, _d;
+  const delayFor = job ? job.sleep : presentationDelay;
   selection = void 0;
   $("selection").hidden = true;
   requestRender();
   const pairs = [[combat.attacker, combat.defender, combat.damage, combat.critical, combat.attackLayer]];
-  if (combat.counterattack) pairs.push([combat.defender, combat.attacker, combat.counterDamage, combat.counterCritical, combat.counterLayer]);
+  const burstUnit = Glory3D.active() && Glory3D.scene && destroyed.has(combat.defender) && snapshot.units.find((u) => u.id === combat.attacker);
+  const directBurst = !!burstUnit && GloryArmor.isCar(burstUnit) && !snapshot.cells[burstUnit.cell].sea;
+  if (directBurst) combatMotions.delete(combat.defender);
+  if (combat.counterattack && !directBurst) pairs.push([combat.defender, combat.attacker, combat.counterDamage, combat.counterCritical, combat.counterLayer]);
   if (aiRunning && skipAi) return;
   const speed = Math.sqrt(settings.speed), plans = [];
   for (const [id, targetId, damage, critical, layer] of pairs) {
-    const unit = state.units.find((u) => u.id === id), target = state.units.find((u) => u.id === targetId);
+    const unit = snapshot.units.find((u) => u.id === id), target = snapshot.units.find((u) => u.id === targetId);
     if (!unit || !target) continue;
-    const base = visualProfile(unit), parts = effects.parts(base, state.cells[unit.cell].sea);
+    const base = visualProfile(unit), parts = effects.parts(base, snapshot.cells[unit.cell].sea);
     const part = parts.find((p) => p.partLayer === layer) || parts.find((p) => p.partLayer == null);
     if (!part) continue;
     const profile = effects.attackProfile(part, layer), lib = libraries.get(profile == null ? void 0 : profile.library);
@@ -1665,85 +2012,126 @@ async function playCombat(combat, destroyed = /* @__PURE__ */ new Set(), measure
   const scene3D = Glory3D.active() && Glory3D.scene;
   if (scene3D && !fastSkipping()) {
     const attack = plans.find((p) => p.id === combat.attacker);
-    const wait = scene3D.garrison.begin(state, combat, performance.now(), speed, attack == null ? void 0 : attack.profile);
+    const wait = scene3D.garrison.begin(snapshot, combat, performance.now(), speed, attack == null ? void 0 : attack.profile, directBurst);
     if (wait > 0) {
       requestRender();
-      await presentationDelay(wait + 24);
+      await delayFor(wait + 24);
     }
+    if (job == null ? void 0 : job.cancelled) return;
     if (fastSkipping()) {
       scene3D.garrison.clear();
       return;
     }
-    if (scene3D.garrison.pending) scene3D.sync(state, mapViews.mode, motions, facings, performance.now(), combatMotions, deaths, void 0, false, false);
+    if (scene3D.garrison.pending) {
+      const pick = (_a2 = pendingSelection == null ? void 0 : pendingSelection.unit) != null ? _a2 : selection && !selection.groundOnly ? selected : null;
+      scene3D.sync(playerOrders.view(state), mapViews.mode, motions, facings, performance.now(), combatMotions, deaths, pick == null ? void 0 : pick.id, false, false, pick ? selectedAt : 0);
+    }
   }
   if (scene3D) for (const plan of plans) {
+    GloryVolley.dress(plan, scene3D.infantry.models, effects.data.timelines, speed);
     plan.origin = Glory3D.combatPoint(plan.unit);
     plan.aim = Glory3D.combatPoint(plan.target);
   }
-  const guards = scene3D ? scene3D.fieldDrill.incoming(state, combat) : [];
+  const guards = scene3D && !directBurst ? scene3D.fieldDrill.incoming(snapshot, combat) : [];
   const alert = scene3D && (scene3D.garrison.takingCover || plans.some((p) => scene3D.armor.models.has(p.id)));
   const windup = guards.length ? 630 : alert ? 460 : 0;
-  const wheel = scene3D ? scene3D.broadside.prepare(plans, state, effects.data.timelines) : 0;
+  const wheel = scene3D ? Math.max(scene3D.broadside.prepare(plans, snapshot, effects.data.timelines), scene3D.fortWork.prepare(plans)) : 0;
   const firstShot = Math.max(windup / speed, wheel / speed, ...plans.map((p) => p.firstShot));
   for (const plan of plans) plan.delay = firstShot - plan.firstShot;
-  const charge = Glory3D.active() && GloryCavalry.plan(plans, combat, (_a2 = Glory3D.scene) == null ? void 0 : _a2.cavalry, speed, state, destroyed);
+  const charge = Glory3D.active() && GloryCavalry.plan(plans, combat, (_b = Glory3D.scene) == null ? void 0 : _b.cavalry, speed, snapshot, destroyed);
   if (scene3D && !charge) GlorySkirmish.schedule(plans, combat, scene3D.infantry.models, speed);
+  const assault = scene3D && !charge && GloryAssault.schedule(plans, combat, scene3D.infantry.models, speed, snapshot, destroyed);
+  if (assault) for (const p of plans) {
+    if (p.targetId !== combat.attacker) continue;
+    p.aim = assault.contact;
+    if (p.fortFire) Object.assign(p.fortFire.target, { x: p.aim.x, z: p.aim.y, y: scene3D.altitude(p.aim.x, p.aim.y) + 3.5 });
+  }
+  if (scene3D) GloryVolley.schedule(plans, scene3D.infantry.models, effects.data.timelines);
   const impactAt = Math.max(0, ...plans.map((p) => p.delay + p.hitAt));
+  if (scene3D) {
+    GloryShot.prepare(plans, snapshot, speed, impactAt);
+    for (const p of plans) if (((_c = p.gunfire) == null ? void 0 : _c.kind) === "canister") {
+      p.gunfire.origin = (_d = p.origin) != null ? _d : unitPoint(p.unit);
+      p.gunfire.canisterHit = p.damage > 0 && !destroyed.has(p.targetId);
+      if (p.gunfire.canisterHit) p.gunfire.end = Math.max(p.gunfire.end || 0, impactAt + 1600 / speed);
+    }
+  }
   const started = performance.now();
-  if (scene3D) scene3D.garrison.brace(started, speed, firstShot, impactAt);
+  if (scene3D) scene3D.garrison.brace(started, speed, firstShot, impactAt, combat);
   if (guards.length) scene3D.fieldDrill.defend(guards, started, speed, impactAt, plans, charge);
+  if (charge == null ? void 0 : charge.flank) {
+    const flank = charge.flank;
+    delayFor(flank.fire * 1e3 / speed).then(() => {
+      var _a3, _b2;
+      if (!fastSkipping() && ((_b2 = (_a3 = combatMotions.get(combat.attacker)) == null ? void 0 : _a3.charge) == null ? void 0 : _b2.flank) === flank)
+        effects == null ? void 0 : effects.sound("sfx_fire.wav");
+    });
+  }
   await Promise.all(plans.map(async (plan) => {
-    var _a3, _b2, _c, _d, _e, _f, _g;
+    var _a3, _b2, _c2, _d2, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q, _r, _s;
     const { id, targetId, damage, critical, unit, target, profile, facing, timeline, segments, delay } = plan;
     facings.set(id, facing);
     if (((_a3 = plan.charge) == null ? void 0 : _a3.volleyEnd) != null) {
       const hoofAt = started + (plan.charge.contact - plan.charge.lead + 0.12) * 1e3 / speed;
       const ride = plan.charge;
-      presentationDelay(Math.max(0, hoofAt - performance.now())).then(() => {
+      delayFor(Math.max(0, hoofAt - performance.now())).then(() => {
         var _a4;
         if (!fastSkipping() && ((_a4 = combatMotions.get(id)) == null ? void 0 : _a4.charge) === ride) effects == null ? void 0 : effects.moveSound(profile, unit.category, false);
       });
     } else if (plan.charge) effects == null ? void 0 : effects.moveSound(profile, unit.category, false);
-    const origin = (_b2 = plan.origin) != null ? _b2 : unitPoint(unit), p = { x: origin.x + (profile.partX || 0), y: origin.y + (profile.partY || 0) }, q = (_c = plan.aim) != null ? _c : unitPoint(target);
-    const throwing = Glory3D.active() && GloryInfantry.isThrow((_d = Glory3D.scene) == null ? void 0 : _d.infantry.models.get(id), target);
-    if (!throwing) effects == null ? void 0 : effects.timeline(timeline, p.x + facing * profile.x, p.y + profile.y, { speed, scale: profile.scale, started: started + delay, single: (_e = plan.volley) == null ? void 0 : _e.axial, skirmish: plan.skirmish, muzzles: Glory3D.salvo(id, q) });
-    combatMotions.set(id, { started, delay, speed, segments, profile, part: profile.part, aim: q, timeline, throwing, impact: impactAt, shot: delay + plan.firstShot, skirmish: plan.skirmish, volley: plan.volley, charge: plan.charge, braced: !!charge && !plan.charge });
-    if (scene3D) scene3D.garrisonImpact.shot(state, unit, target, combatMotions.get(id));
+    const origin = (_b2 = plan.origin) != null ? _b2 : unitPoint(unit), p = { x: origin.x + (profile.partX || 0), y: origin.y + (profile.partY || 0) }, q = (_c2 = plan.aim) != null ? _c2 : unitPoint(target);
+    const throwing = !!plan.mountedThrow || !!((_d2 = plan.assault) == null ? void 0 : _d2.bombs);
+    const burst = plan.mountedThrow ? plan.charge.burst : (_e = plan.assault) == null ? void 0 : _e.burst;
+    const blast = (_g = (_f = plan.assault) == null ? void 0 : _f.blastPoint) != null ? _g : q;
+    if (burst) effects == null ? void 0 : effects.timeline("strike1", blast.x, blast.y, { speed, scale: plan.mountedThrow ? 0.72 : 0.68, started: started + burst * 1e3 / speed });
+    const shoot = plan.guardCover || (plan.assault ? plan.assault.cover.length > 0 : !throwing && !(((_h = plan.charge) == null ? void 0 : _h.guard) && !plan.charge.shooters));
+    if (shoot) effects == null ? void 0 : effects.timeline(timeline, p.x + facing * profile.x, p.y + profile.y, { speed, scale: profile.scale, started: started + delay, audioOnly: !!(plan.fortFire || plan.gunfire), single: (_i = plan.volley) == null ? void 0 : _i.axial, shots: plan.guardCover ? [plan.guardCover.at] : (_l = (_k = (_j = plan.assault) != null ? _j : plan.skirmish) != null ? _k : plan.militia) == null ? void 0 : _l.shots, shooters: plan.guardCover ? 1 : ((_m = plan.assault) == null ? void 0 : _m.cover.length) || ((_n = plan.charge) == null ? void 0 : _n.shooters) || void 0, muzzles: Glory3D.salvo(id, q, plan.charge, plan.assault, plan.guardCover) });
+    combatMotions.set(id, { started, delay, speed, segments, profile, part: profile.part, aim: q, timeline, throwing, directBurst, impact: impactAt, shot: delay + plan.firstShot, assault: plan.assault, militia: plan.militia, guardCover: plan.guardCover, skirmish: plan.skirmish, volley: plan.volley, fortFire: plan.fortFire, gunfire: plan.gunfire, charge: plan.charge, braced: !!plan.halt || !!charge && !plan.charge });
+    if (scene3D && !plan.gunfire) scene3D.garrisonImpact.shot(snapshot, unit, target, combatMotions.get(id));
     if (measurement && id === combat.attacker) {
       measurement.windupMs = plan.firstShot + delay;
       measurement.impactDelayMs = impactAt;
-      measurement.counterattack = !!combat.counterattack;
+      measurement.counterattack = !!combat.counterattack && !directBurst;
       Object.defineProperty(measurement, "shotTime", { value: started + delay + plan.firstShot });
       movementDiagnostics.mark(measurement, "attackQueued");
     }
     if (profile.aircraftFire === "gun") effects == null ? void 0 : effects.effect("effect_gunfire.xml", origin.x + facing * 28, origin.y - 20, { speed, scale: 0.5, started: started + delay + 100 / speed });
-    await presentationDelay(Math.max(0, started + impactAt - performance.now()));
-    if (!(aiRunning && skipAi)) {
-      const contact = charge && targetId === combat.attacker && Glory3D.active() ? (_g = (_f = Glory3D.scene) == null ? void 0 : _f.cavalry.models.get(targetId)) == null ? void 0 : _g.position : null;
+    await delayFor(Math.max(0, started + impactAt - performance.now()));
+    if (!(job == null ? void 0 : job.cancelled) && !(aiRunning && skipAi)) {
+      const contact = charge && (charge.raid ? targetId === charge.raidId : targetId === combat.attacker || charge.duel) && Glory3D.active() ? (_p = (_o = Glory3D.scene) == null ? void 0 : _o.cavalry.models.get(targetId)) == null ? void 0 : _p.position : null;
       const hit = contact ? { x: contact.x, y: contact.z } : q;
+      const impactProfile = plan.assault && !plan.assault.volleyOnly || ((_q = plan.charge) == null ? void 0 : _q.guard) ? { ...profile, stats: { ...profile.stats, weapon: "cold" } } : profile;
       damageNumbers == null ? void 0 : damageNumbers.add(damage, critical, hit.x, hit.y, speed);
       if (measurement && id === combat.attacker) movementDiagnostics.mark(measurement, "damageQueued");
-      if (destroyed.has(targetId)) beginDeath(targetId, unit, profile);
-      playImpact(profile, target, damage, facing, speed, hit);
+      if (destroyed.has(targetId)) beginDeath(targetId, unit, impactProfile, snapshot);
+      if (!plan.gunfire && !plan.assault && !plan.mountedThrow && !((_r = plan.charge) == null ? void 0 : _r.works) && !(charge == null ? void 0 : charge.chase) && !((_s = plan.charge) == null ? void 0 : _s.corner)) playImpact(impactProfile, target, damage, facing, speed, hit);
       if (scene3D) {
         const now = performance.now();
-        scene3D.infantry.hit(target, unit, damage, now, speed);
-        scene3D.garrisonImpact.hit(state, target, unit, damage, now, speed);
+        if (!directBurst) scene3D.infantry.hit(target, unit, damage, now, speed);
+        if (!plan.gunfire) scene3D.garrisonImpact.hit(snapshot, target, unit, damage, now, speed);
       }
       if (id === combat.attacker && combat.splashTarget) {
-        const splash = state.units.find((u) => u.id === combat.splashTarget);
+        const splash = snapshot.units.find((u) => u.id === combat.splashTarget);
         if (splash) {
           const hit2 = scene3D ? Glory3D.combatPoint(splash) : unitPoint(splash);
           damageNumbers == null ? void 0 : damageNumbers.add(combat.splashDamage, false, hit2.x, hit2.y, speed);
           playImpact(profile, splash, combat.splashDamage, facing, speed, hit2);
-          if (destroyed.has(splash.id)) beginDeath(splash.id, unit, profile);
+          if (destroyed.has(splash.id)) beginDeath(splash.id, unit, profile, snapshot);
         }
       }
     }
   }));
-  if (charge && !charge.lethal && ((_b = combatMotions.get(combat.attacker)) == null ? void 0 : _b.charge) === charge && !(aiRunning && skipAi)) {
-    const remaining = started + charge.duration - performance.now();
-    if (remaining > 0) await presentationDelay(remaining);
+  if (assault && (!assault.lethal || assault.casualty || assault.blastCasualty) && !fastSkipping()) {
+    const left = started + assault.duration - performance.now();
+    if (left > 0) await delayFor(left);
+  }
+  const returning = plans.find((q) => {
+    var _a3;
+    return q.charge && !q.charge.lethal && ((_a3 = combatMotions.get(q.id)) == null ? void 0 : _a3.charge) === q.charge;
+  });
+  if (returning && !fastSkipping()) {
+    const remaining = started + returning.charge.duration - performance.now();
+    if (remaining > 0) await delayFor(remaining);
   }
 }
 function playImpact(profile, target, damage, facing, speed, p = unitPoint(target)) {
@@ -1844,27 +2232,36 @@ function updateHudText(host, value, font, color, size) {
   host.ew4HudSize = size;
   return true;
 }
-function refreshDialogue() {
-  const host = $("dialogue"), talk = state == null ? void 0 : state.dialoguePresentation;
-  if (!(state == null ? void 0 : state.dialogue) || state.scenarioPopup || state.story || stageIntroOpen) {
-    host.hidden = true;
-    dialoguePresentationKey = null;
-    dialoguePresentationTask = null;
-    return;
-  }
-  const key = JSON.stringify([state.dialogue, talk == null ? void 0 : talk.name, talk == null ? void 0 : talk.portrait, talk == null ? void 0 : talk.left]);
-  if (dialoguePresentationKey === key) return;
-  dialoguePresentationKey = key;
-  host.hidden = true;
-  const text = state.dialogue, name = (talk == null ? void 0 : talk.name) || "", portrait = (talk == null ? void 0 : talk.portrait) ? menus.portrait(talk.portrait) : document.createElement("img");
+let preparedTalk;
+function prepareDialogue(next) {
+  const text = next.dialogue, talk = next.dialoguePresentation, name = (talk == null ? void 0 : talk.name) || "";
+  const key = JSON.stringify([text, name, talk == null ? void 0 : talk.portrait, talk == null ? void 0 : talk.left]);
+  if ((preparedTalk == null ? void 0 : preparedTalk.key) === key) return preparedTalk;
+  const portrait = (talk == null ? void 0 : talk.portrait) ? menus.portrait(talk.portrait) : document.createElement("img");
   portrait.id = "dialogue-portrait";
   portrait.alt = name;
   portrait.hidden = !(talk == null ? void 0 : talk.portrait);
   const ready = Promise.all([Ew4OriginalUI.prepareText(text + name), (talk == null ? void 0 : talk.portrait) ? portrait.decode().catch(() => {
     portrait.hidden = true;
   }) : null]);
+  return preparedTalk = { key, text, name, portrait, ready };
+}
+function refreshDialogue() {
+  const host = $("dialogue"), talk = state == null ? void 0 : state.dialoguePresentation;
+  if (!(state == null ? void 0 : state.dialogue) || state.scenarioPopup || state.story || stageIntroOpen) {
+    host.hidden = true;
+    preparedTalk = null;
+    dialoguePresentationKey = null;
+    dialoguePresentationTask = null;
+    return;
+  }
+  const { key, text, name, portrait, ready } = prepareDialogue(state);
+  if (dialoguePresentationKey === key) return;
+  dialoguePresentationKey = key;
+  $("dialogue-ok").disabled = true;
   const task = ready.then(() => {
     if (dialoguePresentationTask !== task || dialoguePresentationKey !== key) return;
+    $("dialogue-ok").disabled = false;
     $("dialogue-ok").classList.toggle("speaker-right", (talk == null ? void 0 : talk.left) === false);
     $("dialogue-text").replaceChildren(originalTextRenderer.element(text, "font_text_1_cn_hd", "#404040", 216));
     $("dialogue-speaker").replaceChildren(originalTextRenderer.element(name, "font_text_2_cn_hd", "#646464", 216, "center"));
@@ -2045,6 +2442,8 @@ function refreshOrderReaction() {
 async function act(op, extra = {}, touchStarted = null) {
   var _a2, _b, _c, _d, _e, _f, _g, _h, _i;
   if (busy || !state || stageIntroOpen || turnUi.open) return;
+  if (playerOrders.blocked(op, extra)) return;
+  if (op === "end" || op === "undo" || op.startsWith("player_ai_")) playerOrders.skip();
   const timedTurn = op === "end";
   const turnMeasurement = timedTurn ? performanceLog.beginTurn(state, settings) : null;
   const measurement = (op === "move" || op === "attack") && touchStarted !== null ? movementDiagnostics.begin(op, touchStarted, movementTestContext()) : null;
@@ -2082,13 +2481,12 @@ async function act(op, extra = {}, touchStarted = null) {
       refreshSelectionControls();
       requestRender();
     } else if (storyCommand) storyPlayer.sync(state.story, stageIntroOpen, true);
-    else refreshHud();
+    else if (op !== "dialogue") refreshHud();
     try {
+      const order = { op, unit: selected == null ? void 0 : selected.id, ...extra };
       const next = await rpc("action", {
-        op,
         revision: state.revision,
-        unit: selected == null ? void 0 : selected.id,
-        ...extra,
+        ...order,
         ...op === "move" ? { deferMoveNavigation: true } : {}
       }, measurement);
       if (op === "recruit" || op === "building" || op === "installation") closeDetail();
@@ -2096,7 +2494,7 @@ async function act(op, extra = {}, touchStarted = null) {
       if (presentationOnly) {
         state = next;
         await storyPlayer.sync(state.story, stageIntroOpen, true);
-      } else await installState(next, false, move, measurement);
+      } else await installState(next, false, move, measurement, false, order);
     } finally {
       busy = false;
       if (storyCommand && presentationOnly) storyPlayer.sync(state.story, stageIntroOpen, false);
@@ -2144,6 +2542,8 @@ async function act(op, extra = {}, touchStarted = null) {
 function runAi() {
   if (aiTask) return aiTask;
   if (sessionTransition || aiControl.mode || autoBattle.opened || diplomacyUi.opened || turnUi.open || !$("pause").hidden) return Promise.resolve();
+  if (!aiCanContinue(state)) return Promise.resolve();
+  if (playerOrders.size) playerOrders.skip();
   aiTask = runAiLoop().finally(() => {
     aiTask = null;
   });
@@ -2203,12 +2603,14 @@ async function runAiLoop() {
           await installState(await rpc("action", { op: "state" }));
           progressOnly = false;
         }
-        await installState(await rpc("action", { op: "ai", revision: state.revision }));
+        const animate = await GloryAi.step(await rpc("action", { op: "ai", revision: state.revision }));
+        if (!animate) continue;
       }
-      if (!skipAi && $("pause").hidden) await new Promise((resolve) => setTimeout(resolve, 180 / settings.speed));
+      if (!skipAi && $("pause").hidden && aiCanContinue(state)) await new Promise((resolve) => setTimeout(resolve, 180 / settings.speed));
     }
   } catch (error) {
     if (performanceLog.turn) performanceLog.turn.failed = true;
+    await GloryAi.drain();
     try {
       await installState(await rpc("action", { op: "state" }));
       progressOnly = false;
@@ -2217,6 +2619,7 @@ async function runAiLoop() {
     notice(error.message);
   } finally {
     try {
+      await GloryAi.drain();
       if (progressOnly) await installState(await rpc("action", { op: "state" }));
     } finally {
       busy = false;
@@ -2364,6 +2767,7 @@ async function selectCell(cell, restore = false, selectOnly = false, unitId = nu
   if (!restore && busy || !state || cell < 0 || cell >= state.cells.length || !state.cells[cell].active) return;
   closeSingleAction();
   if (!restore && ((_b = tutorial == null ? void 0 : tutorial.wait) == null ? void 0 : _b.name) === "wait area" && Number(tutorial.wait.id) !== cell) return;
+  if (playerOrders.locked(unitId, cell)) return;
   const occupants = state.units.filter((u) => u.cell === cell).sort((a, b) => Number(a.layer === "air") - Number(b.layer === "air"));
   const same = !restore && !selectOnly && !pendingSelection && (selection == null ? void 0 : selection.cell) === cell;
   const nextIndex = occupants.findIndex((u) => u.id === (selected == null ? void 0 : selected.id)) + 1;
@@ -2534,9 +2938,13 @@ async function findNextUnit() {
   try {
     if (source.navigationPending) await refreshMovementNavigation(source);
     if (state !== source || state.navigationPending) return;
-    const unit = unitNavigation.next(state);
+    const unit = unitNavigation.next(!playerOrders.size ? state : {
+      ...state,
+      units: state.units.filter((u) => !playerOrders.locked(u.id, u.cell))
+    });
     if (!unit) return;
     await selectCell(unit.cell, true, true, unit.id);
+    if ((selected == null ? void 0 : selected.id) !== unit.id) return;
     selectedAt = performance.now();
     const p = point(unit.cell);
     view.x = p.x;
@@ -3460,7 +3868,8 @@ function render(time, forceBattlefield = false) {
   const menuVisible = !$("menu").hidden;
   if (playVisible && !(conquestEditor == null ? void 0 : conquestEditor.active)) turnUi.tick();
   const diplomacyModal = $("diplomacy-modal");
-  const covered = ["pause", "settings", "detail-modal", "mod-manager", "loading-screen"].some((id) => !$(id).hidden) || !diplomacyModal.hidden && !diplomacyModal.hasAttribute("data-port-dock");
+  const stillDialogue = playVisible && Glory3D.active() && Glory3D.rendered && !$("dialogue").hidden && battlefield.state === state && !playerOrders.size && !motions.size && !deaths.size && !arrivals.size;
+  const covered = stillDialogue || ["pause", "settings", "detail-modal", "mod-manager", "loading-screen"].some((id) => !$(id).hidden) || !diplomacyModal.hidden && !diplomacyModal.hasAttribute("data-port-dock");
   const animated = menuVisible && (!$("campaign-screen").hidden || !$("countries").hidden) || playVisible && !covered && !fastSkipping() && !(conquestEditor == null ? void 0 : conquestEditor.simulating) && (battlefield.animated || motions.size || arrivals.size || deaths.size || combatMotions.size || (effects == null ? void 0 : effects.instances.length) || (damageNumbers == null ? void 0 : damageNumbers.instances.length) || selection);
   if (animated) renderRequest = requestAnimationFrame(render);
   if (manifest && menuVisible) menus.draw(time);
@@ -3961,7 +4370,7 @@ $("skip-ai").onclick = () => {
   requestRender();
 };
 $("dialogue").onclick = () => {
-  if ($("dialogue").hidden || !$("pause").hidden || !$("settings").hidden || (state == null ? void 0 : state.scenarioPopup)) return;
+  if ($("dialogue").hidden || $("dialogue-ok").disabled || !$("pause").hidden || !$("settings").hidden || (state == null ? void 0 : state.scenarioPopup)) return;
   act("dialogue").catch((e) => notice(e.message));
 };
 $("save").onclick = () => {
@@ -3974,6 +4383,7 @@ $("save").onclick = () => {
 async function load(slot = 0, saveMode = mode) {
   if (busy) return;
   busy = true;
+  playerOrders.skip();
   try {
     await withLoading(async () => {
       tutorial = null;
@@ -4006,6 +4416,7 @@ $("restart").onclick = async () => {
     return;
   }
   sessionTransition = true;
+  playerOrders.skip();
   const scenario = (_a2 = state.customScenario) != null ? _a2 : state.scenario, country = ((_b = catalog.scenarios.find((s) => s.id === scenario)) == null ? void 0 : _b.mode) === 2 ? (_c = state.startCountry) != null ? _c : state.factions.find((f) => f.id === state.playerFaction).country : null;
   const players = (_e = (_d = state.localMultiplayer) == null ? void 0 : _d.humanFactions) != null ? _e : null;
   try {

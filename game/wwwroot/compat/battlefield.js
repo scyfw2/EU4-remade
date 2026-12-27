@@ -663,20 +663,20 @@
       for (const [id, transition] of this.moraleTransitions) if (((_a = this.unitById.get(id)) == null ? void 0 : _a.morale) !== transition.morale || this.time >= transition.started + transition.duration) this.moraleTransitions.delete(id);
     }
     syncMotions() {
-      var _a, _b, _c, _d, _e, _f, _g;
-      for (const [id, combat] of this.combatMotions || []) if (!this.stationedHasUnit(id) || this.time >= combat.started + Math.max(((_a = combat.charge) == null ? void 0 : _a.duration) || 0, combat.volley ? combat.shot + (combat.volley.last + 1.42) * 1e3 / combat.speed : 0, (combat.delay || 0) + (((_b = combat.segments.at(-1)) == null ? void 0 : _b.end) || 0))) this.combatMotions.delete(id);
+      var _a, _b, _c, _d, _e, _f, _g, _h, _i;
+      for (const [id, combat] of this.combatMotions || []) if (!this.stationedHasUnit(id) || this.time >= combat.started + Math.max(((_a = combat.gunfire) == null ? void 0 : _a.end) || 0, ((_b = combat.assault) == null ? void 0 : _b.duration) || 0, ((_c = combat.charge) == null ? void 0 : _c.duration) || 0, combat.fortFire ? combat.shot + 1160 / combat.speed : 0, combat.volley ? combat.shot + (combat.volley.last + 1.42) * 1e3 / combat.speed : 0, (combat.delay || 0) + (((_d = combat.segments.at(-1)) == null ? void 0 : _d.end) || 0))) this.combatMotions.delete(id);
       for (const id of this.unitMotions.keys()) if (!this.stationedHasUnit(id)) this.unitMotions.delete(id);
-      const unit = this.selection && this.selected, eligible = unit && unit.owner === this.state.playerFaction && this.state.activeFaction === this.state.playerFaction && !unit.constructionTurns && !((_c = this.combatMotions) == null ? void 0 : _c.has(unit.id));
+      const unit = this.selection && this.selected, eligible = unit && unit.owner === this.state.playerFaction && this.state.activeFaction === this.state.playerFaction && !unit.constructionTurns && !((_e = this.combatMotions) == null ? void 0 : _e.has(unit.id));
       const token = eligible ? unit.id + ":" + this.selectedAt : null;
-      if (token === ((_d = this.motionSelection) == null ? void 0 : _d.token)) return;
-      const previous = (_e = this.motionSelection) == null ? void 0 : _e.id;
+      if (token === ((_f = this.motionSelection) == null ? void 0 : _f.token)) return;
+      const previous = (_g = this.motionSelection) == null ? void 0 : _g.id;
       if (previous === (unit == null ? void 0 : unit.id) && eligible) {
         this.motionSelection = { id: unit.id, token };
         return;
       }
-      if (previous && !((_f = this.combatMotions) == null ? void 0 : _f.has(previous))) this.changeSelectionMotion(previous, false);
+      if (previous && !((_h = this.combatMotions) == null ? void 0 : _h.has(previous))) this.changeSelectionMotion(previous, false);
       this.motionSelection = eligible ? { id: unit.id, token } : null;
-      if (eligible && !(((_g = this.unitMotions.get(unit.id)) == null ? void 0 : _g.until) > this.time)) this.changeSelectionMotion(unit.id, true);
+      if (eligible && !(((_i = this.unitMotions.get(unit.id)) == null ? void 0 : _i.until) > this.time)) this.changeSelectionMotion(unit.id, true);
     }
     changeSelectionMotion(id, forward) {
       var _a, _b, _c, _d, _e, _f;
@@ -1817,7 +1817,7 @@
           draw.restore();
           continue;
         }
-        if (this.glory) this.glory.marker(draw, p, unit);
+        if (this.glory) this.glory.marker(draw, p, unit, true);
         this.unitBadge(unit, { x: p.x - 13, y: p.y + 15 }, profile, !!death, this.glory ? 0.82 : 1);
         if (!this.glory && unit.transport && unit.category !== "naval" && unit.category !== "fort") this.api.sprite("buildings", "ship_mark.png", p.x + 19, p.y + 17);
         if (unit.burning > 0) {

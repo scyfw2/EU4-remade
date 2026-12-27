@@ -25,13 +25,21 @@ const categories={
   stable:{label:'马场',max:3,edge:'围场外',way:'场门'}
 };
 // Use the map's cell number as the seed. A change of hands does not move a street.
-for(const [kind,raw,seed,name,tier,nation,detail] of [
+for(const [kind,raw,seed,name,tier,nation,detail,region] of [
   ['city','NANCY',2319,'南锡',4,'fr','钟楼与市集广场'],
   ['city','STRASBOURG',2401,'斯特拉斯堡',4,'pu','莱茵河畔的木构街屋'],
   ['city','BRUSSELS',1845,'布鲁塞尔',5,'gb','山墙街屋与商业街'],
   ['city','MILAN',2798,'米兰',4,'au','陶瓦屋顶与南欧街市'],
   ['city','SOUTHAPTON',1757,'南安普敦',5,'gb','砖砌街屋与钟楼'],
   ['city','CLERMONT',2629,'克莱蒙',6,'fr','密集街区与市政厅'],
+  ['city','SOFIA',3136,'索非亚',4,'tk','市集与穹顶大厅','ottoman'],
+  ['city','PLOVDIV',3297,'普罗夫迪夫',3,'tk','拱廊广场与尖塔','ottoman'],
+  ['city','USKUP',3450,'斯科普里',2,'tk','奥斯曼街屋与市集','ottoman'],
+  ['city','HERAKLION',4482,'伊拉克利翁',2,'tk','克里特岛的奥斯曼城镇','ottoman'],
+  ['city','ESKISEHIR',3777,'埃斯基谢希尔',3,'tk','安纳托利亚的拱廊和市集','ottoman'],
+  ['city','ANKARA',3469,'安卡拉',5,'tk','穹顶大厅与尖顶高塔','ottoman'],
+  ['city','ALGIERS',4290,'阿尔及尔',4,'tk','北非的方塔、棕榈与市集','maghreb'],
+  ['city','TUNISIA',4300,'突尼斯',2,'tk','赭色平顶街屋与条纹布棚','maghreb'],
   ['industry','NANTES',2390,'南特',4,'fr','砖砌主厂房与装卸场'],
   ['industry','METZ',2083,'梅斯',4,'gb','炉房烟道与货场'],
   ['industry','LIVERPOOL',1203,'利物浦',3,'gb','吊运工场与仓库'],
@@ -39,19 +47,21 @@ for(const [kind,raw,seed,name,tier,nation,detail] of [
   ['stable','LYON',2713,'里昂',3,'fr','马厩、饮水槽与训练场'],
   ['stable','WIESBADEN',1928,'威斯巴登',2,'pu','门楼与双侧围栏'],
   ['stable','LETTERKENNY',1038,'莱特肯尼',1,'gb','牧马围场与草垛']
-])cities.push({kind,id:raw.toLowerCase(),raw,seed,name,tier,nation,detail});
-const args=new URLSearchParams(location.search);
+])cities.push({kind,id:raw.toLowerCase(),raw,seed,name,tier,nation,detail,region});
+const offline=location.protocol==='file:';
+const args=new URLSearchParams(offline&&history.state?.drill||location.search);
 let start=cities.findIndex(c=>c.id===args.get('site'));
 // A map inspection can provide a live site. No match or save data are loaded.
 if(['city','industry','stable'].includes(args.get('kind'))&&/^\d{1,6}$/.test(args.get('cell'))){
   const kind=args.get('kind'),seed=Number(args.get('cell')),raw=(args.get('name')||'').slice(0,42);
-  const entry=cities.find(c=>c.kind===kind&&c.seed===seed&&c.raw===raw);
+  const region=kind==='city'&&GloryArchitecture.regional(args.get('region'))?args.get('region'):undefined;
+  const entry=cities.find(c=>c.kind===kind&&c.seed===seed&&c.raw===raw&&c.region===region);
   const nation=cities.find(c=>c.kind==='capital'&&c.nation===args.get('home'))?.nation||'fr';
   start=entry?cities.indexOf(entry):cities.length;
-  cities[start]={id:'map',kind,seed,raw,nation,name:entry?.name||raw||categories[kind].label,
-    detail:'当前地图 · '+categories[kind].label,tier:Math.min(categories[kind].max,Math.max(1,parseInt(args.get('level'),10)||1))};
+  cities[start]={id:'map',kind,seed,raw,nation,region,name:entry?.name||raw||categories[kind].label,
+    detail:'当前地图 · '+categories[kind].label,tier:Math.min(region?7:categories[kind].max,Math.max(1,parseInt(args.get('level'),10)||1))};
 }
-let level,ambience=null;
+let level,ambience=null,market=null;
 function kindOf(){return cities[index].kind;}
 function access(){return WatchColumn.access(kindOf()==='capital'?cities[index].nation:null);}
 let exitAngle=0;
@@ -64,7 +74,7 @@ function populate(){
   const kind=kindOf(),rows=cities.filter(c=>c.kind===kind),tiers=$('#tier');
   $('#cities').replaceChildren(...rows.map(c=>new Option(c.name,c.id)));
   $('#cities').value=cities[index].id;
-  tiers.replaceChildren(...['I','II','III','IV','V','VI','VII'].slice(0,categories[kind].max)
+  tiers.replaceChildren(...['I','II','III','IV','V','VI','VII'].slice(0,cities[index].region?7:categories[kind].max)
     .map((label,i)=>new Option(label+' 级',String(i+1))));
   tiers.hidden=kind==='capital';tiers.value=level;
   buttons('[data-kind]').forEach(b=>pressed(b,b.dataset.kind===kind));
@@ -289,13 +299,15 @@ function preview(changeCity=false,changeType=false){
   if(changeCity){
     dispose(town);
     const {nation,seed,name,kind,raw}=cities[index],capital=kind==='capital';
-    town=GloryArchitecture.build(T,capital?'city':kind,level,seed,raw||name,capital?'capital_'+nation+'.png':null);
+    town=GloryArchitecture.build(T,capital?'city':kind,level,seed,raw||name,capital?'capital_'+nation+'.png':null,null,0,cities[index].region);
     town.traverse(m=>{if(m.isMesh)m.material.side=T.DoubleSide;});
+    field.blend(town);
     grid=WatchStreets(town,capital?nation:kind);
+    market=town.userData.site?.region?GloryMarket(T,town):null;
     ambience=WatchSite(T,town,nation);
     if(capital)GloryRoofPost.display(T,town,nation);
     populate();
-    scene.add(town);field.paint(nation);
+    scene.add(town);field.paint(cities[index].region||nation);
   }
   if(changeCity||changeType){roster();insignia();positions();}
   pending=null;
@@ -366,6 +378,22 @@ function projectBattle(){
   const a=direction+yaw-(w<h?.58:0),[tx,tz]=polar(direction,depth);
   frameCamera(left,right,top,bottom,tx,3.5,tz,a);
 }
+// The current scene belongs to this viewer. Never use the game's save slots.
+function rememberScene(){
+  const scene=player.mode||'garrison',q=new URLSearchParams();
+  const place=player.work?$('#workPlace').value:cities[index].id;
+  q.set('site',place);
+  if(place==='map'){
+    for(const key of ['kind','cell','name','home','region'])if(args.has(key))q.set(key,args.get(key));
+  }
+  if(player.work||kindOf()!=='capital')q.set('level',player.work?$('#workTier').value:level);
+  if(!player.mode&&branch!=='foot')q.set('branch',branch);
+  // file: documents can only rewrite their fragment in Chromium.
+  const hash='#'+scene;
+  if(offline)history.replaceState({drill:String(q)},'',hash);
+  else history.replaceState(null,'','?'+q+hash);
+  window.dispatchEvent(new Event('drillchange'));
+}
 function changeBattle(name,keepView=false){
   town.visible=name!=='upgrade';
   const focusLabel=name==='upgrade'?'特写施工面':'镜头跟随驻军';
@@ -373,7 +401,7 @@ function changeBattle(name,keepView=false){
   if(name==='upgrade'){
     auto=legacy=false;
     for(const a of plan)a.root.visible=false;
-    player.set(name,works);resetCamera();return;
+    player.set(name,works);resetCamera();return rememberScene();
   }
   if(player.work){
     const target=works.selected;
@@ -381,11 +409,11 @@ function changeBattle(name,keepView=false){
     if(target.index>=0&&(index!==target.index||level!==target.level)){
       index=target.index;level=target.level;preview(true);
     }
-    field.paint(cities[index].nation);
+    field.paint(cities[index].region||cities[index].nation);
   }
   if(!name){
     player.set(null);
-    resetCamera();preview();return;
+    resetCamera();preview();return rememberScene();
   }
   auto=false;legacy=false;engagement=-1;phase=goal=0;
   if(branch!=='foot'){branch='foot';preview(false,true);}
@@ -395,9 +423,25 @@ function changeBattle(name,keepView=false){
   refresh();
   player.set(name,{direction,home:cities[index].nation,grid,posts:plan,site:town.userData.site,area:categories[kindOf()]});
   if(!keepView)resetCamera();
+  rememberScene();
 }
 const works=WatchUpgrade(T,{cities,open:changeBattle,args});
 $('#building').onclick=()=>player.work?player.seek(0,true):works.begin(cities[index],level);
+$('#flags').onclick=()=>{
+  const c=cities[player.work?works.selected.index:index];
+  const rank=player.work?works.selected.level:level;
+  const local=offline&&!/\/(drills|garrison)\.html$/.test(location.pathname);
+  const target=new URL(local?'换旗演示.html':'flags.html',location.href);
+  const site={cell:c?.id==='map'?c.seed:null,level:rank,special:c?.kind==='capital'?'capital_'+c.id+'.png':null};
+  // The map can supply its actual owner and custom standard for this site.
+  if(site.special||site.cell!==null)window.dispatchEvent(new CustomEvent('flagdrill',{detail:site}));
+  if(site.url)target.href=new URL(site.url,location.href).href;
+  else if(site.special)target.search=new URLSearchParams({map:'atlas',cell:c.seed,model:c.id});
+  else if(c)target.search=new URLSearchParams({map:'drill',cell:c.seed,kind:c.kind,
+    level:rank,name:c.raw||'',zh:c.name,home:c.nation,region:c.region||''});
+  target.searchParams.set('back',(offline?'?'+history.state.drill:location.search)+location.hash);
+  location.replace(target.href);
+};
 const player=WatchPlayer(T,{scene,field,dispose,open:changeBattle});
 function tick(ts){
   // Throttle stationary inspection. Keep the cloth moving between orders.
@@ -412,7 +456,10 @@ function tick(ts){
   }else{
     advance(dt);project(dt);distant();
   }
-  if(!player.work)ambience?.(reduced?0:player.mode?player.time:now,player.mode);
+  if(!player.work){
+    const time=reduced?0:player.mode?player.time:now;
+    ambience?.(time,player.mode);market?.(time);
+  }
   renderer.render(scene,camera);
   if(frame===1)$('#notice').hidden=true;
   requestAnimationFrame(tick);
@@ -426,7 +473,7 @@ function city(n,rank){
   if(player.mode){
     changeBattle(player.mode);
     if(adjust)player.seek(cue,wasPlaying);
-  }
+  }else if(frame)rememberScene();
   if(view){
     [yaw,pitch,zoom,panX,panY,orbit,follow,tracking]=view;
     pressed($('#follow'),follow);pressed($('#orbit'),orbit);
@@ -474,7 +521,7 @@ for(const b of buttons('[data-kind]'))b.onclick=()=>{
   if(b.dataset.kind!==kindOf())city(cities.findIndex(c=>c.kind===b.dataset.kind));
 };
 $('#compact').onclick=()=>compare(true);$('#full').onclick=()=>compare(false);
-buttons('[data-branch]').forEach(b=>b.onclick=()=>{branch=b.dataset.branch;preview(false,true);});
+buttons('[data-branch]').forEach(b=>b.onclick=()=>{branch=b.dataset.branch;preview(false,true);rememberScene();});
 buttons('[data-step]').forEach(b=>b.onclick=()=>order(+b.dataset.step));
 for(const [dir,text,arrow] of [[-2,'西北','↖'],[3,'北','↑'],[2,'东北','↗'],[-1,'西南','↙'],[0,'南','↓'],[1,'东南','↘']]){
   const b=document.createElement('button'),a=dir*PI/3;
@@ -506,8 +553,8 @@ window.addEventListener('resize',resize);
 const requested=args.get('branch');
 if(['horse','gun'].includes(requested))branch=requested;
 const current=start<0?cities.findIndex(c=>c.kind==='city'):start;
-const rank=location.hash==='#garrison'?parseInt(args.get('level'),10):0;
-resize();city(current,rank>0?Math.min(rank,categories[cities[current].kind].max):undefined);
+const rank=location.hash==='#upgrade'?0:parseInt(args.get('level'),10);
+resize();city(current,rank>0?Math.min(rank,cities[current].region?7:categories[cities[current].kind].max):undefined);
 if(rank>0)resetCamera();
 if(location.hash==='#upgrade')works.begin(cities[index],level);
 else changeBattle(location.hash==='#garrison'||!location.hash?null:player.initial);

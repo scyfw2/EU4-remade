@@ -450,7 +450,7 @@ window.GloryArtillery = (() => {
     }
     return stand ? 0 : lift;
   }
-  function roll(group, distance, headingDelta = 0, weight = distance || headingDelta ? 1 : 0) {
+  function roll(group, distance, headingDelta = 0, weight = distance || headingDelta ? 1 : 0, street = false) {
     var _a, _b, _c;
     const data = group.userData, { carriage, axle, scale } = data;
     if (!weight && !data.travel && !distance && !headingDelta) return 0;
@@ -466,12 +466,35 @@ window.GloryArtillery = (() => {
         }
       } else elevate(group, (_a = data.bore.fraction) != null ? _a : 0);
     }
-    const { bar, socket } = data.push;
+    const { bar, socket, grip } = data.push;
     bar.visible = weight > 0;
     if (bar.visible) {
       const side = (_c = (_b = data.team) == null ? void 0 : _b.flip) != null ? _c : 1;
       bar.position.set(socket[0] * scale, socket[1] * scale, socket[2] * scale * side);
       bar.scale.set(weight, weight, weight * side);
+      if (street && carriage) {
+        const tilt = carriage.rotation.z, c = Math.cos(tilt), s = Math.sin(tilt);
+        const x = carriage.position.x / scale + c * socket[0] - s * socket[1];
+        const y = carriage.position.y / scale + s * socket[0] + c * socket[1];
+        bar.position.x = x * scale;
+        bar.position.y = y * scale;
+        bar.scale.x *= (grip[0] - x) / (grip[0] - socket[0]);
+        bar.scale.y *= (grip[1] - y) / (grip[1] - socket[1]);
+      }
+    }
+    if (street && bar.visible && !data.salvo) {
+      if (!data.push.mate) {
+        data.push.mate = bar.clone();
+        group.add(data.push.mate);
+      }
+      const mate = data.push.mate;
+      mate.visible = true;
+      mate.position.copy(bar.position);
+      mate.position.z *= -1;
+      mate.scale.copy(bar.scale);
+      mate.scale.z *= -1;
+    } else if (data.push.mate) {
+      data.push.mate.visible = false;
     }
     data.travel = weight;
     const lift = data.transport ? deploy(data, weight) : 0;

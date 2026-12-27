@@ -44,32 +44,9 @@ window.WatchAssault = function(T, { kind, nation }) {
       [11.43, 13.72, 65.9, 0, 1]
     ]
   ];
-  function trajectory(knots) {
-    const last = knots[knots.length - 1][0], hz = 80;
-    function sample(t) {
-      let n = 1;
-      while (n < knots.length - 1 && t > knots[n][0]) n++;
-      const p = knots[n - 1], q = knots[n], h = q[0] - p[0], u = clamp((t - p[0]) / h);
-      const a = u * u * (3 - 2 * u), b = h * u * (1 - u) * (1 - u), c = h * u * u * (u - 1);
-      return [p[1] + a * (q[1] - p[1]) + b * p[3] + c * q[3], p[2] + a * (q[2] - p[2]) + b * p[4] + c * q[4]];
-    }
-    const length = new Float32Array(Math.ceil(last * hz) + 1);
-    let prev = sample(0);
-    for (let i = 1; i < length.length; i++) {
-      const q = sample(i / hz);
-      length[i] = length[i - 1] + Math.hypot(q[0] - prev[0], q[1] - prev[1]);
-      prev = q;
-    }
-    return (time) => {
-      const t = Math.max(0, Math.min(last, time)), k = Math.floor(t * hz), f = t * hz - k;
-      const from = sample(Math.min(last - 0.03, t - 0.035)), to = sample(t + 0.035);
-      const dx = to[0] - from[0], dz = to[1] - from[1];
-      return { p: sample(t), dx, dz, travel: length[k] + f * (length[k + 1] - length[k]), speed: Math.hypot(dx, dz) / 0.07 };
-    };
-  }
   function mounted() {
     files.forEach((knots, i) => {
-      const route = trajectory(knots);
+      const route = WatchHorse.trajectory(knots);
       for (const side of [-1, 1]) {
         const actor = WatchHorse(T, { nation, index: i * 2 + (side > 0 ? 1 : 0) }), m = actor.root;
         const delay = (side < 0 ? 0.085 : 0) + (i === 2 ? 0.16 : 0), size = 0.96;

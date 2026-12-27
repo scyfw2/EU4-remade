@@ -20,6 +20,7 @@ window.GloryRoofPost = (() => {
     const deck = (_c = (_b = window.GloryAsia) == null ? void 0 : _b.cities[code]) == null ? void 0 : _c.roof;
     if (deck) return deck;
     const site = item.userData.site;
+    if (site == null ? void 0 : site.roof) return site.roof;
     if (!(site == null ? void 0 : site.banner)) return;
     const [x, , z] = site.banner, { bearing: b, scale: s } = site.court;
     if (b) return [x, z + s * (s < 0.88 ? 3.96 : 3.89), 0];

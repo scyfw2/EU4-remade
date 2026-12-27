@@ -31,19 +31,21 @@ window.GlorySupply = (() => {
     return { row, length, band };
   }
   function draw(b, lines, tile, board, project) {
-    var _a;
+    var _a, _b, _c;
     const d = b.draw, z = b.zoom, scale = Math.max(0.55, Math.min(1.35, 1 / z)), half = 9 * scale;
     if ((cache == null ? void 0 : cache.lines) !== lines || cache.board !== board || cache.half !== half) {
       cache = { lines, board, half, strips: lines.bands.map((band) => strip(band, board, half)) };
     }
     d.save();
-    const gun = board.batteries.models.get((_a = b.selected) == null ? void 0 : _a.id);
-    if (gun) {
-      const { x, y: h, z: z2 } = gun.position, c = project({ x, y: z2 }, h + 10 * gun.scale.x);
+    const id = (_a = b.selected) == null ? void 0 : _a.id, column = (_c = (_b = board.corps) == null ? void 0 : _b.models.get(id)) == null ? void 0 : _c.root;
+    const subject = (column == null ? void 0 : column.visible) ? column : board.batteries.models.get(id);
+    if (subject) {
+      const { x, y: h, z: z2 } = subject.position, k = subject.scale.x, packed = subject === column;
+      const c = project({ x, y: z2 }, h + (packed ? 4 : 10) * k), radius = packed ? Math.min(29, 23 * k) : 23 * k;
       d.beginPath();
       d.rect(-5e3, -5e3, 15e3, 15e3);
-      d.moveTo(c.x + 23 * gun.scale.x, c.y);
-      d.ellipse(c.x, c.y, 23 * gun.scale.x, 21 * gun.scale.x, 0, 0, 2 * Math.PI);
+      d.moveTo(c.x + radius, c.y);
+      d.ellipse(c.x, c.y, radius, packed ? radius * 0.84 : 21 * k, 0, 0, 2 * Math.PI);
       d.clip("evenodd");
     }
     d.lineJoin = d.lineCap = "round";

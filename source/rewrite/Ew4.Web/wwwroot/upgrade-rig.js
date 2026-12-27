@@ -96,7 +96,7 @@ window.GloryUpgradeRig=function(T,{width,height,hoist=true,pace=1}){
     joint(.98);
   }
   const frame=finish(root);
-  let mast,wheel,line,sling;
+  let mast,wheel,line,sling,bricks,firstBrick;
   const arm=4.15,top=3.65,drum=.69,hook=1.87;
   if(hoist){
     mast=new T.Group();mast.position.set(-1.8,height,.7);root.add(mast);
@@ -135,11 +135,13 @@ window.GloryUpgradeRig=function(T,{width,height,hoist=true,pace=1}){
       }
       horizontal(pine,-.89,.89,.4,side*.35,.067,.18);
     }
+    firstBrick=xyz.length;
     for(let j=0;j<3;j++){
       for(let i=0;i<3;i++){
         horizontal([0xa95237,0xba7654,0x964d3a][(j+i)%3],-.705+.475*i,-.25+.475*i,.33+j*.217,0,.602,.204);
       }
     }
+    bricks=new Float32Array(xyz.slice(firstBrick));
     beam(iron,[0,hook,-.107],[0,hook,.107],.274,8);
     sling=finish(mast);
   }
@@ -247,7 +249,24 @@ window.GloryUpgradeRig=function(T,{width,height,hoist=true,pace=1}){
   function ease(x){
     x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);
   }
+  // The mason loads the pallet below and unloads on the deck. Only the
+  // brick vertices move relative to the sling, never its rails or ropes.
+  let previous=1;
+  function payload(load){
+    if(!hoist||previous===load)return;
+    previous=load;
+    const attr=sling.geometry.attributes.position;
+    for(let i=1;i<bricks.length;i+=3)attr.array[firstBrick+i]=.194+(bricks[i]-.194)*load;
+    attr.needsUpdate=true;
+  }
+  function position(lift,sweep){
+    mast.rotation.y=-.37*(1-sweep);
+    sling.position.set(arm,lift-height,0);
+    wheel.rotation.z=lift/drum;
+    line.scale.y=top-hook-sling.position.y;
+  }
   function seek(t){
+    payload(1);
     root.visible=t>0&&t<1;
     if(!root.visible)return;
     const f=Math.min(t/.178,(1-t)/.146,1);
@@ -263,11 +282,20 @@ window.GloryUpgradeRig=function(T,{width,height,hoist=true,pace=1}){
     mast.scale.setScalar(Math.max(.001,ease(Math.min((t-.181)/.048,(.856-t)/.044))));
     const sweep=ease((t-.607)/.128),land=ease((t-.735)/.054);
     const lift=(height+1.24)*ease((t-.238)/.367)-1.24*land;
-    mast.rotation.y=-.37*(1-sweep);
-    sling.position.set(arm,lift-height,0);
-    wheel.rotation.z=lift/drum;
-    line.scale.y=top-hook-sling.position.y;
+    position(lift,sweep);
+  }
+  // Hold the finished scaffold in place between turns. The carpenter
+  // and winch cycle without replaying assembly, demolition or completion.
+  function cycle(clock,index){
+    const swing=(clock*(1.22+.032*index)+index*.37)%1;
+    work(.248+.107*swing/pace);
+    if(!hoist)return;
+    const q=(clock/5.8+index*.183)%1;
+    const bell=(a,b,c,d)=>ease((q-a)/(b-a))*ease((d-q)/(d-c));
+    const lift=(height+1.24)*bell(.322,.48,.73,.918)-1.24*bell(.55,.581,.64,.67);
+    position(lift,bell(.48,.55,.67,.73));
+    payload(bell(.266,.328,.576,.633));
   }
   seek(0);
-  return {root,seek};
+  return {root,seek,cycle};
 };

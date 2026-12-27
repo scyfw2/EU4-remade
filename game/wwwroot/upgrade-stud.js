@@ -21,6 +21,8 @@ window.GloryUpgradeStud=function(T,{root,fresh,level,paint,ground:surface}){
   // Posts go in round the ring, leaving a full-width hinged opening on
   // the east. A rebuilt rail never rotates about the centre of the pen.
   const gate=site.rails.find(r=>r.hinge).hinge,door=spans(gate);
+  // Follow the actual outer rail when the pasture moved to free a street.
+  const entry=site.paddock,gateZ=entry.z,gateX=gate.x;
   const pen=spans(site.pen),rails=site.rails.map(spans);
   function raise(parts,r,depth){
     for(const {i,position,base} of parts){
@@ -184,7 +186,7 @@ window.GloryUpgradeStud=function(T,{root,fresh,level,paint,ground:surface}){
   const halter=cord(0xab7842,.26);
   root.add(lead);
   function seek(t){
-    if(carpenter)carpenter(20.66,.06,11.72,0,0,t<.36?1:.5+.5*cos((t-.36)*pi*34),
+    if(carpenter)carpenter(gateX+3,.06,gateZ+2.23,0,0,t<.36?1:.5+.5*cos((t-.36)*pi*34),
       range(t,.174,.225)*range(t,.531,.477));
     if(t<.29){mount.visible=lead.visible=false;groom(0,0,0,0,0,0,0);return;}
     paddock(t);
@@ -193,13 +195,13 @@ window.GloryUpgradeStud=function(T,{root,fresh,level,paint,ground:surface}){
     fade(mount,stood?0:alpha);
     fade(lead,alpha*range(t,.924,.861));
     const progress=range(t,.499,.887),x=27.2+(horse.x-27.2)*progress;
-    const inside=range(x,18.24,horse.x),z=9.56+(horse.z-9.56)*inside;
+    const inside=range(x,gateX+.58,horse.x),z=gateZ+(horse.z-gateZ)*inside;
     const yaw=pi+(horse.yaw-pi)*inside;
     const walkAmount=range(t,.517,.568)*range(t,.887,.834);
     const distance=27.2-x,phase=distance*1.94,step=distance*2.65;
     const driveway=(x,z)=>{
       const turf=surface?Math.max(-.68,Math.min(1.18,surface(x,z))):0;
-      const dirt=range(x,19.81,18.63);
+      const dirt=range(x,gateX+2.16,gateX+.98);
       return .012+.36*dirt+turf*(1-dirt);
     };
     const ground=driveway(x,z);
@@ -211,7 +213,7 @@ window.GloryUpgradeStud=function(T,{root,fresh,level,paint,ground:surface}){
       const hind=(driveway(x+size*1.47,z)-ground)/size;
       nod=walk(phase,walkAmount,x=>x>0?fore:hind);
     }
-    const dx=x-3.43*size,dz=9.09+(level===3?-.59:-.43)*inside;
+    const dx=x-3.43*size,dz=gateZ-.4+(level===3?-.59:-.43)*inside;
     const road=driveway(dx,dz)+.016;
     groom(dx,road,dz,step,walkAmount,0,alpha*exit);
     if(!lead.visible)return;

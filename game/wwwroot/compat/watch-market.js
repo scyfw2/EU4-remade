@@ -19,15 +19,18 @@ window.WatchMarket = function({ branch, plan, town, timedRoute, polar, ease, mix
       a.lateral = lane * 4.22;
       a.courtScale = 0.61 * scale;
       const x = side * 1.36;
-      a.backtrack = [2.26, 0.05, 1.71, 0.4, 0.59, 0.5][a.i] * scale;
+      a.backtrack = [0.26, 0.05, 0.61, 0.4, 0.59, 0.5][a.i] * scale;
       const route = [];
       if (row) {
         if (row === 2) route.push(post(side * 10.25, side === 1 ? -0.58 : 0.06));
         for (let j = 0; j <= 12; j++) {
           const t = j / 12, u = 1 - t;
-          route.push(post(x + side * 3.8 * u * u, 0.06 + 3.39 * t * t));
+          route.push(post(
+            side * (5.91 * u * u * u + 3 * 4.84 * t * u * u) + x * t * t * (3 * u + t),
+            3 * 4.21 * t * t * u + 5.82 * t * t * t
+          ));
         }
-      } else route.push(post(x, 0.68));
+      } else route.push(post(x, 5.84));
       route.push(post(x, 24.33));
       fan(route, a.lateral, 31.35);
       const delay = a.i % 2 ? 0.047 : 0;
@@ -39,11 +42,10 @@ window.WatchMarket = function({ branch, plan, town, timedRoute, polar, ease, mix
   }
   for (const a of plan) {
     const side = a.i % 2 ? -1 : 1, gun = a.i >= 2;
-    const lane = a.i ? 1.49 : 0.77;
-    const route = gun ? [[2.31, 1.51], [1.51, 2.38], [0.36, 4.01], [0.09, 6.15], [0.09, 23.6]] : [[lane, -3.83], [lane, 27.27]];
+    const route = gun ? [[4.76, 0.37], [4.51, 1.54], [3.95, 2.88], [2.85, 4.09], [1.61, 5.05], [0.54, 6.55], [0.09, 8.47], [0.09, 23.6]] : [[4.22, -1.81], [4.38, 0.17], [4.01, 1.98], [3.13, 3.43], [2.29, 4.03], [1.27, 5.49], [1.27, 27.27]];
     const [start, end] = [[0.421, 0.992], [0.396, 0.969], [0, 0.54], [0.192, 0.732]][a.i];
     a.courtScale = (gun ? 0.56 : a.i ? 0.82 : 0.66) * scale;
-    if (a.i === 1) a.backtrack = 1.55;
+    if (a.i === 1) a.backtrack = 0.23;
     a.front = gun;
     a.depth = gun ? 34.65 : 30.4;
     a.lateral = side * (gun ? 4.6 : 6.87);

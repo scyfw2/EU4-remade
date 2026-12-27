@@ -53,7 +53,92 @@ window.GloryDefenses = (() => {
   };
   const ring = (n, r, a = 0) => Array.from({ length: n }, (_, i) => [r * Math.cos(a + i * tau / n), r * Math.sin(a + i * tau / n)]);
   const rect = (w, d) => [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
-  function build(THREE, kind, seed = 0, level = 1, owner = "") {
+  const normals = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+  const fronts = { trench: 14.55, fence: 16.45, bunker: 17 };
+  function faces(kind) {
+    const radius = kind === "trench" ? 24.8 : 25.1;
+    return normals.map(([nx, nz], index) => {
+      const depth = radius + [0, 0.65, -0.3, 0.14][index];
+      const offset = [-1.05, 0.65, 1.25, -0.72][index];
+      return {
+        index,
+        nx,
+        nz,
+        yaw: Math.atan2(nx, nz),
+        depth,
+        offset,
+        x: nx * depth + nz * offset,
+        z: nz * depth - nx * offset
+      };
+    });
+  }
+  function dryRadius(water, coast, index, left, top, w, h, sample) {
+    return (x, z) => {
+      const k = index(x - left, z - top);
+      return water[k] ? 0 : Math.max(0, Math.min(
+        x - left,
+        z - top,
+        left + w - x,
+        top + h - z,
+        ((coast[k] - 0.5) / 1.084 - 1.75) * sample
+      ));
+    };
+  }
+  const reach = { trench: 34, fence: 35, bunker: 32, small_fortress: 31, fortress: 32, large_fortress: 34, coastal_fort: 38 };
+  const diagonal = Math.hypot(18, 32);
+  function fieldRadius(x, z) {
+    return Math.min(32 - Math.abs(x), (1152 - 18 * Math.abs(x) - 32 * Math.abs(z)) / diagonal) - 0.35;
+  }
+  function fitBank(r, p, anchor, kind, feature) {
+    if (kind === "coastal_fort" && GlorySeawall.facesSea(r, anchor.x, anchor.y)) return anchor;
+    const radius = reach[kind] || 34, field = !!fronts[kind];
+    const outer = (h) => !field && kind !== "coastal_fort" && (feature === "mountain" || feature === "hill" || h + 0.18 > 9) ? 37 : radius;
+    if (field) {
+      const room = fieldRadius(0, 0);
+      if (r.clearance(p.x, p.y) >= room) return { x: p.x, y: p.y, fit: Math.min(1, room / radius) };
+    } else if (r.clearance(anchor.x, anchor.y) >= outer(r.altitude(anchor.x, anchor.y))) return anchor;
+    let best, score = -Infinity;
+    for (let z = -28; z <= 28; z++) for (let x = -28; x <= 28; x++) {
+      const drift = Math.hypot(x, z);
+      if (drift > 28) continue;
+      const X = p.x + x, Z = p.y + z, clear = r.clearance(X, Z);
+      if (clear <= 0) continue;
+      const h = r.altitude(X, Z);
+      if (!(h > 0.5)) continue;
+      const size = outer(h);
+      const room = field ? fieldRadius(x, z) : 47 - drift;
+      const fit = Math.min(1, clear / size, room / size);
+      const value = fit * size - 0.31 * drift + Math.min(h, 4) * 0.55;
+      if (value > score) {
+        score = value;
+        best = { x: X, y: Z, fit };
+      }
+    }
+    return best || { ...anchor, fit: 0 };
+  }
+  const bearing = { small_fortress: 0.54, fortress: 0.22, large_fortress: 0.15 }, gunScale = 1.21;
+  const coping = 0.65;
+  function foundation(kind, site) {
+    const { x, z, altitude, feature } = site, a = site.angle + (bearing[kind] || 0), c = Math.cos(a), s = Math.sin(a);
+    const base = altitude(x, z) + 0.18;
+    const k = (site.fit || 1) * (kind === "coastal_fort" ? gunScale : 1);
+    const height = (u, v) => (altitude(x + k * (u * c + v * s), z + k * (v * c - u * s)) - base) / k;
+    let peak = 0, drop = 0;
+    for (let i = 0; i < 16; i++) {
+      const u = Math.sin(i * pi / 8), v = Math.cos(i * pi / 8);
+      drop = Math.max(drop, -height(24 * u, 24 * v));
+      for (const r of [6, 12, 17]) peak = Math.max(peak, height(u * r, v * r) - (r > 13 ? 1 : 0));
+    }
+    if (!(feature === "mountain" || feature === "hill" || base > 9 && drop > 3.5)) return;
+    if (drop < 1.6 && peak < 1.1 && feature !== "mountain") return;
+    const rise = Math.max(feature === "mountain" && !site.terraced ? 2.1 : coping, peak - 0.45);
+    return { deck: base + rise * k, rise: rise * k, trim: coping * k, floor: (u, v) => height(u, v) - rise };
+  }
+  function mountainLevel(kind, site) {
+    const pad = foundation(kind, site);
+    return Math.max(5, pad.deck * 0.6 - 0.18 - pad.trim);
+  }
+  function build(THREE, kind, seed = 0, level = 1, owner = "", site) {
     const group = new THREE.Group(), coords = [], tints = [], palette = /* @__PURE__ */ new Map();
     if (kind === "fort") kind = level <= 1 ? "small_fortress" : level >= 3 ? "large_fortress" : "fortress";
     const finish = masonry[kind];
@@ -165,16 +250,25 @@ window.GloryDefenses = (() => {
       rigid("gun", point(0, 0, 0), () => {
         barrel = cannon(heavy);
       });
-      Object.assign(sections.at(-1), { barrel, angle, scale, heavy });
+      Object.assign(sections.at(-1), {
+        barrel,
+        angle,
+        scale,
+        heavy,
+        trunnion: point(0, bore.height, 0),
+        reach: bore.length * scale,
+        pitch: bore.pitch
+      });
     }
+    const bore = kind === "coastal_fort" ? { height: 2.73, length: 7.48, pitch: 0.085 } : { height: 2.31, length: 7.05, pitch: 0.066 };
     function cannon(heavy) {
-      const n = heavy ? 14 : 7;
+      const n = heavy ? 24 : 7;
       for (const side of [-1, 1]) {
         box(oak, side * 1.23, 0, -1.48, 0.77, 0.62, heavy ? 10.8 : 6.4, wood);
         box(wood, side * 1.29, 0.52, -0.94, 0.73, 1.15, 5.58, timber, 0.94);
-        box(wood, side * 1.29, 1.57, 0.24, 0.72, 0.83, 2.78, timber, 0.91);
-        box(iron, side * 1.29, 2.31, 0.12, 0.79, 0.25, 0.91, steel);
-        at(side * 1.23, 2.13, 0.12, side * pi / 2, 1, () => turned(
+        box(wood, side * 1.29, 1.57, 0.24, 0.72, heavy ? 1.25 : 0.83, 2.78, timber, 0.91);
+        box(iron, side * 1.29, bore.height, 0.12, 0.79, 0.25, 0.91, steel);
+        at(side * 1.23, heavy ? bore.height - 0.12 : 2.13, 0.12, side * pi / 2, 1, () => turned(
           0,
           0,
           0,
@@ -186,12 +280,62 @@ window.GloryDefenses = (() => {
           for (const z of [-2.94, 1.23]) box(iron, side * 1.67, 0.41, z, 0.09, 1.34, 0.24);
           for (const z of [-5.9, 2.97]) box(steel, side * 1.24, 0.04, z, 1.05, 0.64, 0.3);
           box(iron, side * 1.21, 0.6, -5.02, 0.18, 0.09, 3.37);
+          box(iron, side * 1.29, 1.66, -0.16, 0.77, 0.17, 3.54, steel);
+          box(wood, side * 1.29, 1.69, -1.67, 0.7, 0.44, 1.21, timber, 0.95);
+          for (const z of [-2.87, -0.98, 1.22]) {
+            const top = z < -2 ? 1.67 : 2.72;
+            box(iron, side * 1.675, 0.53, z, 0.084, top - 0.52, 0.19, steel);
+            for (const y of [0.82, top - 0.19]) at(side * 1.7, y, z, side * pi / 2, 1, () => turned(0, 0, 0, 0, [[0, 0.098], [0.062, 0.098, brass], [0.089, 0.065, timber]], 8));
+          }
+          at(side * 1.79, bore.height - 0.12, 0.12, side * pi / 2, 1, () => turned(0, 0, 0, 0, [[0, 0.33], [0.098, 0.31, brass], [0.14, 0.235, steel], [0.2, 0.12, iron]], 12));
+          for (const z of [-5.7, 2.87]) at(side * 1.24, 0.37, z, side * pi / 2, 1, () => turned(0, 0, 0, 0, [[0.41, 0.33], [0.63, 0.33, iron], [0.65, 0.23, steel], [0.73, 0.12, brass]], 10));
         }
       }
       box(wood, 0, 0.58, -2.73, 2.2, 0.5, 1.17);
       box(timber, 0, 1.02, -2.78, 1.46, 0.52, 0.83);
       const barrel = coords.length;
-      turned(0, 2.31, 0, 0.066, [
+      if (heavy) {
+        turned(0, bore.height, 0, bore.pitch, [
+          [-4.99, 0.22],
+          [-4.84, 0.43, steel],
+          [-4.58, 0.47, iron],
+          [-4.43, 0.29, steel],
+          [-4.18, 0.33, iron],
+          [-4.06, 0.81, steel],
+          [-3.87, 1.19, iron],
+          [-3.8, 1.34, steel],
+          [-3.6, 1.34, iron],
+          [-3.56, 1.22, steel],
+          [-3.38, 1.2, iron],
+          [-3.32, 1.26, brass],
+          [-3.24, 1.26, brass],
+          [-3.16, 1.2, steel],
+          [-0.99, 1.09, iron],
+          [-0.91, 1.18, steel],
+          [-0.7, 1.18, iron],
+          [-0.62, 1.075, steel],
+          [1.84, 0.978, iron],
+          [1.91, 1.074, steel],
+          [2.09, 1.074, iron],
+          [2.17, 0.956, steel],
+          [2.33, 0.94, iron],
+          [6.21, 0.825, iron],
+          [6.62, 0.897, steel],
+          [6.92, 1.04, iron],
+          [7.16, 1.05, steel],
+          [7.23, 0.998, iron],
+          [7.33, 1.076, steel],
+          [bore.length, 1.076, iron],
+          [bore.length, 0.835, steel],
+          [bore.length, 0.52, 2895924],
+          [6.15, 0.52, 1317664]
+        ], n);
+        box(steel, 0, 3.54, -2.97, 0.76, 0.22, 0.76);
+        block(ring(9, 0.151), 0, 3.75, -2.96, 0.08, brass, dark);
+        box(brass, 0, 4.32, 6.87, 0.105, 0.18, 0.19);
+        return barrel;
+      }
+      turned(0, bore.height, 0, bore.pitch, [
         [-4.92, 0.21],
         [-4.62, 0.44, steel],
         [-4.22, 0.29, iron],
@@ -208,8 +352,8 @@ window.GloryDefenses = (() => {
         [2.04, 0.89, steel],
         [6.22, 0.722, iron],
         [6.66, 0.862, steel],
-        [7.05, 0.846, iron],
-        [7.05, 0.398, steel],
+        [bore.length, 0.846, iron],
+        [bore.length, 0.398, steel],
         [5.83, 0.398, 1580321]
       ], n);
       return barrel;
@@ -243,6 +387,7 @@ window.GloryDefenses = (() => {
       }
     }
     function coast() {
+      const floor = hillside();
       const plan = [[-20, -10], [-13, -17], [13, -17], [20, -10], [20, 9], [10, 17], [-10, 17], [-20, 9]];
       block(plan, 0, -4, 0, 6.4, mortar, dust, 0.925);
       strip(stone, row(plan, -0.7, 1.02), row(plan, 1.43, 0.964), 0.32);
@@ -282,12 +427,20 @@ window.GloryDefenses = (() => {
         );
       }
       box(wood, 0, 2.76, 6.24, 9.1, 0.34, 1.25);
-      at(0, 2.97, 2.33, 0.056, 1.89, () => gun(true));
+      at(0, 2.97, 2.33, 0.056, 2.56, () => gun(true));
       at(-11.24, 2.4, -9.7, pi / 2, 0.94, () => shelter(8.4, 4.55, 2.91, roof));
-      for (let j = 0; j < 3; j++) chest(10.35, 2.4, -10.5 + j * 2.62);
-      for (let j = 0; j < 6; j++) box(brick, 0, -3, -20.14 + j * 0.89, 7.4, 3.44 + 0.41 * j, 1.03, sandstone);
+      for (let j = 0; j < 3; j++) chest(11.11, 2.4, -10.5 + j * 2.62);
+      if (!floor) for (let j = 0; j < 6; j++) box(brick, 0, -3, -20.14 + j * 0.89, 7.4, 3.44 + 0.41 * j, 1.03, sandstone);
       for (const side of [-1, 1]) for (let j = 0; j < 4; j++)
         box(mortar, side * 18.89, 0.26 + 1.04 * j, -3, 0.56, 0.18, 14.5, ashlar);
+      if (floor) at(0, 0, 0, pi, 1, () => retaining(
+        plan.map(([x, z]) => [-x, -z]),
+        -0.7,
+        1.02,
+        16.54,
+        (x, z) => floor(-x, -z),
+        2.38
+      ));
     }
     function standard(y) {
       group.userData.signal = { head: point(0, y + 8.78, 0), foot: point(0, y, 0)[1] };
@@ -339,10 +492,116 @@ window.GloryDefenses = (() => {
       box(finish.roof, 0, height + 0.78, 0, w + 1.2, main ? 3.55 : 2.6, w + 1.2, 6778999, 0.16);
       if (main) standard(height + 4.27);
     }
+    function hillside() {
+      if (!site) return;
+      const pad = foundation(kind, site);
+      if (!pad) return;
+      group.userData.foundation = { rise: pad.rise };
+      return pad.floor;
+    }
+    function retaining(plan, top, radius, gateEnd, floor, landingHeight = 1.79) {
+      const rim = [];
+      for (let i = 0; i < plan.length; i++) {
+        const [a, b] = plan[i], [c, d] = plan[(i + 1) % plan.length];
+        const n = Math.ceil(Math.hypot(a - c, b - d) * radius / 3.9);
+        for (let j = 0; j < n; j++) {
+          const x = (a + (c - a) * j / n) * radius, z2 = (b + (d - b) * j / n) * radius, r = Math.hypot(x, z2);
+          const dist = (t) => Math.min(36.3 / group.scale.x, r + t) / r;
+          const pos = (y2, t) => point(x * dist(t), y2, z2 * dist(t));
+          const ground = (t) => floor(x * dist(t), z2 * dist(t));
+          const toe = Math.min(ground(0), ground(2.3), ground(4.9), ground(7.6), ground(10), ground(13));
+          const bench = -(5.7 + 3.8 * Math.min(3, Math.max(0, Math.round(-toe / 9))));
+          rim.push({ pos, toe, bench, corner: !j, x, z: z2, r });
+        }
+      }
+      let last = rim.map((p) => p.pos(top, 0));
+      const course2 = (tone, y2, w, v = 0.18) => {
+        const lower = rim.map((p) => p.pos(typeof y2 === "function" ? y2(p) : y2, w));
+        strip(tone, lower, last, v);
+        last = lower;
+      };
+      course2(12497819, top - 0.26, 0.18);
+      course2(9273711, top - 0.75, 0.26);
+      course2(6643283, top - 0.92, 0.22);
+      const deepest = Math.min(...rim.map((p) => p.bench));
+      for (let y2 = -1; y2 > deepest; y2 -= 3.8) {
+        const cut2 = (p, h2) => Math.max(p.bench, y2 + h2);
+        course2(10391674, (p) => cut2(p, -1.6), -y2 * 0.16 + 0.23, 0.27);
+        course2(6643285, (p) => cut2(p, -1.76), -y2 * 0.16 + 0.26);
+        course2(8944749, (p) => cut2(p, -3.34), -y2 * 0.16 + 0.51, 0.29);
+        course2(11773325, (p) => cut2(p, -3.53), -y2 * 0.16 + 0.73);
+        course2(6840146, (p) => cut2(p, -3.8), -y2 * 0.16 + 0.74);
+      }
+      const rock = (tone, f, width, noise) => {
+        const lower = rim.map((p, j) => {
+          const bed = Math.min(p.toe, rim[(j + 1) % rim.length].toe, rim[(j + rim.length - 1) % rim.length].toe) - 3.1;
+          return p.pos(p.bench + f * (Math.min(p.bench - 1, bed) - p.bench), width + rand() * noise);
+        });
+        strip(tone, lower, last, 0.53);
+        last = lower;
+      };
+      rock(7631694, 0.025, 3.98, 1.1);
+      rock(10065290, 0.35, 4.9, 1.7);
+      rock(8946550, 0.69, 7.15, 1.82);
+      rock(9407099, 1, 9.9, 2.6);
+      for (const [i, p] of rim.entries()) {
+        if (!p.corner && i % 3 || p.toe > -2 || p.z > 0 && Math.abs(p.x) < 3.1) continue;
+        const base = Math.max(p.bench - 0.43, p.toe - 1.2), h2 = top - base - 0.57;
+        if (h2 < 1) continue;
+        at(p.x, base, p.z, Math.atan2(p.x, p.z), 1, () => {
+          const r = p.corner ? 1.09 : 0.78;
+          const pier = (y2, w, d) => row(rect(w * r, d + 1.2), y2, 1, 0, (d - 1.2) / 2);
+          strip(9470833, pier(0, 2.35, 2.65 + h2 * 0.18), pier(h2, 1.49, 1.01), 0.26);
+          box(12036757, 0, h2 - 0.08, 0.13, 1.83 * r, 0.34, 2.45, 13681317, 0.93);
+          if (h2 > 4.3) box(7694681, 0, 0.4, 0.62 + h2 * 0.09, 2.56 * r, 0.62, 4.2 + h2 * 0.18, stone, 0.94);
+        });
+      }
+      const run = Math.min(10.3, 33 - gateEnd);
+      function step(x, z2, w, d, y2, side, parapet = true) {
+        const b = Math.min(y2 - 0.49, floor(x, z2) - 2.4, floor(x - w / 2, z2) - 1.7, floor(x + w / 2, z2) - 1.7);
+        box(8550763, x, b, z2, w, y2 - b, d, ashlar);
+        if (!parapet) return;
+        if (side) box(7235678, x, b, z2 + d / 2 - 0.18, w, y2 + 0.47 - b, 0.44, 11708051);
+        else for (const sign of [-1, 1])
+          box(mortar, x + sign * (w / 2 - 0.21), b, z2, 0.46, y2 + 0.4 - b, d, 11708051);
+      }
+      const h = Math.max(0, landingHeight + 0.02 - floor(0, gateEnd + run));
+      if (h < 10) {
+        const n = Math.ceil(run / 0.67);
+        let y2 = landingHeight - h;
+        for (let j = n - 1; j >= -2; j--) {
+          const z2 = gateEnd + (j + 0.5) * run / n;
+          y2 = Math.max(y2, landingHeight - h * Math.max(0, j + 1) / n);
+          if (site == null ? void 0 : site.terraced) y2 = Math.min(landingHeight, Math.max(y2, floor(0, z2) + 0.07, floor(-2.35, z2), floor(2.35, z2)));
+          step(0, z2, 5.15, run / n + 0.02, y2, false);
+        }
+        return;
+      }
+      const dir = floor(8, 28) > floor(-8, 28) ? 1 : -1, front = gateEnd + 2.22;
+      const count = h > 23 ? 3 : 2;
+      const landings = [0, 7.7 * dir, -8.1 * dir, 8.4 * dir];
+      let z = front, y = landingHeight;
+      step(0, gateEnd - 0.26, 4.62, 2.06, y, false);
+      for (let i = 0; i < count; i++) {
+        const a = landings[i], b = landings[i + 1], sign = Math.sign(b - a);
+        const landing = i === 0 ? 4.62 : 3.31;
+        const from = a + sign * landing / 2, to = b - sign * 1.65;
+        const n = Math.ceil(Math.abs(to - from) / 0.53), stride = (to - from) / n;
+        const end = i + 1 === count ? floor(b, z) : Math.max(floor(b, z), y - h * (i ? 0.4 : 0.2));
+        for (let j = 0; j < n; j++)
+          step(from + stride * (j + 0.5), z, Math.abs(stride) + 0.015, 3.25, y + (end - y) * (j + 1) / (n + 1), true);
+        const edge = i === count - 1;
+        step(b, z + (edge ? 0 : 1.63), 3.32, edge ? 3.25 : 6.51, end, true, !edge);
+        if (!i) step(0, front, 4.62, 3.27, y, true);
+        z += 3.26;
+        y = end;
+      }
+    }
     function small() {
+      const floor = hillside();
       const p = [[-16, -11], [-10, -16], [11, -16], [16, -11], [16, 11], [10, 16], [-10, 16], [-16, 11]];
       block(p, 0, -3, 0, 5.01, mortar, dust);
-      strip(loam, row(p, -1.8, 1.37), row(p, 0.62, 1.18), 0.29);
+      if (!floor) strip(loam, row(p, -1.8, 1.37), row(p, 0.62, 1.18), 0.29);
       strip(turf, row(p, 0.62, 1.18), row(p, 1.67, 1.12), 0.21);
       strip(mud, row(p, 1.67, 1.12), row(p, 0.94, 1.023), 0.16);
       strip(finish.plinth, row(p, -1.1, 1.062), row(p, 2.25, 1.012));
@@ -375,6 +634,7 @@ window.GloryDefenses = (() => {
       at(11.06, 8.39, 0, pi / 2, 0.94, () => gun(false));
       chest(-8.4, 2.01, 4.2);
       chest(-8.4, 2.01, 6.53);
+      if (floor) retaining(p, 0.62, 1.18, 22.08, floor);
     }
     function gate(d, h) {
       rigid("gate", point(0, 0.49, d), () => gatehouse(d, h));
@@ -413,6 +673,7 @@ window.GloryDefenses = (() => {
       for (let k = 0; k < 8; k++) box(k % 2 ? timber : wood, 0, 1.18, d + 1.84 + k * 0.71, 4.27, 0.68, 0.7);
     }
     function bastions(large) {
+      const floor = hillside();
       const count = large ? 5 : 4, step = tau / count, size = large ? 1 : 0.923;
       const plan = [];
       for (let i = 0; i < count; i++) for (const [a, r] of [[-0.34, 17.4], [-0.29, 21.7], [-0.076, 24.44], [0, 26.06], [0.076, 24.44], [0.29, 21.7], [0.34, 17.4]]) {
@@ -439,7 +700,7 @@ window.GloryDefenses = (() => {
         [h - 0.39, 0.7, loam],
         [4.15, 0.606, finish.band]
       ];
-      for (let i = 1; i < layers.length; i++) {
+      for (let i = floor ? 2 : 1; i < layers.length; i++) {
         const [prev, k] = layers[i - 1], [y, m, tone] = layers[i];
         strip(tone, row(plan, prev, k), row(plan, y, m), 0.19);
       }
@@ -482,7 +743,8 @@ window.GloryDefenses = (() => {
           if (i === 0) gate(depth * 0.926, h);
           else if (large) {
             const face = [[-4.1, 0], [4.1, 0], [0, 5.29]];
-            block(face, 0, -2.6, depth * 1.18, 4.42, stone, turf, 0.92);
+            const bed = floor ? Math.min(-2.6, floor(Math.sin(i * step) * 25, Math.cos(i * step) * 25) - 3) : -2.6;
+            block(face, 0, bed, depth * 1.18, 1.82 - bed, stone, turf, 0.92);
             strip(ashlar, row(face, 1.47, 0.96, 0, depth * 1.18), row(face, 1.78, 0.96, 0, depth * 1.18));
           }
           if (i === 1 || large && i === count - 1)
@@ -491,10 +753,34 @@ window.GloryDefenses = (() => {
       }
       at(-2.58, 4.12, -7.08, 0, large ? 1 : 0.88, () => lookout(large ? 14.85 : 13.33, true));
       for (const side of [-1, 1]) at(side * 7.3 * size, 4.1, 0.45, pi / 2, size, () => shelter(8.46, 3.29, 5.87, side < 0 ? roof : 9655870));
+      if (floor) retaining(plan, 0.59, 1.22, large ? 22.62 : 21.25, floor);
     }
     const runs = [];
     function course(kind2, start, span, base = 0) {
       runs.push({ end: coords.length, kind: kind2, start, span, base });
+    }
+    function detached(make) {
+      var _a;
+      const fit = group.userData.fit = (_a = site == null ? void 0 : site.fit) != null ? _a : 1;
+      const sides = group.userData.faces = faces(kind);
+      for (const side of sides) {
+        side.x *= fit;
+        side.z *= fit;
+        side.depth *= fit;
+        side.offset *= fit;
+        const first = coords.length, courseStart = runs.length;
+        make();
+        const { nx, nz, index } = side;
+        const width = [0.57, 0.61, 0.59, 0.565][index];
+        for (let i = first; i < coords.length; i += 3) {
+          const x = coords[i] * width * fit, z = (coords[i + 2] - fronts[kind]) * 0.56 * fit;
+          coords[i] = side.x + nz * x + nx * z;
+          coords[i + 1] *= 0.91 * fit;
+          coords[i + 2] = side.z + nz * z - nx * x;
+        }
+        side.end = coords.length;
+        for (let j = courseStart; j < runs.length; j++) runs[j].side = side;
+      }
     }
     function fence() {
       for (const line of [[-24, 11, -10, 17], [-8.8, 16.65, 8.81, 16.23], [10, 16.35, 24.5, 11.35]])
@@ -739,25 +1025,26 @@ window.GloryDefenses = (() => {
     }
     switch (kind) {
       case "small_fortress":
-        at(0, 0, 0, 0.54, 1, small);
+        at(0, 0, 0, bearing[kind], 1, small);
         break;
       case "fortress":
-        at(0, 0, 0, 0.22, 1, () => bastions(false));
+        at(0, 0, 0, bearing[kind], 1, () => bastions(false));
         break;
       case "large_fortress":
-        at(0, 0, 0, 0.15, 1, () => bastions(true));
+        at(0, 0, 0, bearing[kind], 1, () => bastions(true));
         break;
       case "coastal_fort":
+        group.scale.setScalar(gunScale);
         coast();
         break;
       case "fence":
-        fence();
+        detached(fence);
         break;
       case "bunker":
-        bunker();
+        detached(bunker);
         break;
       case "trench":
-        trench();
+        detached(trench);
         break;
       case "bridge":
         crossing(seed, level);
@@ -786,48 +1073,45 @@ window.GloryDefenses = (() => {
     x = clamp(x);
     return x * x * (3 - 2 * x);
   };
-  function poseWork(group, { progress = 1, yaw, weight = 0, workers, t }, height) {
+  function poseWork(group, { progress = 1, workers, t }, height) {
     var _a;
     const w = sites.get(group);
     if (!w) return;
     const mesh = group.children[0], g = mesh.geometry, p = g.attributes.position, xyz = p.array;
     if (!w.flat) {
       w.flat = xyz.slice();
-      w.home = group.rotation.y;
       g.computeBoundingSphere();
       g.boundingSphere.radius += 9;
       p.setUsage(w.T.DynamicDrawUsage);
     }
-    const diff = (yaw != null ? yaw : w.home) - w.home;
-    const facing = w.home + clamp(weight) * Math.atan2(Math.sin(diff), Math.cos(diff));
-    if (w.facing === facing && w.progress === progress && progress === 1) return;
-    group.rotation.y = w.facing = facing;
+    if (w.progress === progress && progress === 1) return;
     w.progress = progress;
-    const c = Math.cos(facing), s = Math.sin(facing), origin = group.position;
+    const origin = group.position, fit = group.userData.fit;
     const foot = height(origin.x, origin.z);
-    const ground = (x, z) => height(origin.x + c * x + s * z, origin.z + c * z - s * x) - foot;
+    const ground = (x, z) => height(origin.x + x, origin.z + z) - foot;
     const floor = (x, z) => Math.min(2.4, Math.max(-2.4, ground(x, z)));
     let first = 0;
-    for (const { kind, start, span, end, base } of w.runs) {
+    for (const { kind, start, span, end, base, side } of w.runs) {
       const u = smooth((progress - start) / span), v = 1 - u;
       if (u === 0) xyz.fill(0, first, end);
       else for (let i = first; i < end; i += 3) {
-        const x = w.flat[i];
-        let y = w.flat[i + 1], z = w.flat[i + 2];
+        let x = w.flat[i], y = w.flat[i + 1], z = w.flat[i + 2], slide = 0;
         if (progress < 1) {
           if (kind === "earth") {
-            const delay = 36e-4 * Math.abs(x) + 0.027 * Math.max(0, y);
+            const delay = 36e-4 * Math.abs(side.nz * x - side.nx * z) + 0.027 * Math.max(0, y);
             y -= (1 - smooth((progress - delay) / span)) * Math.max(0, y + 0.24);
           } else if (kind === "stake") {
             y -= 6.9 * v;
-            z += 4.35 * base * v;
+            slide = 2.45 * base * v;
           } else if (kind === "bag") {
             y -= v * (base + 1.69) - 1.81 * Math.sin(pi * u);
-            z -= v * 4.4;
+            slide = -v * 2.5;
           } else if (kind === "roof") {
             y -= v * 6.25;
-            z -= v * 3;
+            slide = -v * 1.7;
           } else y -= v * base;
+          x += side.nx * slide * fit;
+          z += side.nz * slide * fit;
         }
         xyz[i] = x;
         xyz[i + 1] = y + floor(x, z);
@@ -841,9 +1125,9 @@ window.GloryDefenses = (() => {
     if (!w.shaded && progress === 1 && window.GloryAtlas) {
       const world = new Float32Array(xyz.length), color = g.attributes.color;
       for (let i = 0; i < xyz.length; i += 3) {
-        world[i] = origin.x + c * xyz[i] + s * xyz[i + 2];
+        world[i] = origin.x + xyz[i];
         world[i + 1] = origin.y + xyz[i + 1];
-        world[i + 2] = origin.z + c * xyz[i + 2] - s * xyz[i];
+        world[i + 2] = origin.z + xyz[i + 2];
       }
       GloryAtlas.shelter(world, color.array, 0, world.length, origin);
       color.needsUpdate = w.shaded = true;
@@ -857,7 +1141,8 @@ window.GloryDefenses = (() => {
     }
   }
   function implementsAtSite(T, group) {
-    const fence = group.name === "fence", bunker = group.name === "bunker";
+    const fence = group.name === "fence", bunker = group.name === "bunker", fit = group.userData.fit;
+    const reachRadius = reach[group.name];
     const matrix = new T.Matrix4(), tint = new T.Color();
     const batches = [];
     function batch(geo, color, count) {
@@ -885,17 +1170,18 @@ window.GloryDefenses = (() => {
     function animate(workers, t, progress, floor, ground) {
       for (const mesh of batches) mesh.count = 0;
       const done = 1 - smooth((progress - 0.984) / 0.016);
-      for (const { x, z, scale, index, side = 1, type = group.name } of workers) {
+      for (const { x, z, scale, index, nx, nz, side = 1, type = group.name } of workers) {
         const hammer = type === "fence", bag = type === "bunker";
-        const { x: reach, y, z: offset, cycle, phase, age: landed } = GloryFoot.contact(type, t, index);
-        const base = ground(x, z) - 0.18, px = x - offset * scale, pz = z + reach * scale, py = base + y * scale;
+        const { x: reach2, y, z: offset, cycle, phase, age: landed } = GloryFoot.contact(type, t, index);
+        const base = ground(x, z) - 0.18, py = base + y * scale;
+        const px = x + (nx * reach2 - nz * offset) * scale, pz = z + (nz * reach2 + nx * offset) * scale;
         if (hammer) {
           const bed = floor(px, pz) - 0.36;
           const top = (py - bed) * smooth(progress / 0.04) * done;
-          put(pegs, px, bed + top / 2, pz, 0.74, top, 0.74);
+          put(pegs, px, bed + top / 2, pz, 0.74 * fit, top, 0.74 * fit);
         } else if (bag && cycle >= 0) {
           const k = done * smooth(landed / 0.07);
-          put(bags, px, py - (1 - k) * 1.25, pz, 8 * scale, 3.7 * scale * k, 4.5 * scale);
+          put(bags, px, py - (1 - k) * 1.25, pz, (nx ? 4.5 : 8) * scale, 3.7 * scale * k, (nx ? 8 : 4.5) * scale);
         }
         if (cycle < 0) continue;
         const throwing = type === "trench" && phase >= 0.5;
@@ -905,16 +1191,19 @@ window.GloryDefenses = (() => {
         for (let j = 0; j < 9; j++) {
           const angle = j * 2.394 + cycle + index;
           const r = Math.sin(angle * 13) * 0.5 + 0.5;
-          const speed = age * (1.42 + r * 2.49);
-          const u = (throwing ? x + 4 * side * scale : px) + Math.cos(angle) * speed;
-          const v = (throwing ? z + 44 * scale : pz) + Math.sin(angle) * speed + age * (throwing ? 3 : 0);
+          const speed = age * (1.42 + r * 2.49) * fit;
+          const range = 44 * scale + age * 3 * fit;
+          const u = (throwing ? x + nx * range + nz * 4 * side * scale : px) + Math.cos(angle) * speed;
+          const v = (throwing ? z + nz * range - nx * 4 * side * scale : pz) + Math.sin(angle) * speed;
           const h = (throwing ? base + 18 * scale : py) * (1 - age) + floor(u, v) * age + arc * (1.12 + r * 2.41);
-          const radius = done * (1 - age) * (0.13 + 0.44 * r) * (throwing ? 1.38 : 1);
+          const radius = done * (1 - age) * (0.13 + 0.44 * r) * (throwing ? 1.38 : 1) * fit;
+          const limit = fit * reachRadius - 1.7 * radius;
+          const k = Math.min(1, limit / (Math.hypot(u, v) || 1));
           put(
             debris,
-            u,
+            u * k,
             h,
-            v,
+            v * k,
             radius,
             radius * (hammer ? 0.37 : 0.84),
             radius * (hammer ? 1.7 : 1),
@@ -937,5 +1226,5 @@ window.GloryDefenses = (() => {
     }
     return { animate, dispose };
   }
-  return { build, bridge, poseWork };
+  return { build, bridge, poseWork, faces, fitBank, dryRadius, mountainLevel };
 })();

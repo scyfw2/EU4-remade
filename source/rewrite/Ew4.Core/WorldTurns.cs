@@ -253,6 +253,74 @@ public static class WorldTurns
         WorldUnitLayers.Surface(state).Where(u => u.Owner == owner && u.CommanderId != null && u.Combatant.TrainedSkill(22))
             .SelectMany(u => map.Within(u.Cell, 1, includeCenter: true)).ToHashSet();
 
+    // Build the same inputs for end-of-turn settlement and the read-only battlefield view.
+    private sealed class RecoverySources
+    {
+        private readonly WorldTurnRules rules;
+        private readonly HexMap sites;
+        private readonly IReadOnlyDictionary<string, int>? presetHealing;
+        private ILookup<int, UnitState> healers;
+
+        public RecoverySources(WorldState state, WorldTurnRules rules, HexMap sites)
+        {
+            this.rules = rules;
+            this.sites = sites;
+            presetHealing = rules.Extensions?.PresetAurasEnabled == true ? SkillPresets.HealingAuras(state, rules.Extensions) : null;
+            healers = Index(state);
+        }
+
+        private static ILookup<int, UnitState> Index(WorldState state) => state.Units.Where(u => u.Support.AdjacentHealing != 0
+            && u.CommanderId != null && !WorldUnitLayers.Air(state, u) && state.Cells[u.Cell].Terrain.Active).ToLookup(u => u.Cell);
+
+        public void RefreshHealers(WorldState state) => healers = Index(state);
+
+        public UnitEndInput Input(WorldState state, UnitState u, bool supplied, SupplyNetwork? architecture)
+        {
+            bool air = WorldUnitLayers.Air(state, u);
+            int field = rules.Extensions?.PresetsEnabled == true ? SkillPresets.FieldHealing(u.Combatant, rules.Extensions) : 0;
+            int adjacent = !air && healers.Count > 0 ? checked((int)sites.Within(u.Cell, 1).SelectMany(c => healers[c])
+                .Where(h => WorldDiplomacy.Allied(state, h.Owner, u.Owner)).Sum(h => (long)h.Support.AdjacentHealing)) : 0;
+            return new()
+            {
+                Id = u.Id, Health = u.Combatant.Health, MaximumHealth = u.Combatant.MaximumHealth, IgnoreSiteEffects = air,
+                ConstructionTurns = u.Combatant.ConstructionTurns, Acted = u.Acted, ForceRecovery = u.ForceRecovery,
+                Shortage = state.RegionalSupply ? (u.HungerPenalty ?? state.Factions.Single(f => f.Id == u.Owner).Shortage)
+                    : supplied ? 0 : state.Factions.Single(f => f.Id == u.Owner).Shortage,
+                Firefighter = u.Combatant.TrainedSkill(2), SupervisedFort = state.RegionalSupply ? u.Combatant.Profile.Category == "fort"
+                    && architecture!.Architect(u.Cell, false) : u.SupervisedFort,
+                HasCommander = u.CommanderId != null || field > 0,
+                VeterancyHealing = rules.VeterancyHealing.GetValueOrDefault(u.Veterancy),
+                FieldHealing = checked(u.Support.FieldHealing + field),
+                AdjacentHealing = air ? 0 : checked((presetHealing?.GetValueOrDefault(u.Id) ?? 0) + adjacent),
+                TitleHealing = u.Support.TitleHealing, Burning = u.Burning
+            };
+        }
+    }
+
+    public static HashSet<string> RecoveringUnits(WorldState state, WorldTurnRules rules)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        if (state.Units.All(u => u.Combatant.Health >= u.Combatant.MaximumHealth)) return result;
+        var map = new HexMap(state.Width, state.Height);
+        var recovery = new RecoverySources(state, rules, map);
+        var supplied = state.RegionalSupply ? null : state.Factions.Where(f => f.Shortage > 0)
+            .ToDictionary(f => f.Id, f => LogisticsRange(state, map, f.Id));
+        var sieges = new HashSet<int>();
+        foreach (var u in state.Units)
+        {
+            if (u.Combatant.Health >= u.Combatant.MaximumHealth || u.Combatant.Health <= 0) continue;
+            var architecture = state.RegionalSupply && u.Combatant.Profile.Category == "fort" ? SupplyNetwork.For(state, u.Owner) : null;
+            var input = recovery.Input(state, u, supplied?.GetValueOrDefault(u.Owner)?.Contains(u.Cell) == true, architecture);
+            var cell = state.Cells[u.Cell];
+            bool besieged = cell.BuildingKind == "city" && cell.BesiegedOwner == u.Owner;
+            bool used = besieged && sieges.Contains(u.Cell);
+            var recovered = TurnSettlement.Recover(input, cell.BuildingKind, rules.Building(cell)?.Healing ?? 0, besieged, ref used);
+            if (used) sieges.Add(u.Cell);
+            if (recovered.Health > input.Health) result.Add(u.Id);
+        }
+        return result;
+    }
+
     private static WorldState EndFaction(WorldState state, WorldTurnRules rules, List<WorldNotice> notices, bool collectQuietTurns)
     {
         string faction = state.ActiveFaction;
@@ -269,9 +337,7 @@ public static class WorldTurns
         var unitSlots = workingUnits.Select((u, i) => (u.Id, i)).ToDictionary(p => p.Id, p => p.i);
         var unitsByCell = workingUnits.Where(u => u.Owner == faction).ToLookup(u => u.Cell, u => u.Id);
         var allOccupants = workingUnits.Where(u => !WorldUnitLayers.Air(state, u)).ToLookup(u => u.Cell, u => u.Owner);
-        var healers = workingUnits.Where(u => !WorldUnitLayers.Air(state, u) && u.CommanderId != null && state.Cells[u.Cell].Terrain.Active)
-            .ToLookup(u => u.Cell);
-        var presetHealing = rules.Extensions?.PresetAurasEnabled == true ? SkillPresets.HealingAuras(state, rules.Extensions) : null;
+        var recovery = new RecoverySources(state, rules, sites);
         bool deaths = false;
         foreach (int cellId in selectedCells)
         {
@@ -286,22 +352,7 @@ public static class WorldTurns
                 BuildingKind = cell.BuildingKind, BuildingLevel = cell.BuildingLevel, BuildingHealing = building?.Healing ?? 0,
                 Besieged = cell.BuildingKind == "city" && cell.BesiegedOwner == faction,
                 Environment = cell.Environment, DegradeBuilding = ownsLand, DecayEnvironment = ownsLand,
-                Units = occupants.Select(u => new UnitEndInput
-                {
-                    Id = u.Id, Health = u.Combatant.Health, MaximumHealth = u.Combatant.MaximumHealth, IgnoreSiteEffects = WorldUnitLayers.Air(state, u),
-                    ConstructionTurns = u.Combatant.ConstructionTurns, Acted = u.Acted, ForceRecovery = u.ForceRecovery,
-                    Shortage = state.RegionalSupply ? (u.HungerPenalty ?? state.Factions.Single(f => f.Id == faction).Shortage)
-                        : supplied.Contains(cellId) ? 0 : state.Factions.Single(f => f.Id == faction).Shortage,
-                    Firefighter = u.Combatant.TrainedSkill(2), SupervisedFort = state.RegionalSupply ? u.Combatant.Profile.Category == "fort"
-                        && architecture!.Architect(cellId,false) : u.SupervisedFort,
-                    HasCommander = u.CommanderId != null || SkillPresets.FieldHealing(u.Combatant, rules.Extensions) > 0,
-                    VeterancyHealing = rules.VeterancyHealing.TryGetValue(u.Veterancy, out int heal) ? heal : 0,
-                    FieldHealing = checked(u.Support.FieldHealing + SkillPresets.FieldHealing(u.Combatant, rules.Extensions)),
-                    AdjacentHealing = WorldUnitLayers.Air(state, u) ? 0 : checked((presetHealing?.GetValueOrDefault(u.Id) ?? 0) + (int)sites.Within(u.Cell, 1)
-                        .SelectMany(c => healers[c]).Where(h => WorldDiplomacy.Allied(state, h.Owner, u.Owner))
-                        .Sum(h => (long)h.Support.AdjacentHealing)),
-                    TitleHealing = u.Support.TitleHealing, Burning = u.Burning
-                }).ToArray()
+                Units = occupants.Select(u => recovery.Input(state, u, supplied.Contains(cellId), architecture)).ToArray()
             }, random, rules.Settlement);
             cells[cellId] = cell with { Environment = result.Environment, BuildingLevel = result.BuildingLevel,
                 BesiegedOwner = result.SiegeUsed || cell.BesiegedOwner != cell.Owner ? null : cell.BesiegedOwner };
@@ -323,7 +374,7 @@ public static class WorldTurns
                     unitSlots = workingUnits.Select((u, i) => (u.Id, i)).ToDictionary(p => p.Id, p => p.i);
                     unitsByCell = workingUnits.Where(u => u.Owner == faction).ToLookup(u => u.Cell, u => u.Id);
                     allOccupants = workingUnits.Where(u => !WorldUnitLayers.Air(state, u)).ToLookup(u => u.Cell, u => u.Owner);
-                    healers = workingUnits.Where(u => !WorldUnitLayers.Air(state, u) && u.CommanderId != null && state.Cells[u.Cell].Terrain.Active).ToLookup(u => u.Cell);
+                    recovery.RefreshHealers(state);
                     if (state.RegionalSupply) architecture = SupplyNetwork.For(state,faction);
                     random = new Ew4Random(state.RandomState);
                     deaths = true;

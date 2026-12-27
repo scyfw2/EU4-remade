@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>据点驻军与城防交战 · 荣耀之战</title>
+<title>演练观摩 · 平衡版 3D</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#324136;color:#f7edda;font:14px/1.45 "Microsoft YaHei",sans-serif;user-select:none;overflow:hidden}
 :root{--gold:#e5c182;--rule:#ebc6874a;--ink:#152c30;--dark:linear-gradient(143deg,#18373bf7,#102329fa);--serif:"STSong","SimSun",serif;--sidebar:262px}
@@ -154,7 +154,8 @@ aside{max-height:calc(100% - 42px);overflow-y:auto;scrollbar-width:thin;scrollba
  #branches button{flex-direction:row}#branches svg{width:22px;height:22px}
  #site,#battleNote{display:none}header{display:none}
 }
-#tabs button{font-size:13px;padding-left:1px;padding-right:1px}
+#tabs button{font-size:12px;min-width:0;padding-left:0;padding-right:0}
+@media(max-height:490px) and (min-width:580px){#tabs button{font-size:11px;letter-spacing:0}}
 body:not(.upgrading) .works-only,.upgrading :is(#mission,#kinds,#cityRow,#site,#bearings,#legend,aside>.label){display:none!important}
 #workKinds{margin:8px 0}
 #workKinds button{padding:4px 0;font-size:13px;min-height:30px}
@@ -172,15 +173,15 @@ body:not(.upgrading) .works-only,.upgrading :is(#mission,#kinds,#cityRow,#site,#
   #workKinds button{min-height:22px;padding:2px}
 }
 </style>
-<canvas id="scene" aria-label="驻军沙盘，拖动旋转，滚轮缩放"></canvas>
+<canvas id="scene" aria-label="演练观摩沙盘，拖动旋转，滚轮缩放"></canvas>
 <div id="shade"></div>
 <div id="badge" hidden><canvas id="colors" width="384" height="240"></canvas><span></span><i></i><canvas id="portrait" width="112" height="112"></canvas></div>
 <aside class="card">
 <header>
 <svg viewBox="0 0 48 52" aria-hidden="true"><path d="M5 8h8V3h6v5h10V3h6v5h8v8H5zM7 16h34v9q0 16-17 24Q7 41 7 25z"/><path d="M11 20v6q1 11 13 18 12-7 13-18v-6H11z" fill="#e4c18719"/><path d="m24 22 2 6 6 .3-5 4 2 6-5-3.6-5 3.6 2-6-5-4 6-.3z" fill="currentColor"/></svg>
-<div><small>GARRISON</small><h1>据点驻军</h1></div>
+<div><small>DRILL VIEWER</small><h1>演练观摩</h1></div>
 </header>
-<div class="choices" id="tabs"><button id="drills">驻防演练</button><button id="fighting">城防交战</button><button id="building">建筑升级</button></div>
+<div class="choices" id="tabs"><button id="drills">驻防演练</button><button id="fighting">城防交战</button><button id="building">建筑升级</button><button id="flags" title="观摩城市、工厂和马场换旗">换旗演示</button></div>
 <div class="choices works-only" id="workKinds" role="group" aria-label="选择建筑">
 <button data-work="city">城镇</button><button data-work="industry">工厂</button><button data-work="stable">马场</button><button data-work="port">港口</button><button data-work="farmland">农田</button>
 </div>
@@ -245,54 +246,57 @@ body:not(.upgrading) .works-only,.upgrading :is(#mission,#kinds,#cityRow,#site,#
 </div>
 <div id="notice">正在布置驻军…</div>
 <script>window.addEventListener("error",e=>{const n=document.getElementById("notice");n.hidden=false;n.textContent="预览加载失败，请保留旁边的 src 文件夹并启用 WebGL。 "+(e.message||"")})</script>
-<script src="three.min.js?v=51"></script>
-<script src="atlas.js?v=51"></script>
-<script src="nature.js?v=51"></script>
-<script src="asian-cities.js?v=51"></script>
-<script src="asian-flags.js?v=51"></script>
-<script src="capitals-orient.js?v=51"></script>
-<script src="capitals-indies.js?v=51"></script>
-<script src="capitals-rivers.js?v=51"></script>
-<script src="capitals-central.js?v=51"></script>
-<script src="capitals-east.js?v=51"></script>
-<script src="capitals-north.js?v=51"></script>
-<script src="capitals-south.js?v=51"></script>
-<script src="works-borough.js?v=51"></script>
-<script src="works-foundry.js?v=51"></script>
-<script src="works-stud.js?v=51"></script>
-<script src="architecture.js?v=51"></script>
-<script src="harbor.js?v=51"></script>
-<script src="fields.js?v=51"></script>
-<script src="upgrade-rig.js?v=51"></script>
-<script src="upgrade-signs.js?v=51"></script>
-<script src="upgrade-stud.js?v=51"></script>
-<script src="upgrade-farm.js?v=51"></script>
-<script src="upgrade.js?v=51"></script>
-<script src="gunner-head.js?v=51"></script>
-<script src="gunner-uniform.js?v=51"></script>
-<script src="infantry-head.js?v=51"></script>
-<script src="infantry-kit.js?v=51"></script>
-<script src="infantry-arms.js?v=51"></script>
-<script src="soldier.js?v=51"></script>
-<script src="rider.js?v=51"></script>
-<script src="horse.js?v=51"></script>
-<script src="artillery.js?v=51"></script>
-<script src="gunners.js?v=51"></script>
-<script src="watch-foot.js?v=51"></script>
-<script src="roof-post.js?v=51"></script>
-<script src="watch-horse.js?v=51"></script>
-<script src="watch-gun.js?v=51"></script>
-<script src="watch-streets.js?v=51"></script>
-<script src="watch-field.js?v=51"></script>
-<script src="watch-assault.js?v=51"></script>
-<script src="watch-barrage.js?v=51"></script>
-<script src="watch-engagement.js?v=51"></script>
-<script src="watch-shore.js?v=51"></script>
-<script src="watch-upgrade.js?v=51"></script>
-<script src="watch-player.js?v=51"></script>
-<script src="watch-site.js?v=51"></script>
-<script src="watch-market.js?v=51"></script>
-<script src="watch-yard.js?v=51"></script>
-<script src="watch-column.js?v=51"></script>
-<script src="watch-preview.js?v=51"></script>
+<script src="three.min.js?v=115"></script>
+<script src="atlas.js?v=115"></script>
+<script src="nature.js?v=115"></script>
+<script src="asian-cities.js?v=115"></script>
+<script src="asian-flags.js?v=115"></script>
+<script src="capitals-orient.js?v=115"></script>
+<script src="capitals-indies.js?v=115"></script>
+<script src="capitals-rivers.js?v=115"></script>
+<script src="capitals-central.js?v=115"></script>
+<script src="capitals-east.js?v=115"></script>
+<script src="capitals-north.js?v=115"></script>
+<script src="capitals-south.js?v=115"></script>
+<script src="works-borough.js?v=115"></script>
+<script src="regional-borough.js?v=115"></script>
+<script src="regional-market.js?v=115"></script>
+<script src="eastern-works.js?v=115"></script>
+<script src="works-foundry.js?v=115"></script>
+<script src="works-stud.js?v=115"></script>
+<script src="architecture.js?v=115"></script>
+<script src="harbor.js?v=115"></script>
+<script src="fields.js?v=115"></script>
+<script src="upgrade-rig.js?v=115"></script>
+<script src="upgrade-signs.js?v=115"></script>
+<script src="upgrade-stud.js?v=115"></script>
+<script src="upgrade-farm.js?v=115"></script>
+<script src="upgrade.js?v=115"></script>
+<script src="gunner-head.js?v=115"></script>
+<script src="gunner-uniform.js?v=115"></script>
+<script src="infantry-head.js?v=115"></script>
+<script src="infantry-kit.js?v=115"></script>
+<script src="infantry-arms.js?v=115"></script>
+<script src="soldier.js?v=115"></script>
+<script src="rider.js?v=115"></script>
+<script src="horse.js?v=115"></script>
+<script src="artillery.js?v=115"></script>
+<script src="gunners.js?v=115"></script>
+<script src="watch-foot.js?v=115"></script>
+<script src="roof-post.js?v=115"></script>
+<script src="watch-horse.js?v=115"></script>
+<script src="watch-gun.js?v=115"></script>
+<script src="watch-streets.js?v=115"></script>
+<script src="watch-field.js?v=115"></script>
+<script src="watch-assault.js?v=115"></script>
+<script src="watch-barrage.js?v=115"></script>
+<script src="watch-engagement.js?v=115"></script>
+<script src="watch-shore.js?v=115"></script>
+<script src="watch-upgrade.js?v=115"></script>
+<script src="watch-player.js?v=115"></script>
+<script src="watch-site.js?v=115"></script>
+<script src="watch-market.js?v=115"></script>
+<script src="watch-yard.js?v=115"></script>
+<script src="watch-column.js?v=115"></script>
+<script src="watch-preview.js?v=115"></script>
 </html>

@@ -77,5 +77,84 @@ window.GloryRivers=(()=>{
     }
     d.restore();return seen;
   }
-  return {trace,visible,glints};
+  // Trace a short cross-section of river beside a settlement. A shoreline
+  // only qualifies if water is bounded by two dry banks along the reach.
+  function banks({wet},p){
+    const q=p,candidates=[];
+    if(wet(q.x,q.y))return candidates;
+    for(let j=0;j<36;j++){
+      const nx=Math.cos(j*Math.PI/18),nz=Math.sin(j*Math.PI/18);
+      function section(t,guess){
+        const x=q.x-nz*t,z=q.y+nx*t;
+        const water=d=>wet(x+d*nx,z+d*nz);
+        let d=guess;
+        if(!t){
+          while(d<42&&!water(d))d++;
+          if(d===42)return null;
+        }else if(!water(d)){
+          for(let k=1;k<=6;k++){
+            if(water(d-k)){d-=k;break;}
+            if(water(d+k)){d+=k;break;}
+            if(k===6)return null;
+          }
+        }
+        let lo=d,hi=d;
+        while(water(lo-1)&&hi-lo<20)lo--;
+        while(water(hi+1)&&hi-lo<20)hi++;
+        const width=hi-lo+1;
+        if(width<3||width>19||water(lo-4)||water(hi+4))return null;
+        return {d:(lo+hi)/2,width};
+      }
+      const center=section(0,1);
+      if(!center||center.width>15||center.d>41)continue;
+      const hitX=q.x+nx*center.d,hitZ=q.y+nz*center.d;
+      if(Math.hypot(hitX-p.x,hitZ-p.y)>41)continue;
+      const chain=[center];
+      let variation=0;
+      for(const sign of [-1,1]){
+        let last=center;
+        for(let t=2;t<=48;t+=2){
+          const a=section(sign*t,last.d);
+          if(!a||Math.abs(a.d-last.d)>4||Math.abs(a.width-last.width)>5)break;
+          if(t<=16)variation+=Math.abs(a.width-center.width);
+          if(sign<0)chain.unshift(a);else chain.push(a);
+          last=a;
+        }
+      }
+      const i=chain.indexOf(center),min=-2*i,max=2*(chain.length-i-1);
+      if(min>-10||max<10||max-min<30)continue;
+      const long=min<=-16&&max>=16&&max-min>=52;
+      // Prefer a normal to the reach over a diagonal that only catches
+      // part of its width. At an estuary one end may widen into the sea.
+      const slope=Math.abs(chain[i+5].d-chain[i-5].d);
+      const cost=center.d+.53*slope+.22*variation+.07*(96-max+min);
+      if(!long&&slope>8)continue;
+      function at(t){
+        if(t<min||t>max)return null;
+        const k=(t-min)/2,a=chain[Math.floor(k)],b=chain[Math.ceil(k)],f=k%1;
+        return {d:a.d+f*(b.d-a.d),width:a.width+f*(b.width-a.width)};
+      }
+      candidates.push({nx,nz,...center,min,max,at,cost,long,slope,
+        edge:Math.round(j/6)%6});
+    }
+    // A single straight reach can be intersected by several rays. Do
+    // not count a glancing hit on the same bank as a second waterfront.
+    candidates.sort((a,b)=>Number(b.long)-Number(a.long)||a.cost-b.cost);
+    const chosen=[];
+    for(const b of candidates){
+      if(chosen.some(a=>{
+        if(a.edge===b.edge)return true;
+        const cos=a.nx*b.nx+a.nz*b.nz;
+        const gap=Math.hypot(a.nx*a.d-b.nx*b.d,a.nz*a.d-b.nz*b.d);
+        if(cos>.68||gap<26)return true;
+        if(cos<.12)return false;
+        // Two different faces on a turn each need dry land behind them.
+        const t=(a.nx*b.nz-a.nz*b.nx)*b.d,at=a.at(t);
+        return !!at&&Math.abs(b.d*cos-at.d)<at.width*.6+1.6;
+      }))continue;
+      chosen.push(b);
+    }
+    return chosen;
+  }
+  return {trace,visible,glints,banks,bank:(r,p)=>banks(r,p)[0]||null};
 })();

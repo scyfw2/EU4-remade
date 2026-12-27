@@ -1,5 +1,204 @@
+"use strict";
+window.GloryBoroughLanes = function(k, bearing = 0) {
+  var _a;
+  const exits = ((_a = k.plan) == null ? void 0 : _a.exits) || [], roads = [];
+  const eaves = k.region === "ottoman" ? 0.72 : 0.33;
+  const gates = [[0, -24.65], [0, 25.04], [-24.13, 0.62], [24.57, -0.42]];
+  function road(x, z, a, b, w) {
+    const len = Math.hypot(a - x, b - z);
+    roads.push({ x, z, a, b, w, u: (a - x) / len, v: (b - z) / len, len });
+  }
+  for (const { angle } of exits) {
+    const u = Math.sin(angle - bearing), v = Math.cos(angle - bearing);
+    if (Math.min(Math.abs(u), Math.abs(v)) < 0.067) {
+      const i = Math.abs(v) > 0.5 ? v < 0 ? 0 : 1 : u < 0 ? 2 : 3;
+      const r = Math.hypot(...gates[i]);
+      gates[i] = [r * u, r * v];
+      continue;
+    }
+    const hall = u < 0 && v < 0, side = hall ? u / 19.96 < v / 16.49 : Math.abs(u) > Math.abs(v);
+    const x = hall && side ? Math.min(-19.96, 22.63 * u) : 22.63 * u;
+    const z = hall && !side ? Math.min(-16.49, 22.63 * v) : 22.63 * v;
+    const a = side ? Math.sign(u) * 19.96 : 0, b = side ? 0 : Math.sign(v) * 19.56;
+    road(x, z, 26.15 * u, 26.15 * v, 3.18);
+    road(a, b, x, z, 2.74);
+  }
+  function branch(x, z, a, b, w) {
+    k.avenue(x, z, a, b, w);
+    const length = Math.hypot(a - x, b - z), u = (a - x) / length, v = (b - z) / length;
+    const radius = Math.min(2.22, w * 0.92, length * 0.4);
+    for (const s of [-1, 1]) {
+      const point = (t, d) => k.p(x + u * t + v * d * s, 0.501, z + v * t - u * d * s);
+      let prior;
+      for (let j = 0; j <= 7; j++) {
+        const h = j * Math.PI / 14, dist = radius * (1 - Math.sin(h)), edge = w * 0.5 + radius * (1 - Math.cos(h));
+        const row = [point(dist, w * 0.5 - 0.37), point(dist, edge), point(dist, edge + 0.2)];
+        if (prior) {
+          k.quad(12036497, prior[0], prior[1], row[1], row[0]);
+          k.quad(14272682, prior[1], prior[2], row[2], row[1]);
+        }
+        prior = row;
+      }
+    }
+  }
+  function draw() {
+    k.seeded(208, () => {
+      for (const { x, z, a, b, w } of roads) {
+        if (Math.min(Math.abs(x), Math.abs(z)) < 1) branch(x, z, a, b, w);
+        else k.avenue(x, z, a, b, w);
+        k.round(12036497, x, 0.42, z, w * 0.5, 0.077, w * 0.5, 12);
+      }
+    });
+    k.avenue(...gates[0], ...gates[1], 4.46);
+    k.avenue(...gates[2], ...gates[3], 3.93);
+  }
+  function clear(x, z, width, depth = width, angle = 0) {
+    const c = Math.cos(angle), s = Math.sin(angle), h = width * 0.5, d = depth * 0.5;
+    for (const r of roads) {
+      const dx = x - r.x, dz = z - r.z, rim = r.w * 0.5 + eaves;
+      const along = dx * r.u + dz * r.v, cross = dx * r.v - dz * r.u;
+      const a = Math.abs(c * r.u - s * r.v), b = Math.abs(s * r.u + c * r.v);
+      if (Math.abs(cross) > rim + h * b + d * a || Math.abs(along - r.len * 0.5) > r.len * 0.5 + rim + h * a + d * b) continue;
+      const u = x - (r.x + r.a) * 0.5, v = z - (r.z + r.b) * 0.5;
+      if (Math.abs(u * c - v * s) <= h + rim + a * r.len * 0.5 && Math.abs(u * s + v * c) <= d + rim + b * r.len * 0.5) return false;
+    }
+    return true;
+  }
+  function frontage(x, z, yaw, w, d, count) {
+    if (clear(x, z, w, d, yaw)) return { x, z, w, d, count };
+    const c = Math.cos(yaw), s = Math.sin(yaw), sign = Math.sign(x * s + z * c);
+    const edge = Math.abs(x * s + z * c) > 18.5;
+    for (const move of edge ? [1.25, 2.14, 0] : [0, -0.62]) {
+      const a = x + s * move * sign, b = z + c * move * sign, depth = Math.min(d, move ? 3.55 : d);
+      for (let loss = 0; loss <= w - 3.45; loss += 0.48) for (const side of [-1, 1]) {
+        const i = a + c * loss * 0.5 * side, j = b - s * loss * 0.5 * side;
+        if (clear(i, j, w - loss, depth, yaw))
+          return { x: i, z: j, w: w - loss, d: depth, count: Math.max(1, Math.round(count * (w - loss) / w)) };
+      }
+    }
+  }
+  const eastern = k.region === "ottoman" || k.region === "maghreb";
+  const emblem = eastern ? "stele" : Number(k.seed) & 1 ? "victory" : "eagle";
+  function square() {
+    const { p, quad, tri, cap, rect, box, link, round, at, panel } = k;
+    const tau = Math.PI * 2, stone = eastern ? 13874057 : 11840412, pale = eastern ? 16771007 : 15064520, dark = eastern ? 9660482 : 7366751, metal = 3428942, patina = 5471340, bronze = 3294270, gilt = 13935950;
+    const setts = eastern ? [13612434, 14203539, 13545352] : [12299931, 11971483, 12956832];
+    const ray = (r, a, y) => p(r * Math.sin(a), y, r * Math.cos(a));
+    const tile = (r, d, a, b, y, c) => quad(c, ray(r, a, y), ray(d, a, y), ray(d, b, y), ray(r, b, y));
+    round(dark, 0, 0.49, 0, 5.9, 0.081, 5.9, 36);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 36; i++) {
+      const a = (i + j * 0.5) * tau / 36;
+      tile(2.42 + 1.65 * j, 4.04 + 1.65 * j, a + 3e-3, a + tau / 36 - 3e-3, 0.581, setts[(i * 7 + j) % 3]);
+    }
+    for (let i = 0; i < 4; i++) {
+      const start = i * tau / 4;
+      for (let j = 0; j < 10; j++) {
+        const a = start + 0.415 + 0.074 * j;
+        tile(5.67, 5.96, a, a + 0.073, 0.596, pale);
+        tile(5.96, 6.18, a, a + 0.073, 0.586, dark);
+      }
+    }
+    round(dark, 0, 0.56, 0, 2.67, 0.28, 2.66, 12);
+    round(stone, 0, 0.84, 0, 2.53, 0.83, 2.48, 12);
+    round(pale, 0, 1.67, 0, 2.58, 0.18, 2.54, 12);
+    for (let i = 0; i < 12; i++) {
+      const a = (i + 0.5) * tau / 12, b = a + tau / 12;
+      round(bronze, 2.42 * Math.sin(a), 0.85, 2.42 * Math.cos(a), 0.115, 1.63, 0.088, 5);
+      round(gilt, 2.42 * Math.sin(a), 2.48, 2.42 * Math.cos(a), 0.139, 0.17, 0.09, 5);
+      quad(bronze, ray(2.37, a, 2.45), ray(2.52, a, 2.45), ray(2.52, b, 2.45), ray(2.37, b, 2.45));
+      quad(metal, ray(2.52, a, 2.32), ray(2.52, b, 2.32), ray(2.52, b, 2.45), ray(2.52, a, 2.45));
+    }
+    box(dark, 0, 1.85, 0, 2.91, 0.18, 2.91);
+    link(stone, rect(0, 1.81, 0, 2.51, 2.51), rect(0, 4.08, 0, 2.23, 2.23));
+    for (let j = 0; j < 4; j++) at(0, 0, j * tau / 4, () => {
+      box(eastern ? 3630955 : bronze, 0, 2.03, 1.21, 1.62, 1.68, 0.15);
+      for (let i = 0; i < 3; i++) panel(gilt, 0, 2.35 + 0.19 * i, 1.29, 0.88 + 0.14 * i, 0.057);
+      round(gilt, 0, 3.12, 1.28, 0.17, 0.28, 0.12, 6);
+      for (const s of [-1, 1]) box(pale, 1.06 * s, 1.8, 1.12, 0.24, 2.29, 0.29);
+    });
+    box(dark, 0, 4.08, 0, 2.57, 0.19, 2.57);
+    box(pale, 0, 4.27, 0, 2.86, 0.28, 2.86);
+    box(stone, 0, 4.55, 0, 2.41, 0.27, 2.41);
+    if (eastern) {
+      round(3039847, 0, 4.82, 0, 1.26, 0.46, 1.16);
+      round(gilt, 0, 5.28, 0, 1.18, 0.14, 1.21);
+      link(pale, rect(0, 5.42, 0, 1.8, 1.8), rect(0, 10.04, 0, 1.09, 1.09));
+      link(gilt, rect(0, 10.04, 0, 1.09, 1.09), rect(0, 11.23, 0, 0.03, 0.03));
+      return;
+    }
+    function form(colour, rows, n = 8) {
+      let last;
+      for (const [x, y, z, w, d] of rows) {
+        const ring = Array.from({ length: n }, (_, j) => p(x + w * Math.sin(j * tau / n), y, z + d * Math.cos(j * tau / n)));
+        if (last) link(colour, last, ring);
+        last = ring;
+      }
+      cap(colour, last);
+    }
+    round(bronze, 0, 4.82, 0, 1.14, 0.27, 1.06, 10);
+    if (emblem === "eagle") {
+      round(pale, 0, 5.09, 0, 0.87, 1.96, 0.73, 10);
+      round(dark, 0, 7.05, 0, 0.85, 0.23, 0.98, 10);
+      round(gilt, 0, 7.28, 0, 0.94, 0.13, 0.95, 10);
+      form(patina, [[0, 7.41, 0, 0.31, 0.31], [0, 7.97, 0, 0.76, 0.76], [0, 8.22, 0, 0.71, 0.71], [0, 8.67, 0, 0.25, 0.25]]);
+      form(bronze, [[0, 8.53, 0, 0.34, 0.29], [0, 9.52, 0, 0.56, 0.58], [0, 10.15, 0.13, 0.37, 0.39], [0.27, 10.43, 0.34, 0.15, 0.21]]);
+      form(gilt, [[0.59, 9.97, 0.61, 0.05, 0.08], [0.49, 10.21, 0.5, 0.23, 0.26], [0.31, 10.29, 0.43, 0.19, 0.14]]);
+      for (const s of [-1, 1]) {
+        quad(metal, p(0, 9.96, 0), p(1.19 * s, 10.45, 0), p(2.38 * s, 10.07, -0.34), p(0.35 * s, 9.19, 0));
+        for (let j = 0; j < 7; j++) {
+          const x = 1.32 + j * 0.17, h = 9.17 + 0.22 * j;
+          quad(j % 2 ? metal : patina, p(0.45 * s, 9.35, 0), p(x * s, h - 0.46, -0.46), p((x + 0.35) * s, h + 0.09, -0.48), p(0.81 * s, 10.16, 0.03));
+        }
+      }
+      return;
+    }
+    form(metal, [
+      [0, 5.09, -0.14, 1.02, 0.84],
+      [-0.18, 6.19, 0, 0.71, 0.61],
+      [0.12, 7.57, 0, 0.59, 0.53],
+      [0.13, 7.91, 0, 0.48, 0.38],
+      [0, 8.69, 0, 0.72, 0.51],
+      [0, 8.94, 0, 0.65, 0.37],
+      [0, 9.07, 0, 0.22, 0.23]
+    ]);
+    for (let j = 0; j < 6; j++) {
+      const a = -1.26 + j * 0.46;
+      tri(
+        patina,
+        p(0.34 * Math.sin(a), 7.99, 0.42 * Math.cos(a)),
+        p(Math.sin(a), 5.12, 0.95 * Math.cos(a) - 0.12),
+        p(Math.sin(a + 0.24), 5.12, 0.95 * Math.cos(a + 0.24) - 0.12)
+      );
+    }
+    form(bronze, [[0, 8.96, 0, 0.2, 0.2], [0.02, 9.31, 0.05, 0.23, 0.23], [0.1, 9.53, 0.12, 0.41, 0.43], [0.09, 9.88, 0, 0.39, 0.38], [0, 10.05, -0.05, 0.18, 0.24]]);
+    round(gilt, 0.06, 9.84, -0.02, 0.43, 0.102, 0.46);
+    form(metal, [[0.58, 8.57, 0, 0.2, 0.21], [1.31, 9.32, 0.36, 0.18, 0.23], [1.52, 10.22, 0.51, 0.11, 0.14]]);
+    form(patina, [[-1.12, 7.49, 0.49, 0.14, 0.13], [-0.96, 8.13, 0.09, 0.2, 0.21], [-0.63, 8.95, 0, 0.27, 0.22]]);
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 5; j++) {
+        const x = 1.42 + 0.22 * j, h = 8.77 + 0.34 * j;
+        quad(j % 2 ? bronze : metal, p(0.22 * s, 8.06, -0.29), p(x * s, h - 0.29, -1.14), p((x + 0.13) * s, h + 0.33, -1.27), p(0.42 * s, 8.93, -0.22));
+      }
+    }
+    const leaf = (j, r) => p(1.52 + Math.sin(j * tau / 14) * r, 10.81 + Math.cos(j * tau / 14) * r, 0.51);
+    for (let i = 0; i < 14; i++) quad(gilt, leaf(i, 0.54), leaf(i, 0.71), leaf(i + 1, 0.71), leaf(i + 1, 0.54));
+  }
+  function court(scale) {
+    return {
+      bearing,
+      scale,
+      floor: 0.558,
+      line: true,
+      monument: { r: 2.55, emblem },
+      foot: [7.15, 0.31, 0.171],
+      horse: [7.34, 0.18, 0.18],
+      gun: [0, 7.2, 0.19],
+      armor: [0, 7.38, 0.16]
+    };
+  }
+  return { draw, branch, clear, frontage, square, court };
+};
 window.GloryBorough = function(k) {
-  "use strict";
   const {
     tier,
     course,
@@ -32,6 +231,8 @@ window.GloryBorough = function(k) {
   const roof = south ? 11816752 : rhein ? 9717554 : flemish ? 5069157 : lead;
   const clockWall = rhein ? 12219998 : english ? 15260869 : flemish ? 12812896 : wall;
   const scale = 0.84 + Math.min(6, tier - 1) * 0.026;
+  const bearing = english ? -q : flemish ? q : 0;
+  const lanes = GloryBoroughLanes(k, bearing);
   const posts = [];
   let banner;
   function post(x, z) {
@@ -39,6 +240,7 @@ window.GloryBorough = function(k) {
     posts.push([point[0], point[2]]);
   }
   function tree(x, z, h) {
+    if (!lanes.clear(x, z, 2.7)) return;
     if (!south) return streetTree(x, z, h);
     round(oak, x, 0, z, 0.24, 1.55, 0.19, 5);
     round(3491370, x, 1.35, z, 0.54, h * 0.46, 0.91, 7);
@@ -186,19 +388,6 @@ window.GloryBorough = function(k) {
         box(pick([7571775, 12815429, 11163446]), x2, 1.31, 0.19, 0.78, 0.23, 0.98);
     });
   }
-  function fountain() {
-    const basin = low ? 1.51 : 2.21;
-    round(granite, 0, 0.46, 0, basin + 0.26, 0.32, basin + 0.26, 10);
-    round(stone, 0, 0.78, 0, basin, 0.61, basin + 0.12, 10);
-    round(5468791, 0, 1.4, 0, basin - 0.15, 0.03, basin - 0.15, 10);
-    round(cream, 0, 1.42, 0, 0.55, 1.53, 0.36, 8);
-    if (!low) {
-      round(stone, 0, 2.91, 0, 0.38, 0.63, 1.15, 10);
-      round(cream, 0, 3.54, 0, 1.18, 0.19, 1.22, 10);
-      round(verdigris, 0, 3.73, 0, 0.34, 0.78, 0.18, 8);
-      round(gilt, 0, 4.51, 0, 0.29, 0.36, 0.18, 8);
-    }
-  }
   function market() {
     const stripe = south ? 10305844 : english ? 4544377 : 8736839;
     cap(granite, rect(0, 0.515, 0, 26.5, 10.3));
@@ -209,15 +398,13 @@ window.GloryBorough = function(k) {
         cap(colour, rect(x, 0.558, z, 4.96, 4.68));
       }
     }
-    at(6.58, -5.47, 0, () => {
-      cap(11706502, rect(0, 0.52, -1.21, 7.2, 7.62));
-      course(0.35, 4.9, fountain, 3);
-    });
+    lanes.square();
     if (tier >= 2) course(0.28, 3.5, () => stall(-6.52, 4.43, -0.03, stripe), 2);
     if (tier >= 3) course(0.28, 3.5, () => stall(-11.12, 4.18, 0.05, 6125671), 3);
     if (tier >= 5) course(0.28, 3.5, () => stall(10.78, -4.97, -0.25, stripe), 5);
   }
   function garden(x, z, a) {
+    if (!lanes.clear(x, z, 6.44, 4.21, a)) return;
     at(x, z, a, () => {
       cap(7700554, rect(0, 0.4, 0, 6.16, 3.91));
       for (const s of [-1, 1]) {
@@ -230,6 +417,7 @@ window.GloryBorough = function(k) {
     });
   }
   function customsPost(sign) {
+    if (!lanes.clear(sign * 3.77, 24.12, 3.3)) return;
     at(sign * 3.77, 24.12, -sign * 0.06, () => {
       box(granite, 0, 0, 0, 2.89, 0.62, 2.99);
       box(wall, 0, 0.62, 0, 2.68, 3.05, 2.74);
@@ -244,10 +432,14 @@ window.GloryBorough = function(k) {
     });
   }
   function quarters() {
-    function row(stage, x, ...plan) {
+    function row(stage, x, z, x2, z2, depth, count, stories) {
+      const dx = x2 - x, dz = z2 - z, length = Math.hypot(dx, dz);
+      const lot = lanes.frontage((x + x2) / 2, (z + z2) / 2, Math.atan2(-dz, dx), length, depth, count);
+      if (!lot) return;
+      const a = dx * lot.w / (2 * length), b = dz * lot.w / (2 * length);
       const floor = k.upgrade === 3 && stage <= 2 ? 3.44 : 0;
       const stages = stage === 1 ? 3 : stage === 2 ? [2, 3] : stage;
-      seeded(Math.round(x * 100), () => course(floor, 11.9, () => terrace(x, ...plan), stages));
+      seeded(Math.round(x * 100), () => course(floor, 11.9, () => terrace(lot.x - a, lot.z - b, lot.x + a, lot.z + b, lot.d, lot.count, stories), stages));
     }
     const dense = tier >= 4, floors = low ? 2 : tier === 7 ? 4 : 3;
     const slant = (random() - 0.5) * 1.4;
@@ -328,18 +520,16 @@ window.GloryBorough = function(k) {
       for (const side of [-1, 1]) garden(15.92 * side, 17.99, side * 0.74);
     }, 3);
   }
-  const bearing = english ? -q : flemish ? q : 0;
   at(0, 0, bearing, () => scaled(scale, () => {
     paving(21.45);
-    avenue(0, -24.65, 0, 25.04, 4.46);
-    avenue(-24.13, 0.62, 24.57, -0.42, 3.93);
-    avenue(-2.17, 6.49, -19.65, 3.69, 2.05);
-    avenue(2.22, -11.79, 12.08, -10.43, 2.14);
-    if (tier >= 3) seeded(4, () => course(0, 0.54, () => avenue(2.37, 13.54, 19.47, 11.34, 1.92), 3));
+    lanes.draw();
+    lanes.branch(-2.17, 6.49, -19.65, 3.69, 2.05);
+    lanes.branch(2.22, -11.79, 12.08, -10.43, 2.14);
+    if (tier >= 3) seeded(4, () => course(0, 0.54, () => lanes.branch(2.37, 13.54, 19.47, 11.34, 1.92), 3));
     seeded(5, market);
     seeded(6, quarters);
     for (const z of [5.2, 12.6, 20.7, -8.67, -18.91]) post(0, z);
     for (const x of [-19.51, -8.54, 7.38, 17.68]) post(x, 0);
   }));
-  return { posts, banner, court: { bearing, scale, floor: 0.558, horse: [0.7, -0.25, 0.18], gun: [0, 0.6, 0.19], line: true }, radius: low ? 22.5 : tier <= 4 ? 24 : 26 };
+  return { posts, banner, court: lanes.court(scale), radius: low ? 22.5 : tier <= 4 ? 24 : 26 };
 };

@@ -1,11 +1,13 @@
-window.WatchStreets = function(group, code, density) {
+window.WatchStreets = function(group, code, density, survey) {
   "use strict";
-  var _a, _b, _c, _d;
-  const K = density || 3, C = Math.round(128 * K / 3), N = 2 * C + 1, L = N * N;
+  var _a, _b, _c, _d, _e, _f;
+  const K = density || 3, C = Math.round(((_a = survey == null ? void 0 : survey.extent) != null ? _a : 128 / 3) * K), N = 2 * C + 1, L = N * N;
   const x = (i) => (i % N - C) / K, z = (i) => (Math.floor(i / N) - C) / K;
   const id = (a, b) => Math.round(b * K + C) * N + Math.round(a * K + C);
   const y = new Float32Array(L), clear = new Float32Array(L);
+  const crossStreet = code === "industry" ? new Uint8Array(L) : null;
   const clamp = (n) => Math.max(0, Math.min(N - 1, Math.floor(n * K + C)));
+  const onBridge = (a, b) => code === "gb" && Math.abs(a - GloryThames.bridgeX) < 1.31 && Math.abs(b - GloryThames.bridgeZ) <= GloryThames.edge + GloryThames.ramp;
   group.traverse((m) => {
     if (!m.isMesh || group.isMesh && m !== group) return;
     const v = m.geometry.attributes.position.array;
@@ -27,23 +29,25 @@ window.WatchStreets = function(group, code, density) {
   });
   for (let i = 0; i < L; i++) {
     const a = x(i), b = z(i);
-    const river = code === "gb" && a > -25 && a < 24 && b > 5.65 && b < 13 && y[i] < 0.93;
+    const bridge = onBridge(a, b), quay = code === "gb" && y[i] > 0.1 && y[i] <= 1.41;
+    if (bridge) y[i] = GloryThames.deck(b);
+    const river = code === "gb" && !bridge && (GloryThames.water(a, b - 0.6 / K) || GloryThames.water(a, b + 0.6 / K));
     const canal = code === "common" && (Math.abs(b - 3.61) < 3.22 && Math.abs(a) < 24 || Math.abs(a - 6.66) < 3.21 && b > 6 && b < 24) && y[i] < 1;
-    const bridge = code === "gb" && Math.abs(a - 15.6) < 1.49 && b >= 3 && b <= 15;
     const lock = code === "ca" && a > 12.9 && a < 18.2 && Math.abs(b) < 18.2;
     const draw = code === "common" && Math.abs(a + 6) < 1.6 && b > -0.7 && b < 8.3;
     if (draw) y[i] = 1.48;
     if (code === "stable" && Math.abs(a) < 2.72 && b > -17.5 && b < -6.3) y[i] = 0.26;
-    clear[i] = !bridge && !draw && y[i] > 1.41 || river || canal && !draw || lock ? 0 : 99;
+    if (crossStreet && Math.abs(b + 4.33) < 1.45 && Math.abs(a) < 22 && y[i] > 0.52 && y[i] < 0.65) crossStreet[i] = 1;
+    clear[i] = !bridge && !draw && y[i] > 1.41 || river || canal && !draw || lock || (survey == null ? void 0 : survey.blocked(a, b, bridge || draw || quay || ((_b = survey.crossing) == null ? void 0 : _b.call(survey, a, b)))) ? 0 : 99;
   }
   for (const dir of [1, -1]) for (let k = 0; k < L; k++) {
     const i = dir > 0 ? k : L - k - 1;
     if (clear[i]) clear[i] = Math.min(
       clear[i],
-      ((_a = clear[i - dir]) != null ? _a : 99) + 1,
-      ((_b = clear[i - dir * N]) != null ? _b : 99) + 1,
-      ((_c = clear[i - dir * (N + 1)]) != null ? _c : 99) + 1.414,
-      ((_d = clear[i - dir * (N - 1)]) != null ? _d : 99) + 1.414
+      ((_c = clear[i - dir]) != null ? _c : 99) + 1,
+      ((_d = clear[i - dir * N]) != null ? _d : 99) + 1,
+      ((_e = clear[i - dir * (N + 1)]) != null ? _e : 99) + 1.414,
+      ((_f = clear[i - dir * (N - 1)]) != null ? _f : 99) + 1.414
     );
   }
   function nearest(a, b, r = 0, valid = () => true) {
@@ -95,7 +99,8 @@ window.WatchStreets = function(group, code, density) {
       for (let t = 0; t < dirs.length; t++) {
         const j = i + dirs[t];
         if (clear[j] < r * K || dist[j] <= d) continue;
-        const cost = (t < 4 ? 1 : 1.414) * (1 + 2.2 / (1 + clear[j] - r * K)) + Math.abs(y[i] - y[j]) * 2;
+        const paving = (crossStreet == null ? void 0 : crossStreet[j]) ? 0.65 : 1;
+        const cost = (t < 4 ? 1 : 1.414) * paving * (1 + 2.2 / (1 + clear[j] - r * K)) + Math.abs(y[i] - y[j]) * 2;
         const next = Math.fround(d + cost);
         if (next >= dist[j]) continue;
         dist[j] = next;
@@ -105,10 +110,16 @@ window.WatchStreets = function(group, code, density) {
     }
     return { prev, dist };
   }
-  const at = (a, b) => id(Math.min(42, Math.max(-42, a)), Math.min(42, Math.max(-42, b)));
+  const limit = (C - 1) / K;
+  const at = (a, b) => id(Math.min(limit, Math.max(-limit, a)), Math.min(limit, Math.max(-limit, b)));
   function surface(a, b) {
-    const i = at(a, b), v = y[i];
-    return v < 2.7 ? v : 0;
+    if (onBridge(a, b)) return GloryThames.deck(b);
+    const v = y[at(a, b)], deck = v < 2.7 ? v : 0;
+    if (code === "gb" && Math.abs(a) < 16.65 && deck < 0.488) {
+      const [north, south] = GloryThames.banks(a);
+      if (b <= north && b >= north - 3.11 || b >= south && b <= south + 2.95) return 0.488;
+    }
+    return deck;
   }
   function sight(a, b, r) {
     const n = Math.ceil(Math.hypot(x(a) - x(b), z(a) - z(b)) * K * 1.5);
@@ -130,5 +141,5 @@ window.WatchStreets = function(group, code, density) {
     }
     return out;
   }
-  return { x, z, id, y, clear, surface, nearest, field, trace, K, N };
+  return { x, z, id, y, clear, surface, nearest, field, trace, K, N, thames: code === "gb" };
 };

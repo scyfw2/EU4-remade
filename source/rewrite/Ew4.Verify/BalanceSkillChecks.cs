@@ -99,6 +99,27 @@ internal static class BalanceSkillChecks
         var notResting = siegeTurn with { ActiveFaction = d.Owner, Units = siegeTurn.Units.Select(u => u with { Acted = true }).ToArray() };
         Check(WorldTurns.EndTurn(notResting, notResting.Revision, turns).State.Cells[4].BesiegedOwner == d.Owner, "unspent siege persists");
 
+        Check(WorldTurns.RecoveringUnits(siegeTurn, turns).SetEquals([d.Id])
+            && WorldTurns.RecoveringUnits(notResting, turns).Count == 0, "preview respects resting and excludes full health");
+        var wounded = notResting.Units.Single(u => u.Id == d.Id);
+        var medic = a with { Owner = d.Owner, CommanderId = "medic", Support = new() { AdjacentHealing = 3 } };
+        bool Recovers(UnitState patient, UnitState companion) =>
+            WorldTurns.RecoveringUnits(notResting with { Units = [patient, companion] }, turns).Contains(patient.Id);
+        Check(Recovers(wounded, medic) && !Recovers(wounded, medic with { Cell = 0 })
+            && !Recovers(wounded, medic with { Owner = a.Owner }), "adjacent allied recovery follows healer");
+        Check(Recovers(wounded with { ForceRecovery = true }, a) && Recovers(wounded with {
+            CommanderId = "titled", Support = new() { TitleHealing = 1 } }, a), "forced rest and title recovery after action");
+        Check(!Recovers(wounded with { Acted = false, Combatant = wounded.Combatant with { ConstructionTurns = 1 } }, a),
+            "construction blocks normal rest");
+
+        var resting = wounded with { Acted = false };
+        Check(!WorldTurns.RecoveringUnits(siegeTurn, new() { Buildings = [new("city",1,new(0,0,0), Healing:1)] }).Contains(d.Id),
+            "siege can round a one-point heal down to zero");
+        var fieldHospital = resting with { Cell = 6, CommanderId = "doctor", Support = new() { FieldHealing = 3 } };
+        bool FieldRecovery(UnitState patient) => WorldTurns.RecoveringUnits(basis with { Units = [patient] }, new()).Contains(patient.Id);
+        Check(FieldRecovery(fieldHospital) && !FieldRecovery(fieldHospital with { Acted = true })
+            && !FieldRecovery(resting with { Cell = 6 }), "field hospital requires rest and a positive healing source");
+
         var engineer = a with { CommanderId = "engineer", Combatant = Skills(a.Combatant,30,22), Support = new() { FoodConsumption = 20 } };
         var camp = basis with { Units = [engineer, d], Commanders = [new() { Id = "engineer", Owner = a.Owner }],
             Factions = basis.Factions.Select(f => f with { Resources = new(160,64,0), Recruitment = new Dictionary<string,RecruitmentGrant> { ["fort"] = new() } }).ToArray() };
@@ -116,6 +137,8 @@ internal static class BalanceSkillChecks
             && WorldTurns.FactionUpkeep(start,a.Owner) == 10, "supply snapshot, completion and personal upkeep");
         var outside = start with { Units = start.Units.Select(u => u.Id == engineer.Id ? u with { Cell = 6 } : u).ToArray() };
         Check(WorldDeaths.RefreshMorale(outside,[]).Units.Single(u => u.Id == "fort").Morale.Effective == 0, "morale exemption follows recipient");
+        Check(WorldTurns.RecoveringUnits(start, new()).Contains("fort")
+            && !WorldTurns.RecoveringUnits(outside, new()).Contains("fort"), "recovery preview follows supply and supervision");
         var outsideEnd = WorldTurns.EndTurn(outside,outside.Revision,new()).State;
         Check(outsideEnd.Units.Single(u => u.Id == "fort").Combatant.Health == 100, "end position controls recovery");
         var insideEnd = WorldTurns.EndTurn(start,start.Revision,new()).State;

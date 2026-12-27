@@ -379,7 +379,7 @@ window.GloryArtillery=(()=>{
   // Signed +X travel in local scene units (before group.scale), yaw in
   // radians about +Y. A wheel at +Z travels farther during positive yaw.
   // Return the local rise to add to the gun, excluding the marching crew.
-  function roll(group,distance,headingDelta=0,weight=distance||headingDelta?1:0){
+  function roll(group,distance,headingDelta=0,weight=distance||headingDelta?1:0,street=false){
     const data=group.userData,{carriage,axle,scale}=data;
     if(!weight&&!data.travel&&!distance&&!headingDelta)return 0;
     if(carriage&&(weight!==data.travel||data.salvo&&weight)){
@@ -396,12 +396,34 @@ window.GloryArtillery=(()=>{
         }
       }else elevate(group,data.bore.fraction??0);
     }
-    const {bar,socket}=data.push;
+    const {bar,socket,grip}=data.push;
     bar.visible=weight>0;
     if(bar.visible){
       const side=data.team?.flip??1;
       bar.position.set(socket[0]*scale,socket[1]*scale,socket[2]*scale*side);
       bar.scale.set(weight,weight,weight*side);
+      // At the breach two men take the trail. Keep each socket on the
+      // raised cheek, with its crosspiece at the gunner's hand height.
+      if(street&&carriage){
+        const tilt=carriage.rotation.z,c=Math.cos(tilt),s=Math.sin(tilt);
+        const x=carriage.position.x/scale+c*socket[0]-s*socket[1];
+        const y=carriage.position.y/scale+s*socket[0]+c*socket[1];
+        bar.position.x=x*scale;bar.position.y=y*scale;
+        bar.scale.x*=(grip[0]-x)/(grip[0]-socket[0]);
+        bar.scale.y*=(grip[1]-y)/(grip[1]-socket[1]);
+      }
+    }
+    // The launcher's off side is occupied by the ammunition bearer.
+    if(street&&bar.visible&&!data.salvo){
+      if(!data.push.mate){
+        data.push.mate=bar.clone();group.add(data.push.mate);
+      }
+      const mate=data.push.mate;
+      mate.visible=true;
+      mate.position.copy(bar.position);mate.position.z*=-1;
+      mate.scale.copy(bar.scale);mate.scale.z*=-1;
+    }else if(data.push.mate){
+      data.push.mate.visible=false;
     }
     data.travel=weight;
     const lift=data.transport?deploy(data,weight):0;

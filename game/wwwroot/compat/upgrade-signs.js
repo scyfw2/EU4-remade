@@ -1,5 +1,5 @@
 "use strict";
-window.GloryUpgradeSigns = function(T, { root, kind, special, field, fresh, fronts, ground, level }) {
+window.GloryUpgradeSigns = function(T, { root, kind, special, field, fresh, fronts, ground, level, approaches }) {
   const pi = Math.PI, clamp = (x) => Math.max(0, Math.min(1, x));
   const ease = (x) => (x = clamp(x), x * x * (3 - 2 * x));
   const props = [], ink = new T.Color();
@@ -115,7 +115,9 @@ window.GloryUpgradeSigns = function(T, { root, kind, special, field, fresh, fron
       pos.needsUpdate = true;
     });
   }
-  if (kind === "port") {
+  if (approaches) {
+    for (const point of approaches) place(...point);
+  } else if (kind === "port") {
     for (const x of [-9.315, 9.315]) place(x, -9.14, 0, 5.7);
   } else if (kind === "farmland") {
     place(...field.plot(0.05, 0.64), 0.16);

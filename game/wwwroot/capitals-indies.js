@@ -330,15 +330,18 @@ window.GloryIndies=function(k){
     });
   }
   function longboat(x,z,a){
-    at(x,z,a,()=>{
+    at(x,z,a,()=>k.afloat(.499,[1,0,0],()=>{
       const stem=(u,left)=>p(u*2.63,.77+.64*u*u,left*.66*(1-u*u));
+      const keel=u=>p(u*2.3,.24,0);
       for(let i=-3;i<3;i++){
         const a=i/3,b=(i+1)/3;
         quad(teak,stem(a,1),stem(b,1),stem(b,-1),stem(a,-1));
+        quad(teak,keel(a),keel(b),stem(b,1),stem(a,1));
+        quad(teak,keel(b),keel(a),stem(a,-1),stem(b,-1));
       }
       for(let j=-1;j<=1;j++)box(ochre,.61*j,.86,0,.17,.18,.84);
       gable(0xaa7549,1.03,1.67,1.1,.484,0);
-    });
+    }));
   }
 
   // Multiple sweeping gables and a gilded spire above the riverfront.

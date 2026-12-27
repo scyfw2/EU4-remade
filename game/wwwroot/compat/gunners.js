@@ -7,7 +7,7 @@ window.GloryGunners = (() => {
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const lerp = (a, b, t) => add(a, sub(b, a), t);
   const { mannequin } = GloryUniform;
-  function create(T, gun, ready) {
+  function create(T, gun, ready, solo = false) {
     const geometry = new T.BufferGeometry();
     const mesh = new T.Mesh(geometry, new T.MeshPhongMaterial({
       vertexColors: true,
@@ -27,7 +27,7 @@ window.GloryGunners = (() => {
     gun.add(mesh);
     const variant = parseInt(ready.name, 10) % 10;
     const ranker = mannequin(T, variant, false, gun.name), officer = mannequin(T, variant, true, gun.name);
-    const count = ready.layers.length - (gun.name === "rocket" ? 2 : 1);
+    const count = solo ? 1 : ready.layers.length - (gun.name === "rocket" ? 2 : 1);
     const capacity = count * Math.max(...[ranker, officer].map((parts) => Object.values(parts).reduce((n, p) => n + p.xyz.length, 0) + ["sleeve", "cuff", "hand", "thigh", "boot", "foot"].reduce((n, p) => n + parts[p].xyz.length, 0)));
     const attribute = () => new T.BufferAttribute(new Float32Array(capacity), 3).setUsage(T.DynamicDrawUsage);
     const coords = attribute(), normals = attribute(), colors = attribute();
@@ -283,18 +283,19 @@ window.GloryGunners = (() => {
     const tip = add(c, phase, -((fromTip - off) * (1 - weight) + grip * weight));
     return { tip, end: add(tip, phase, 65), hands: [add(c, phase, off), add(c, phase, -off)], depth: d.depth, contact: seated === 1 };
   }
-  function marchPose(m, front, root, headBase, officer) {
-    const w = m.weight, cycle2 = 59;
-    const z = front * Math.max(Math.abs(root[2]), 32.4);
+  function marchPose(m, front, root, headBase, officer, bar) {
+    const w = m.weight, cycle2 = m.street ? 53 : 59;
+    const z = front * (bar ? 34 : Math.max(Math.abs(root[2]), 32.4));
     const offset = (front > 0 ? 0.12 : 0.36) + (root[0] > 0 ? 0.17 : 0);
     const cycles = (m.stride + m.turn * z) / cycle2 + offset;
     const phase = cycles - Math.floor(cycles);
     const arc = Math.PI * 2 * phase;
     const stride = Math.cos(arc);
-    const x = root[0] - (officer ? 0 : 1.4);
+    const x = bar ? bar[0] - 21 : root[0] - (officer ? 0 : 1.4);
     const swing = Math.sin(arc);
-    const hip = lerp(root, [x, 33.18 - 1.05 * Math.cos(2 * arc), z + swing * 0.86], w);
-    const lean = unit([officer ? 2.65 : 4.9, 21, 0.44 * swing]);
+    const effort = bar ? m.street.entryPass ? 1 : 0.72 : 0;
+    const hip = lerp(root, [x, 33.18 - 2.4 * effort - 1.05 * Math.cos(2 * arc), z + swing * 0.86], w);
+    const lean = unit([officer ? 2.65 : 4.9 + effort * (6.9 + 1.15 * stride), 21, 0.44 * swing]);
     const up = unit(lerp(unit(sub(headBase, root)), lean, w));
     const neck = add(hip, up, 21.7);
     const heading = front > 0 ? 0.73 : 0.37, look = front > 0 ? 0.41 : 0.13;
@@ -312,7 +313,7 @@ window.GloryGunners = (() => {
       stride,
       heading: heading + w * (stride * 0.13 - heading),
       look: look + w * (0.042 * stride - look),
-      nod: 0.1 + 0.034 * Math.sin(2 * arc)
+      nod: 0.1 + 0.034 * Math.sin(2 * arc) + effort * 0.13
     };
   }
   function hunker(root, headBase, front, w) {
@@ -332,8 +333,8 @@ window.GloryGunners = (() => {
     function point(part, x, y, z = 0) {
       const [a2, b, c2, d, tx, ty] = part.m;
       const dx = x + part.child.pivot[0], dy = y + part.child.pivot[1];
-      const u = a2 * dx + c2 * dy + tx, v = b * dx + d * dy + ty;
-      return [base[0] + u * ra + v * rc, base[1] - u * rb - v * rd, base[2] + z];
+      const u2 = a2 * dx + c2 * dy + tx, v = b * dx + d * dy + ty;
+      return [base[0] + u2 * ra + v * rc, base[1] - u2 * rb - v * rd, base[2] + z];
     }
     function center(part, z) {
       const sprite = lib.sprites.get(part.name + ".png");
@@ -345,25 +346,29 @@ window.GloryGunners = (() => {
     const practice = team.practice;
     const helper = practice != null ? team.count > 2 && base[0] < 0 : !row.name.endsWith("推车2");
     const carrier = load && carryRounds(load, front, root, headBase, helper, team.count > 2);
-    const signal = officer && practice != null ? ease(0, 0.09, practice) * (1 - ease(0.83, 1, practice)) : 0;
-    const pointOrder = signal ? ease(0.09, 0.2, practice) * (1 - ease(0.72, 0.81, practice)) : 0;
+    const street = walk == null ? void 0 : walk.street, pass = street == null ? void 0 : street.entryPass, u = street == null ? void 0 : street.progress;
+    const order = street ? pass ? ease(0.02, 0.16, 1 - u) * (1 - ease(0.48, 0.77, 1 - u)) : ease(0.63, 0.76, u) * (1 - ease(0.81, 0.97, u)) : 0;
+    const signal = !officer ? 0 : street ? order : practice != null ? ease(0, 0.09, practice) * (1 - ease(0.83, 1, practice)) : 0;
+    const pointOrder = !signal ? 0 : street ? pass ? ease(0.13, 0.31, 1 - u) : 0 : ease(0.09, 0.2, practice) * (1 - ease(0.72, 0.81, practice));
     const firingHand = front < 0 ? 0 : 1;
     const duck = team.cover && hunker(root, headBase, front, team.cover);
     const light = !duck && ring && match && /(预备|捂耳朵)$/.test(team.item.name) && ignitionPose(team, front, root, headBase, ring);
-    const pace = walk && marchPose(walk, front, root, headBase, officer);
+    const bar = street && !officer && (match || !walk.launcher && (!rod || team.count === 2)) && team.push;
+    const pace = walk && marchPose(walk, front, root, headBase, officer, bar);
     const target = duck || pace || light || carrier || drillPose && station(stroke, front, root, headBase);
     const weight = (_b = (_a = target == null ? void 0 : target.weight) != null ? _a : stroke == null ? void 0 : stroke.weight) != null ? _b : 0;
     const waist = (target == null ? void 0 : target.hip) || root, neck = (target == null ? void 0 : target.neck) || headBase;
     const up = unit(sub(neck, waist));
     const chestAngle = (_c = target == null ? void 0 : target.heading) != null ? _c : front > 0 ? 0.73 : 0.37, flank = [-Math.sin(chestAngle), 0, Math.cos(chestAngle)];
     const forward = unit(cross(up, flank)), side = unit(cross(forward, up));
+    const start = team.offset();
     place(model.coat, waist, forward, up, side);
     const face = role(/脸/), neutral = (face ? Math.atan2(face.m[1], face.m[0]) : 0) - 0.085;
     const nod = duck || pace || light || carrier ? neutral + weight * (target.nod - neutral) : target ? neutral + stroke.turn * (0.31 - neutral) : neutral;
     const c = Math.cos(nod), s = Math.sin(nod), a = (_d = target == null ? void 0 : target.look) != null ? _d : front > 0 ? 0.41 : 0.13;
     const ahead = [c * Math.cos(a), -s, c * Math.sin(a)], vertical = [s * Math.cos(a), c, s * Math.sin(a)];
     place(model.head, neck, ahead, vertical, cross(ahead, vertical));
-    const actor = { name: row.name, officer, waist, neck, forward, sideAxis: side, hands: [], feet: [], tools: [] };
+    const actor = { name: row.name, officer, waist, neck, forward, sideAxis: side, hands: [], feet: [], tools: [], start };
     if (carrier) actor.carry = carrier;
     team.actors.push(actor);
     const feet = slots.filter((p) => /脚1$/.test(p.name));
@@ -450,8 +455,8 @@ window.GloryGunners = (() => {
         if (carrier.held < 1 && len(reach) > 24) grip = add(shoulder, unit(reach), 24);
       } else if (drillPose) {
         if (!i) {
-          const start = point(rod, 2.5, 0, 7.2), end = point(rod, 2.5, 65, 7.2);
-          pole = loadingRod(stroke, front, grip, start, end);
+          const start2 = point(rod, 2.5, 0, 7.2), end = point(rod, 2.5, 65, 7.2);
+          pole = loadingRod(stroke, front, grip, start2, end);
           const stretch = sub(pole.hands[0], shoulder), reach = len(stretch);
           if (!pole.contact && reach > 23.85) {
             const correction = mul(stretch, 23.85 / reach - 1);
@@ -483,8 +488,8 @@ window.GloryGunners = (() => {
         const reach = tool2 ? 6.4 + 3.6 * swing : 3.7 + 11.3 * swing;
         const fall = tool2 ? -17.8 : -19.6 + 3.1 * swing * swing;
         const walking = add(add(add(shoulder, X, reach), Y, fall), Z, sign * (tool2 ? 2.8 : 1.1));
-        const push = match && !right;
-        const hold = push ? [team.push[0], team.push[1], front * team.push[2]] : walking;
+        const push = match ? !right : bar && (!rod || i);
+        const hold = push ? [team.push[0], team.push[1], bar ? front * 34 + sign * 5.6 : front * team.push[2]] : walking;
         grip = lerp(grip, hold, weight);
         if (match && right && !flame) {
           const tip = point(match, 0.5, 0, -front * 17);
@@ -562,8 +567,8 @@ window.GloryGunners = (() => {
       actor.sword = end;
     }
   }
-  function update(T, gun, lib, ready, item, tick, flip, shotAge, march, struck = -1, cover = 0, practice = null) {
-    var _a, _b;
+  function update(T, gun, lib, ready, item, tick, flip, shotAge, march, struck = -1, cover = 0, practice = null, blast = false, street = false) {
+    var _a, _b, _c;
     if (!ready || !item) return false;
     if (practice != null) {
       const hold = item.name.endsWith("捂耳朵") ? ready.duration - 1 : tick;
@@ -577,18 +582,19 @@ window.GloryGunners = (() => {
     const previousAge = rockets == null ? void 0 : rockets.age;
     const load = rockets && salvoPose(gun, item, frame, flip, shotAge, practice);
     const walk = (march == null ? void 0 : march.weight) > 0 ? march : null;
-    const down = Math.min(0.78, Math.max(0, struck) / 0.79) * (1 - ease(0.91, 1.78, struck));
-    if (!walk && !team.walking && team.practice === practice && team.item === item && team.tick === frame && team.flip === flip && team.down === down && team.cover === cover)
+    const down = blast ? Math.min(0.74, Math.max(0, struck) / 0.66) * (1 - ease(1.02, 1.68, struck)) : Math.min(0.78, Math.max(0, struck) / 0.79) * (1 - ease(0.91, 1.78, struck));
+    if (!walk && !team.walking && team.street === street && team.practice === practice && team.item === item && team.tick === frame && team.flip === flip && team.down === down && team.cover === cover)
       return previousAge !== (rockets == null ? void 0 : rockets.age);
     team.down = down;
     team.cover = cover;
     team.practice = practice;
+    team.street = street;
     team.walking = !!walk;
     team.flip = flip;
     team.item = item;
     team.tick = frame;
     team.begin();
-    const stroke = drill(gun, team, item, frame);
+    const stroke = street ? null : drill(gun, team, item, frame);
     const layers = entries(lib, item, frame);
     const pivot = layers.findIndex((r) => /^\d+炮(击|\d+)$/.test(r.name));
     const origin = gun.name === "rocket" ? 18 : gun.name === "siege_artillery" ? -13 : -10;
@@ -602,12 +608,119 @@ window.GloryGunners = (() => {
       last = team.offset();
       poseActor(team, lib, row, [x, 0.27, z], front, stroke, i > pivot ? load : null, ring, walk);
     }
-    if (down && last) scatter(T, gun, { kind: "shot" }, down, -1, 0, last);
+    if (down && last) {
+      if (blast && typeof blast === "object") (_c = blast.blastGunner) != null ? _c : blast.blastGunner = stationKey(team, team.actors.at(-1));
+      scatter(T, gun, { kind: blast ? "shell" : "shot" }, down, -1, 0, last);
+    }
     team.end();
     return true;
   }
-  function scatter(T, gun, hit, t, dx, dz, tail = 0) {
+  function release(team) {
+    const body = team.bayonet;
+    if (!body) return;
+    if (body.version === team.coords.version) {
+      team.coords.array.set(body.original, body.start);
+      team.coords.needsUpdate = true;
+    }
+    body.mesh.removeFromParent();
+    body.mesh.geometry.dispose();
+    body.mesh.material.dispose();
+    team.bayonet = null;
+  }
+  function stationKey(team, actor) {
+    const [x, , z] = actor.waist;
+    return Math.sign(z) * (team.actors.some((a) => a.waist[2] * z > 0 && a.waist[0] < x) ? 2 : 1);
+  }
+  function bayonet(T, gun, fire, time) {
+    var _a, _b, _c;
     const team = gun.userData.team;
+    if (!(team == null ? void 0 : team.actors.length)) return false;
+    const a = fire == null ? void 0 : fire.assault;
+    const age = a ? (time - fire.started) * fire.speed * 1e-3 - a.impact : Infinity;
+    const withdraw = age - ((a == null ? void 0 : a.finish) || 0);
+    if (team.bayonet && (team.bayonet.fire !== fire || age < 0 || withdraw >= 2)) release(team);
+    if (!a || withdraw >= 2) return true;
+    const scale = gun.userData.scale;
+    if (a.gunner == null || age < -0.3) {
+      const point = (_a = a.point) != null ? _a : { x: a.origin.x, z: a.origin.y };
+      let nearest = Infinity;
+      for (const [i, actor2] of team.actors.entries()) {
+        if (a.blastGunner === stationKey(team, actor2) && team.actors.length > 1) continue;
+        const chest = lerp(actor2.waist, actor2.neck, 0.57);
+        const p = team.mesh.localToWorld(new T.Vector3(...chest).multiplyScalar(scale));
+        const r = Math.hypot(p.x - point.x, p.z - point.z);
+        if (r >= nearest) continue;
+        nearest = r;
+        a.gunner = i;
+        a.gunnerPost = stationKey(team, actor2);
+        a.victim = { x: p.x, y: p.y, z: p.z };
+      }
+    } else {
+      const i = team.actors.findIndex((actor2) => stationKey(team, actor2) === a.gunnerPost);
+      if (i >= 0) a.gunner = i;
+    }
+    if (age < 0 || !a.casualty) return true;
+    const actor = team.actors[a.gunner];
+    if (!actor) return true;
+    let body = team.bayonet;
+    if (!body) {
+      body = team.bayonet = create(T, gun, team.item, true);
+      body.fire = fire;
+      body.mesh.name = "bayonet-gunner";
+      body.mesh.matrixAutoUpdate = false;
+      body.mesh.material.transparent = true;
+      gun.updateMatrix();
+      team.mesh.updateMatrix();
+      body.anchor = gun.matrix.clone().multiply(team.mesh.matrix);
+    }
+    body.index = a.gunner;
+    const { mesh } = body;
+    const end = (_c = (_b = team.actors[body.index + 1]) == null ? void 0 : _b.start) != null ? _c : team.offset();
+    if (body.version !== team.coords.version) {
+      body.start = actor.start;
+      body.original = team.coords.array.slice(actor.start, end);
+      team.coords.array.fill(0, actor.start, end);
+      team.coords.needsUpdate = true;
+      body.version = team.coords.version;
+    }
+    const replacing = withdraw >= 1.68;
+    if (!body.struck || replacing) {
+      body.actors[0] = actor;
+      const dest = mesh.geometry, source = team.mesh.geometry;
+      dest.setDrawRange(0, body.original.length / 3);
+      for (const key of ["position", "normal", "color"]) {
+        const attr = dest.attributes[key];
+        attr.array.set(key === "position" ? body.original : source.attributes[key].array.subarray(body.start, end));
+        attr.needsUpdate = true;
+      }
+    }
+    if (!replacing) {
+      const progress = Math.min(1, age / 0.67);
+      if (body.progress !== progress) {
+        scatter(T, gun, { kind: "blade" }, progress * 0.74, -1, 0, 0, body);
+        body.progress = progress;
+        if (a.finish && progress === 1) {
+          const { waist, neck } = body.actors[0];
+          const p = new T.Vector3(...lerp(waist, neck, 0.49));
+          p.y += 5.4;
+          a.ground = p.multiplyScalar(scale).applyMatrix4(body.anchor);
+        }
+      }
+      gun.updateMatrix();
+      mesh.matrix.copy(gun.matrix).invert().multiply(body.anchor);
+    } else {
+      team.mesh.updateMatrix();
+      mesh.matrix.copy(team.mesh.matrix);
+    }
+    mesh.matrixWorldNeedsUpdate = true;
+    const alpha = replacing ? ease(1.68, 2, withdraw) : 1 - ease(1.36, 1.68, withdraw);
+    mesh.material.opacity = alpha;
+    mesh.castShadow = alpha > 0.53;
+    mesh.material.depthWrite = alpha > 0.98;
+    mesh.visible = alpha > 1e-3;
+    return true;
+  }
+  function scatter(T, gun, hit, t, dx, dz, tail = 0, team = gun.userData.team) {
     if (!team) return;
     const { kind, seed = 0 } = hit;
     const shell = kind === "shell", burn = kind === "fire", blade = kind === "blade", spent = kind === "attrition";
@@ -762,5 +875,5 @@ window.GloryGunners = (() => {
     const r = Math.sqrt(Math.max(0.01, span * span - len(sub(b, a)) ** 2 / 4));
     return add(lerp(a, b, 0.5), unit(cross(axis, cross(pole, axis))), r);
   }
-  return { update, scatter };
+  return { update, scatter, bayonet, release };
 })();

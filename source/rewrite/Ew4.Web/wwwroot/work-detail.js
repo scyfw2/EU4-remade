@@ -1,6 +1,6 @@
 'use strict';
 // Transient line-infantry details. They do not replace or create game units.
-// Each scene uses the campaign clock. X runs along the old work, +Z faces out.
+// Each scene uses the campaign clock. Each demolished face has its own normal.
 window.GloryWorkDetail=(()=>{
   const F=GloryFoot,pi=Math.PI;
   const clamp=x=>Math.min(1,Math.max(0,x));
@@ -126,57 +126,67 @@ window.GloryWorkDetail=(()=>{
     water.position.y=-5.83+11.24*amount;
     hose(site,man,t);
   }
+  const stagger=.061;
   function chip(site,man,t){
-    const soil=site.kind==='trench',cycle=soil?.99:.72,age=t-(soil?.54:.55);
-    if(age<0||age>(soil?1:2)*cycle+.42)return;
-    const q=(age%cycle)/.42;
-    if(q>1)return;
-    const {x,z,base}=man,contact=z-30*site.size;
+    const soil=site.kind==='trench';
+    const {cycle,phase,y:height}=F.contact(soil?'trench':'fence',t);
+    const q=phase*(soil?.99:.72)/.42;
+    if(cycle<0||cycle>(soil?1:2)||q>1)return;
+    const {face,c,s,base}=man;
     for(let n=0;n<14;n++){
-      const a=n*2.4+Math.floor(age/cycle)+man.index;
-      const r=.5+.5*Math.cos(13.42*a),u=x+q*Math.cos(a)*(3+3.7*r);
-      const v=contact+q*(Math.sin(a)*3-2.4);
-      const y=site.ground(u,v)*q+(base+(soil?.36:14*site.size))*(1-q);
-      const scale=(.21+.48*r)*(1-q);
+      const a=n*2.4+cycle+man.index,r=.5+.5*Math.cos(13.42*a);
+      const across=q*Math.cos(a)*(3+3.7*r)*site.fit,out=q*(Math.sin(a)*3+2.4)*site.fit;
+      const u=face.x+c*out+s*across,v=face.z-s*out+c*across;
+      const y=site.ground(u,v)*q+(base+.055+height*site.size)*(1-q);
+      const scale=(.21+.48*r)*(1-q)*site.fit;
       site.particles.put(u,y+4*q*(1-q)*(1.8+3*r),v,scale*(soil?1:2.2),scale*.66,scale*.8,
-        q*5.7,a,soil?(n%2?0x95613a:0xc79a67):(n%2?0xdfaf6e:0x845732));
+        q*5.7,a+man.yaw,soil?(n%2?0x95613a:0xc79a67):(n%2?0xdfaf6e:0x845732));
     }
   }
 
-  // Take a private copy at the original rotation before terrain.sync removes
-  // the static post. Deformation is evaluated from rest at every time step.
+  // Rebuild the static work at its original terrain anchor. Track each
+  // face's own vertex span, including unequal runs at the open corners.
   function ruin(T,site){
     const {kind,cell,group,ground,base}=site;
-    const obj=GloryDefenses.build(T,kind,cell);
+    const obj=GloryDefenses.build(T,kind,cell,1,'',{fit:site.fit});
     obj.position.set(group.position.x,base+.18,group.position.z);
-    obj.rotation.y=group.rotation.y;
     GloryDefenses.poseWork(obj,{},site.height);
-    obj.position.set(0,base+.18,0);obj.rotation.y=0;group.add(obj);
+    obj.position.set(0,base+.18,0);group.add(obj);
+    site.faces=obj.userData.faces;
     const mesh=obj.children[0],geometry=mesh.geometry;
     const pos=geometry.attributes.position,flat=pos.array.slice(),y0=new Float32Array(pos.count);
-    for(let i=0;i<flat.length;i+=3)y0[i/3]=ground(flat[i],flat[i+2])-base-.18;
+    for(let i=0;i<flat.length;i+=3)y0[i/3]=Math.max(-2.4,Math.min(2.4,ground(flat[i],flat[i+2])-base))-.18;
     mesh.frustumCulled=false;
     pos.setUsage(T.DynamicDrawUsage);
     if(window.GloryAtlas)GloryAtlas.finish(T,mesh.material,'stone');
+    let deformed=false;
     return t=>{
-      if(t<.51)return;
-      if(t>=2.34){mesh.visible=false;return;}
+      mesh.visible=t<2.48;
+      if(!mesh.visible)return;
+      if(t<.54&&!deformed)return;
+      deformed=t>=.54;
       const a=pos.array;
-      for(let i=0;i<a.length;i+=3){
-        const x=flat[i],y=flat[i+1]-y0[i/3],z=flat[i+2];
-        const k=t-.088*(1+x/16);
-        const first=ease(.55,.89,k),second=ease(1.27,1.62,k);
-        const last=ease(1.97,2.21,k);
-        const trench=kind==='trench',fence=kind==='fence';
-        const fallen=fence?.29*first+.48*second+.23*last:
-          trench?.47*ease(.57,1.15,k)+.53*ease(1.52,2.17,k):
-          .16*first+.59*second+.25*last;
-        const shift=fence?Math.max(0,y)*Math.sin(1.47*fallen):
-          trench?Math.max(0,y)*fallen:Math.max(0,y)*.46*fallen;
-        const height=y*(fence?Math.cos(1.47*fallen):1-.92*fallen);
-        a[i]=x;
-        a[i+1]=y0[i/3]+height-.85*fallen-1.38*last;
-        a[i+2]=z-shift;
+      const trench=kind==='trench',fence=kind==='fence';
+      let start=0;
+      for(const [j,face] of site.faces.entries()){
+        const {nx,nz}=face;
+        for(let i=start;i<face.end;i+=3){
+          const x=flat[i],y=flat[i+1]-y0[i/3],z=flat[i+2];
+          const edge=Math.abs((x-face.x)*nz-(z-face.z)*nx);
+          const k=t-j*stagger-Math.min(.078,edge*.007);
+          const first=ease(.55,.89,k),second=ease(1.27,1.62,k);
+          const last=ease(1.99,2.21,k);
+          const fallen=fence?.29*first+.48*second+.23*last:
+            trench?.47*ease(.54,1.15,k)+.53*ease(1.53,2.17,k):
+            .16*first+.59*second+.25*last;
+          const lift=Math.max(0,y-.18);
+          const shift=fence?lift*Math.sin(1.47*fallen):lift*(trench?1:.46)*fallen;
+          const height=y*(fence?Math.cos(1.47*fallen):1-.92*fallen);
+          a[i]=x+nx*shift;
+          a[i+1]=y0[i/3]+height-.85*fallen-1.38*last;
+          a[i+2]=z+nz*shift;
+        }
+        start=face.end;
       }
       pos.needsUpdate=true;geometry.computeVertexNormals();
     };
@@ -202,26 +212,25 @@ window.GloryWorkDetail=(()=>{
     const {cell,anchor,kind,owner}=job,wet=job.type==='fire';
     const origin=anchor||positions.get(cell)||Ew4Battlefield.point(cell,st.width);
     const built=!!st.cells[cell].buildingKind,radius=built?27.4:21.3;
-    const yaw=wet?lane(height,origin,radius):anchor?.yaw??0;
+    const yaw=wet?lane(height,origin,radius):0;
     const group=new T.Group(),c=Math.cos(yaw),s=Math.sin(yaw);
     group.name=wet?'fire-brigade':'pioneer-detail';
     group.position.set(origin.x,0,origin.y);group.rotation.y=yaw;
     const ground=(x,z)=>height(origin.x+x*c+z*s,origin.y+z*c-x*s);
-    const size=wet?.337:.315;
-    const site={group,base:ground(0,0),height,ground,kind,cell,size,wet,men:[],particles:spray(T,group,wet)};
+    const fit=anchor?.fit??1,size=wet?.337:.315*fit;
+    const site={group,base:ground(0,0),height,ground,kind,cell,size,fit,wet,men:[],particles:spray(T,group,wet)};
     if(!wet)site.collapse=ruin(T,site);
     const nation=uniform(st,owner);
-    for(let i=-1;i<=1;i++){
+    for(let index=0;index<(wet?3:site.faces.length);index++){
       const team=F.build(T,1,nation,1,false,!wet);
       const pivot=new T.Group();
-      const turn=pi/2+(wet?i*.55:0);
+      const face=site.faces?.[index];
+      const turn=wet?pi/2+(index-1)*.55:face.yaw-pi/2;
       const c=Math.cos(turn),s=Math.sin(turn);
-      const reach=wet?radius:30*size;
-      const x=wet?-c*radius:14.6*i;
-      const lip=kind==='fence'?(i?14.89:16.74):kind==='trench'?(i?12.63:14.46):(i?14.92:17.03);
-      const z=wet?s*radius:lip+reach;
+      const reach=wet?radius:F.contact(kind==='trench'?'trench':'fence',0).x*size;
+      const x=(face?.x??0)-c*reach,z=(face?.z??0)+s*reach;
       pivot.add(team.mesh);group.add(pivot);pivot.scale.setScalar(size);pivot.rotation.y=turn;
-      const man={pivot,team,index:i+1,c,s,x,z,reach,yaw:turn,base:ground(x,z)};
+      const man={pivot,team,index,c,s,x,z,face,reach,yaw:turn,base:ground(x,z)};
       if(wet)man.pail=bucket(T,pivot);
       man.materials=[];
       pivot.traverse(obj=>{
@@ -237,12 +246,12 @@ window.GloryWorkDetail=(()=>{
     particles.mesh.count=0;
     if(site.collapse)site.collapse(t);
     for(const man of site.men){
-      const time=t-man.index*(wet?.184:.086),end=wet?2.365:2.61;
+      const time=t-man.index*(wet?.184:stagger),end=wet?2.365:2.61;
       man.pivot.visible=time>0&&time<end;
       if(!man.pivot.visible)continue;
       const {pivot,c,s,team,x,z}=man;
       const entered=pulse(time,0,wet?.58:.41,end-.46,end);
-      const step=(1-entered)*(wet?6.4:4.3);
+      const step=(1-entered)*(wet?6.4:Math.min(4.3*site.fit,Math.max(0,x*c-z*s-5.8*site.fit)));
       const u=x-c*step,v=z+s*step;
       pivot.position.set(u,ground(u,v)+.055,v);
       const alpha=pulse(time,0,.13,end-.15,end);
@@ -275,10 +284,10 @@ window.GloryWorkDetail=(()=>{
       if(type!=='fire'&&type!=='remove'||!Number.isInteger(cell)||cell<0)return 0;
       const wet=type==='fire',post=wet?null:posts.get(cell);
       const kind=priorKind||post?.kind;
-      if(!wet&&!['fence','trench','bunker'].includes(kind))return 0;
+      if(!wet&&(!post||!['fence','trench','bunker'].includes(kind)))return 0;
       if(jobs.has(cell))finish(cell);
       const end=wet?2.74:2.8;
-      const anchor=post&&{x:post.x,y:post.z,yaw:post.group.rotation.y};
+      const anchor=post&&{x:post.x,y:post.z,fit:post.fit};
       speed=speed>0?speed:1;
       jobs.set(cell,{type,cell,owner,kind,speed,started,end,anchor,t:0});
       return end*1000/speed;
@@ -305,5 +314,178 @@ window.GloryWorkDetail=(()=>{
     function has(cell,type){return type?jobs.get(cell)?.type===type:jobs.has(cell);}
     return {start,sync,clear,flame,has,get moving(){return !!jobs.size;}};
   }
-  return {create};
+  // Outside the gate the party uses real map heights but belongs only to
+  // the sortie clip. +X faces the town. Each file stays in its own hex.
+  function gateDetail(T,scene,height,terrain,discard,garrison,modelFor){
+    const parties=new Map(),size=.065,B=Ew4Battlefield;
+    function gear(ladder){
+      const oak=0x99562c,ash=0xe0aa68,iron=0x3b3f45,rim=0xb99e72;
+      const prop=GloryArchitecture.street(T,ladder?41:42,({box,p,quad,cap})=>{
+        if(ladder){
+          for(const s of [-1,1]){
+            box(oak,0,-2.3,s*16,208,4.6,4.2);
+            box(ash,0,1.7,s*16,206,1,3.4);
+            for(const x of [-99,-55,55,99])box(iron,x,-2.7,s*16,4.1,5.7,4.8);
+          }
+          for(let x=-90;x<=90;x+=15)box(ash,x,-1.1,0,3.5,2.9,31);
+        }else{
+          // A hewn timber with a banded iron head and two carrying bars.
+          function section(x,r,paint,len){
+            const ring=u=>Array.from({length:10},(_,j)=>p(u,r*Math.sin(j*pi/5),r*Math.cos(j*pi/5)));
+            const a=ring(x),b=ring(x+len);
+            for(let i=0;i<10;i++){
+              const j=(i+1)%10;quad(paint,a[i],a[j],b[j],b[i]);
+            }
+            cap(paint,a);cap(paint,b.reverse());
+          }
+          section(-79,8.8,oak,151);section(65,10.4,iron,20);
+          for(const x of [-72,-48,41,58])section(x,9.6,iron,5);
+          section(67,10.8,rim,2);section(82,10.9,rim,2);
+          for(const x of [-43,43]){
+            box(ash,x,-5,0,5.4,5.2,49);
+            for(const z of [-11,11])box(iron,x,-5.4,z,6.3,6.3,3.2);
+          }
+        }
+      });
+      prop.name=ladder?'scaling-ladder':'battering-ram';
+      prop.scale.setScalar(size);
+      return prop;
+    }
+    function plan(st,u,cue,model){
+      const from=B.point(u.cell,st.width);
+      const angle=-cue.yaw,c=Math.cos(angle),s=Math.sin(angle);
+      const x0=model.position.x,z0=model.position.z;
+      const world=(x,z)=>[x0+c*x-s*z,z0+s*x+c*z];
+      const floor=(x,z)=>height(...world(x,z));
+      // Everyone uses the real formation's centre and forward axis. Positive
+      // x is the gate. Reserve the first five units behind the line for rifles.
+      function dry(x,z){
+        const [a,b]=world(x,z);
+        return GloryGarrisonRoutes.inHex(a-from.x,b-from.y,1.1)&&!terrain.wet(a,b)&&height(a,b)>1;
+      }
+      const root=new T.Group(),files=[],materials=[];
+      root.name='siege-preparation';root.position.set(x0,0,z0);root.rotation.y=-angle;
+      const variant=uniform(st,u.owner);
+      function squad(count){
+        const team=F.build(T,1,variant,count,false);
+        team.mesh.scale.setScalar(size);team.mesh.frustumCulled=false;
+        root.add(team.mesh);return team;
+      }
+      // Two central tool lanes, with marching columns on the outer flanks.
+      // Include the full carry and the forward swing of the iron-shod head.
+      const back=cue.branch==='foot'?14:16;
+      function carrySpace(z,travel){
+        for(let x=-back-travel-7;x<=-back+7;x++)for(const dz of [-2.7,0,2.7]){
+          if(!dry(x,z+dz))return false;
+        }
+        // The beam follows a continuous incline. Reject cross slopes that
+        // would lift the bearers' hands off the rails, and steep crests.
+        for(let x=-back-travel-1;x<=-back+1;x++){
+          const a=floor(x-3.5,z),b=floor(x+3.5,z);
+          if(Math.abs(b-a)>2.4||floor(x,z)>(a+b)/2+1.6)return false;
+          for(const dx of [-3.5,3.5])for(const dz of [-2,2]){
+            if(Math.abs(floor(x+dx,z+dz)-(dx<0?a:b))>1)return false;
+          }
+        }
+        return true;
+      }
+      const runs=[6,3,0];
+      const lanes=[-3.7,3.7].map(z=>({z,travel:runs.find(d=>carrySpace(z,d))}))
+        .filter(lane=>lane.travel!=null);
+      if(lanes.length<2){
+        const travel=runs.find(d=>carrySpace(0,d));
+        if(travel!=null)lanes.splice(0,lanes.length,{z:0,travel});
+      }
+      for(const {z,travel} of lanes){
+        const ladder=!files.length,tool=gear(ladder);
+        root.add(tool);files.push({team:squad(4),x:-back,z,travel,ladder,tool});
+      }
+      const slots=[];
+      for(const side of [-1,1])for(let i=0;i<3;i++){
+        const x=-back+4-i*.65,z=(9.9+3.2*i)*side;
+        for(const travel of [6,3,0]){
+          if([0,.33,.67,1].every(t=>dry(x-t*travel,z))){
+            slots.push({x,z,travel,row:i});break;
+          }
+        }
+      }
+      const rear=slots.length?squad(slots.length):null;
+      root.traverse(m=>{
+        if(!m.isMesh)return;
+        const mat=m.material;
+        mat.transparent=true;mat.forceSinglePass=true;mat.side=T.DoubleSide;
+        materials.push(mat);
+      });
+      root.userData.personnel=slots.length+4*files.length;
+      scene.add(root);
+      return {root,files,slots,rear,materials,floor,cue};
+    }
+    // Keep the hands on the rails during the lift. Rotation and the
+    // bearer carrying points share the same local axes and ground slope.
+    function bear(file,site,t){
+      const {team,z,ladder,tool}=file,{floor}=site;
+      const advance=ease(.21,.48,t),walk=file.travel?Math.sin(advance*pi):0;
+      const lift=ease(.406,.568,t),brace=ease(.49,.595,t);
+      const x=file.x-file.travel*(1-advance)+(ladder?0:1.11*brace-.77*lift);
+      const at=ladder?54:43;
+      const slope=Math.atan2(floor(x+at*size,z)-floor(x-at*size,z),2*at*size);
+      const pitch=slope+(ladder?.286*lift:.024*brace);
+      const ca=Math.cos(pitch),sa=Math.sin(pitch);
+      const y=(floor(x-at*size,z)+floor(x+at*size,z))/2+size*
+        ((ladder?42:46)+3*lift+1.08*Math.sin(advance*15.7)*walk);
+      tool.position.set(x,y,z);tool.rotation.z=pitch;
+      for(const a of team.actors){
+        const side=a.i%2?1:-1,lead=a.i<2?1:-1;
+        const rail=lead*at,top=ladder?0:-2.4;
+        const grip=[x/size+rail*ca-top*sa,y/size+rail*sa+top*ca,z/size+side*(ladder?16:18)];
+        const ox=grip[0]-5.5,oz=grip[2]+side*13.2;
+        const oy=floor(ox*size,oz*size)/size;
+        const grips={};
+        for(const s of [-1,1])grips[s]={point:grip,hold:s===-side?1:0};
+        F.pose(team,a,[ox,oy,oz],{walk,ready:0,aim:0,recoil:0,load:0,fall:0,
+          cadence:advance*file.travel/size*2*pi/54+side*.36+lead*.17,crouch:clamp((oy+40-grip[1])/16),
+          staff:{axis:[ca,sa,0],grips}});
+      }
+      team.commit();
+    }
+    function animateParty(site){
+      const {cue,materials,rear,slots,floor,files}=site;
+      const t=cue.progress;
+      for(const m of materials)m.opacity=cue.factor;
+      for(const f of files)bear(f,site,t-(f.ladder?0:.019));
+      if(!rear)return;
+      for(const a of rear.actors){
+        const slot=slots[a.i],q=t-.017*slot.row;
+        const step=ease(.21,.45,q),x=slot.x-slot.travel*(1-step),z=slot.z;
+        F.pose(rear,a,[x/size,floor(x,z)/size,z/size],{
+          cadence:step*slot.travel/size*2*pi/54+a.i*.29,walk:slot.travel ? .92*Math.sin(step*pi) : 0,
+          ready:ease(.39,.525,q),crouch:ease(.455,.568,q)*.72,
+          aim:ease(.465,.565,q)*.38,recoil:0,load:0,fall:0});
+      }
+      rear.commit();
+    }
+    function remove(id){discard(parties.get(id).root);parties.delete(id);}
+    function clear(){for(const id of parties.keys())remove(id);}
+    function sync(st,skip){
+      let changed=false;
+      for(const [id,p] of parties)if(skip||p.cue!==garrison.approach(id)||p.cue.factor<=.001){
+        remove(id);changed=true;
+      }
+      if(skip)return changed;
+      for(const id of garrison.preparing()){
+        const cue=garrison.approach(id);
+        if(cue.factor<=.001)continue;
+        let party=parties.get(id);
+        if(!party){
+          const u=st.units.find(u=>u.id===id),model=modelFor(id);
+          if(!u||!model||!model.visible)continue;
+          party=plan(st,u,cue,model);parties.set(id,party);
+        }
+        animateParty(party);changed=true;
+      }
+      return changed;
+    }
+    return {clear,sync,get moving(){return parties.size>0;}};
+  }
+  return {create,uniform,gateDetail};
 })();

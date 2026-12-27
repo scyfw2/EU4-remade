@@ -230,15 +230,15 @@ window.GloryArmor=(()=>{
 
   // Lose steering and brake on the intact wheels. The turret coasts on
   // its ring even after the gunner falls into the open fighting compartment.
-  function wreck(car,death,t,yaw=0){
+  function wreck(car,death,t,yaw=0,pinned=false){
     const d=car.userData,{body,turret,man,gun,flash,wheels}=d;
     const {kind,seed=0}=death;
     const shell=kind==='shell',fire=kind==='fire',blade=kind==='blade',spent=kind==='attrition';
     const c=Math.cos(yaw),s=Math.sin(yaw);
     const dx=c*(death.dx??-1)-s*(death.dz??0),dz=s*(death.dx??-1)+c*(death.dz??0);
-    const {base,azimuth,pitch,roll,spin}=d.wreck??={
+    const {base,azimuth,pitch,roll,spin,seat}=d.wreck??={
       base:car.position.clone(),azimuth:turret.rotation.y,pitch:gun.rotation.z,
-      roll:wheels.map(w=>w.wheel.rotation.z),spin:man.rotation.z
+      roll:wheels.map(w=>w.wheel.rotation.z),spin:man.rotation.z,seat:pinned?man.position.y:7.9
     };
     // The cars of a pair peel apart, leaving the centre lane unobstructed.
     const sign=Math.sign(base.z)||Math.sign(dz)||1;
@@ -250,9 +250,9 @@ window.GloryArmor=(()=>{
     const slide=1-(1-clamp(p/.52))**2;
     const settling=Math.sin(failing*Math.PI);
     const stagger=blade?14:fire?5:spent?0:shell?dx*14:6;
-    const arc=stagger*slide+force*dx*shock*4;
-    const turn=sign*force*slide*(blade? .41:.19);
-    const side=sign*(slide*force*9+failing*3.4);
+    const arc=pinned?0:stagger*slide+force*dx*shock*4;
+    const turn=pinned?0:sign*force*slide*(blade? .41:.19);
+    const side=pinned?0:sign*(slide*force*9+failing*3.4);
     car.position.x=base.x+arc*car.scale.x;
     car.position.z=base.z+side*car.scale.z;
     car.rotation.y=-turn;
@@ -264,7 +264,7 @@ window.GloryArmor=(()=>{
     body.position.y=-4.6*collapse+force*3.6*shock;
     const dip=ease((p-.055)/.339);
     man.rotation.z=spin-.64*dip+.131*shock;
-    man.position.y=7.9+shock*2.3-23*dip;
+    man.position.y=seat+shock*2.3-(15.1+seat)*dip;
     man.position.x=-5.6-6.1*dip;
     // Lower the jacket without passing through the roof of the cab.
     gun.rotation.z=pitch+(-.194-pitch)*dip+.029*shock;
@@ -318,7 +318,7 @@ window.GloryArmor=(()=>{
     for(const [x,z] of pair?[[4,-10.1],[-4,10.1]]:[[0,0]]){
       const car=build(T,variant);
       car.scale.setScalar(pair ? .269:.328);
-      car.position.set(x,0,z);g.add(car);
+      car.userData.offset=x;car.position.set(x,0,z);g.add(car);
     }
     return g;
   }
@@ -349,22 +349,27 @@ window.GloryArmor=(()=>{
         const pos={x:p.x,z:p.y,scale:1};
         const court=berth(st,p,motion,slots,pos,'armor',u);
         const floor=court?(x,z)=>height(x,z)*(1-court.blend)+court.y*court.blend:height;
-        const {x,z,scale}=pos,y=floor(x,z);
+        // Take cover or reply from the current parking place. During a
+        // siege only the gunner, turret and gun should move.
+        if(!death||pos.pinned)d.pinned=!!pos.pinned&&!motion;
+        const pinned=d.pinned&&!motion&&d.placed;
+        const x=pinned?g.position.x:pos.x,z=pinned?g.position.z:pos.z;
+        const scale=pinned?g.scale.x:pos.scale,y=pinned?g.position.y:floor(x,z);
         const facing=(facings.get(u.id)??(u.facing===0?-1:1))<0?Math.PI:0;
         const rest=court?.yaw??(court?facing+delta(facing,court.angle-Math.PI/2)*court.blend:facing);
         const fall=death?clamp((time-death.started)/death.duration):0;
         if(death&&d.placed){
           d.lost=true;
-          for(const car of g.children)wreck(car,death,fall,g.rotation.y);
+          for(const car of g.children)wreck(car,death,fall,g.rotation.y,pinned);
           moving=moving||fall<1;dirty=true;
           continue;
         }
         const fire=combat?.get(u.id);
-        const selected=battlefield.motionSelection?.id===u.id&&!(court?.blend>.02);
+        const selected=!pinned&&battlefield.motionSelection?.id===u.id&&!(court?.blend>.02);
         if(!motion&&!fire&&lib&&battlefield.unitMotions.has(u.id))
           battlefield.motionPose(u,profile,lib,facings.get(u.id)??1,time,false);
         const cover=motion||fire||death?0:pos.cover||0;
-        const drill=motion||fire||death||cover||court?.walk?null:training?.pose(u.id);
+        const drill=pinned||motion||fire||death||cover||court?.walk?null:training?.pose(u.id);
         const active=!!(motion||fire||death||cover||drill!=null);
         const desired=selected ? .26:0;
         if(d.placed&&!active&&!d.active&&(!court||g.rotation.y===rest)&&d.rest===desired&&g.position.x===x&&
@@ -381,7 +386,7 @@ window.GloryArmor=(()=>{
           steer=Math.tanh(turn*87/Math.max(1,dt));
           if(d.placed)travel=Math.hypot(x-g.position.x,z-g.position.z)/scale;
         }
-        if(court&&!motion){
+        if(court&&!motion&&!pinned){
           yaw=rest;pace=court.walk||0;
           if(d.placed){
             travel=Math.hypot(x-g.position.x,z-g.position.z)/scale;
@@ -394,17 +399,21 @@ window.GloryArmor=(()=>{
         d.rest=desired;
         for(const car of g.children){
           const part=car.userData,k=car.scale.x*scale;
+          // Dress the pair closer to abreast on the same narrow apron.
+          if(!pinned)car.position.x=part.offset*(1-.75*(court?.frontage||0));
           const cx=x+scale*(c*car.position.x+s*car.position.z);
           const cz=z+scale*(c*car.position.z-s*car.position.x);
-          // Seat each chassis on its own pair of axles across a slope.
-          const ground=(a,b)=>floor(cx+k*(a*c+b*s),cz+k*(b*c-a*s));
-          const fore=ground(45,0),aft=ground(-45,0);
-          car.position.y=((fore+aft)/2-y)/scale;
-          car.rotation.set(Math.atan2(ground(0,-24)-ground(0,24),48*k),0,Math.atan2(fore-aft,90*k),'ZXY');
-          // A corner and the initial pivot carry the rear car on
-          // a different arc even before the formation centre advances.
-          const arc=(travel+turn*car.position.z)/car.scale.x;
-          drive(car,arc,turn,steer,pace,-part.wheels[1].wheel.rotation.z*3);
+          if(!pinned){
+            // Seat each chassis on its own pair of axles across a slope.
+            const ground=(a,b)=>floor(cx+k*(a*c+b*s),cz+k*(b*c-a*s));
+            const fore=ground(45,0),aft=ground(-45,0);
+            car.position.y=((fore+aft)/2-y)/scale;
+            car.rotation.set(Math.atan2(ground(0,-24)-ground(0,24),48*k),0,Math.atan2(fore-aft,90*k),'ZXY');
+            // A corner and the initial pivot carry the rear car on
+            // a different arc even before the formation centre advances.
+            const arc=(travel+turn*car.position.z)/car.scale.x;
+            drive(car,arc,turn,steer,pace,-part.wheels[1].wheel.rotation.z*3);
+          }
           let azimuth=part.turret.rotation.y,pitch=part.gun.rotation.z,elapsed=-1,lean=0;
           if(fire?.aim){
             if(d.fire!==fire){part.base=azimuth;part.startPitch=pitch;}

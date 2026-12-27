@@ -525,14 +525,17 @@
       this.sound(sea ? "sfx_naval.wav" : category === "cavalry" ? (profile == null ? void 0 : profile.unitIndex) === 9 ? "sfx_armourmove.wav" : "sfx_cavalrymove.wav" : "sfx_leg.wav");
     }
     timeline(name, x, y, options = {}) {
-      var _a;
+      var _a, _b;
       const events = this.data.timelines[name];
       if (!events) return 0;
       const salvos = options.muzzles;
-      const cues = (salvos == null ? void 0 : salvos.soldiers) === events.length + 1 && events.length ? [...events, { ...events.at(-1), sound: void 0 }] : events;
-      const shots = options.single ? events.slice(0, 1) : typeof salvos === "function" ? cues.map((event, i) => {
-        var _a2, _b;
-        return { ...event, at: (_b = (_a2 = options.skirmish) == null ? void 0 : _a2.shots[i]) != null ? _b : event.at, mounted: () => salvos(i) };
+      const cues = events.length && (salvos == null ? void 0 : salvos.soldiers) > events.length ? Array.from({ length: salvos.soldiers }, (_, i) => {
+        var _a2;
+        return (_a2 = events[i]) != null ? _a2 : { ...events.at(-1), sound: void 0 };
+      }) : events;
+      const shots = options.audioOnly ? events.map(({ at, sound }) => ({ type: "sound", at, sound })) : options.single ? events.slice(0, 1) : typeof salvos === "function" ? cues.slice(0, (_a = options.shooters) != null ? _a : cues.length).map((event, i) => {
+        var _a2, _b2;
+        return { ...event, at: (_b2 = (_a2 = options.shots) == null ? void 0 : _a2[i]) != null ? _b2 : event.at, mounted: () => salvos(i) };
       }) : (salvos == null ? void 0 : salvos.length) ? events.flatMap((event) => salvos.map((p, i) => ({
         ...event,
         x: (p.x - x) / (options.scale || 1),
@@ -540,7 +543,7 @@
         rot: p.rot,
         sound: i ? void 0 : event.sound
       }))) : events;
-      const instance = { x, y, events: shots, started: (_a = options.started) != null ? _a : performance.now(), speed: options.speed || 1, scale: options.scale || 1, done: /* @__PURE__ */ new Set(), emitters: [], get particles() {
+      const instance = { x, y, events: shots, started: (_b = options.started) != null ? _b : performance.now(), speed: options.speed || 1, scale: options.scale || 1, done: /* @__PURE__ */ new Set(), emitters: [], get particles() {
         return this.emitters.flatMap((e) => e.particles);
       }, seed: this.serial++ };
       this.instances.push(instance);
@@ -606,9 +609,10 @@
     emit(instance, event) {
       var _a;
       const gun = (_a = event.mounted) == null ? void 0 : _a.call(event);
+      if (gun === false) return;
       if (gun) event = { ...event, x: (gun.x - instance.x) / instance.scale, y: (gun.y - instance.y) / instance.scale, rot: gun.rot };
       this.sound(event.sound);
-      if (event.type === "animation" || event.type === "image") return;
+      if (event.type === "sound" || event.type === "animation" || event.type === "image") return;
       const definitions = this.data.definitions[event.name];
       if (!definitions) return;
       for (const definition of definitions) instance.emitters.push(new ParticleEmitter(definition, event, Math.imul(instance.seed, 65537) + instance.emitters.length, instance));

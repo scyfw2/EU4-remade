@@ -78,6 +78,11 @@ internal static class RegionalSupplyChecks
         long Local(WorldState world) => world.Cells.Where(c=>c.Owner=="winner").Sum(c=>c.StoredFood);
         Check(Unit(opening).Rations==15 && Cash(opening)==30 && Local(opening)==0
             && ReferenceEquals(RegionalFood.Initialize(opening),opening),"independent opening treasury");
+        var patient = Unit(opening) with { Combatant = army.Combatant with { Health = 40 }, HungerPenalty = 0,
+            CommanderId = "titled", Support = army.Support with { TitleHealing = 2 } };
+        Check(WorldTurns.RecoveringUnits(opening with { Units = [patient] }, turn).Contains(patient.Id)
+            && !WorldTurns.RecoveringUnits(opening with { Units = [patient with { HungerPenalty = 1 }] }, turn).Contains(patient.Id),
+            "individual shortage suppresses recovery even with national food and title healing");
         var legacyOpening=opening with { ExtensionState=new Dictionary<string,long>(),
             Units=[Unit(opening) with { Rations=4 }],
             Cells=opening.Cells.Select((c,i)=>c with { StoredFood=i==0?12:i==8?8:0 }).ToArray(),

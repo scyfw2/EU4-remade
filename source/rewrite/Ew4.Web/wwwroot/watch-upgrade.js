@@ -2,7 +2,7 @@
 // Reuse the garrison player's transport and camera, including reverse scrubbing.
 window.WatchUpgrade=function(T,{cities,open,args}){
   const $=s=>document.querySelector(s),work=$('#workPlace'),tier=$('#workTier');
-  const names=['','Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ'];
+  const names=['','Ⅰ','Ⅱ','Ⅲ','Ⅳ','Ⅴ','Ⅵ','Ⅶ'];
   const rows=cities.filter(c=>c.kind!=='capital').concat([
     {id:'port',kind:'port',name:'商港',seed:1755},
     {id:'farmland',kind:'farmland',name:'农庄',seed:1922}
@@ -15,14 +15,17 @@ window.WatchUpgrade=function(T,{cities,open,args}){
     port:['在码头后方修建货栈，延长栈桥','扩建东侧货栈，延长码头'],
     farmland:['翻耕田垄并施肥，添建库棚和木栏','翻土追肥，扩建谷仓并堆放干草']
   };
+  const regional=['在市集两侧加盖店铺和布棚','兴建高塔、喷泉和南侧街屋','扩建穹顶大厅和两翼街区',
+    '加高城中主塔，在东市搭起布棚','向北扩建街区与塔楼','在南侧街口增建穹顶门楼'];
+  const stages=c=>c.region?regional:detail[c.kind];
   let chosen,level;
   function select(c,n){
     chosen=c;
-    const max=detail[c.kind].length+1;
+    const max=stages(c).length+1;
     level=Math.max(2,Math.min(max,n||2));
     work.replaceChildren(...rows.filter(r=>r.kind===c.kind).map(r=>new Option(r.name,r.id)));
     work.value=c.id;
-    tier.replaceChildren(...detail[c.kind].map((_,i)=>new Option(names[i+1]+' → '+names[i+2],i+2)));
+    tier.replaceChildren(...stages(c).map((_,i)=>new Option(names[i+1]+' → '+names[i+2],i+2)));
     tier.value=level;
     buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.work===c.kind)));
     const out=document.querySelectorAll('#workLevels b');
@@ -43,17 +46,18 @@ window.WatchUpgrade=function(T,{cities,open,args}){
     const {kind,seed,name,raw,nation}=chosen;
     const coast=kind==='port',crop=kind==='farmland';
     const field=crop?GloryFields.plan(seed,x=>GloryAtlas.noise(x,31)):null;
-    const site=GloryUpgrade.build(T,{kind,seed,level,name:raw||name,detail:true,field});
+    const site=GloryUpgrade.build(T,{kind,seed,level,name:raw||name,region:chosen.region,detail:true,field});
     const {root,fresh,front}=site;
     const ground=(coast||crop)?WatchShore(T,{kind,field,seed}):null;
     if(ground)root.add(ground.root);
     const decor=new T.Group();
     const siteInfo=fresh.userData.site;
+    const market=chosen.region?GloryMarket(T,fresh):null;
     if(siteInfo?.banner||siteInfo?.stacks){
       decor.userData.site=siteInfo;fresh.add(decor);
     }
     const ambient=WatchSite(T,decor.userData.site?decor:fresh,nation);
-    const brief=detail[kind][level-2];
+    const brief=stages(chosen)[level-2];
     const stable=kind==='stable';
     const script=crop?{
       chapters:[[0,'下田',1.48],[2.19,'翻地',3.86],[4.71,'施肥',6.22],[9.42,'收工',11.65]],
@@ -74,9 +78,11 @@ window.WatchUpgrade=function(T,{cities,open,args}){
     if(crop){
       Object.assign(focus,{y:-2.1,width:19,height:6.5});
     }
-    return {root,script,kind,front:focus,update(time){
+    return {root,script,kind,region:chosen.region,front:focus,update(time){
       const t=Math.max(0,Math.min(1,(time-.64)/10.46));
+      if(market&&t<.8)market(time,false);
       site.seek(t);ground?.seek(time/12);
+      if(market&&t>=.8)market(time,true);
       if(crop){
         const travel=Math.max(0,Math.min(1,(t-.04)/.86));
         [focus.x,focus.z]=field.plot(-.05-.69*travel,(field.a-.92)/2-.045);

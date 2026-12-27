@@ -37,7 +37,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
     private long deliveredRevision = -1;
     private string? deliveredViewToken, pendingViewToken;
     private readonly record struct UnitViewFlags(string? Layer, bool Managed, bool CanAttack, bool? CanNavigateMove,
-        int ObjectiveMarker, int Facing, string? CommanderDefinitionId, string? CommanderImage, bool FortTeaching);
+        int ObjectiveMarker, int Facing, string? CommanderDefinitionId, string? CommanderImage, bool FortTeaching, bool CanRecover);
     private sealed record UnitView(UnitState Unit, UnitViewFlags Flags, IReadOnlyList<string>? OccupiedLayers, JsonElement Data);
     private Dictionary<string, UnitView> deliveredUnits = new(StringComparer.Ordinal);
     private Dictionary<string, UnitView>? pendingUnits;
@@ -865,6 +865,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             buildingMaximumLevel = c.BuildingKind != null && world.Construction?.Buildings.TryGetValue(c.BuildingKind, out var customBuilding) == true ? customBuilding.Levels.Count : (int?)null,
             fitPortToCoast = c.BuildingKind == "port" && ConquestEditorEdits.PortNeedsCoastFit(world, i),
             buildingStyle = sites.TryGetValue(i, out var site) ? site.State7 : 1 };
+        var recovering = WorldTurns.RecoveringUnits(world, current.Rules.Turns);
         UnitView PresentUnit(UnitState u)
         {
             var profile = u.Combatant.Profile;
@@ -880,7 +881,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
                     && content.Catalogs.Runtime.Commanders.TryGetValue(commanded.Commander, out var commander) ? commander.Definition.DisplayName
                     : tavernCommanders.GetValueOrDefault(u.CommanderId ?? "")?.Definition.DisplayName
                         ?? world.Commanders.FirstOrDefault(c => c.Id == u.CommanderId)?.DisplayName,
-                CombatContext.ReceivesFortTeaching(world, u));
+                CombatContext.ReceivesFortTeaching(world, u), recovering.Contains(u.Id));
             // Maneuver descriptions read other units. All other unit fields either come
             // from the immutable unit snapshot or are compared explicitly above.
             if (deltaBase != null && u.Maneuvers.Count == 0 && deliveredUnits.TryGetValue(u.Id, out var prior)
@@ -898,7 +899,7 @@ public sealed partial class ClientGame(ClientContent content, string saveDirecto
             attack = AttackView(CombatContext.ApplyFortTeaching(u.Combatant, flags.FortTeaching)),
             health = u.Combatant.Health, maxHealth = u.Combatant.MaximumHealth, maximumRange = u.Combatant.MaximumRange,
             movement = u.ExtensionMovementLimit ?? u.Combatant.Profile.Movement,
-            u.Combatant.ConstructionTurns, u.RemainingMovement, u.Acted, u.CommanderId, u.Transport, u.Burning, u.Objective,
+            u.Combatant.ConstructionTurns, u.RemainingMovement, u.Acted, flags.CanRecover, u.CommanderId, u.Transport, u.Burning, u.Objective,
             aiControlled = flags.Managed, aiPolicy = PlayerAi.Order(u).Policy, aiGoal = PlayerAi.Order(u).Goal, aiGoals = PlayerAi.Targets(PlayerAi.Order(u)), aiTask = PlayerAi.Order(u).TaskId,
             flags.ObjectiveMarker,
             canMove = world.Theater?.Delegated(u) != true && (u.Combatant.Profile.Category != "fort" || WorldUnitLayers.Air(world, u)) && u.RemainingMovement > 0 && u.Morale.Effective != -3 && u.Combatant.ConstructionTurns == 0,
